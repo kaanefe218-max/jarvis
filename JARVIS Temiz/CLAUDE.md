@@ -1,0 +1,88 @@
+# JARVIS Temiz — devir notu (Claude Code için)
+
+Kaan'ın kişisel, Türkçe konuşan masaüstü sesli asistanı. Bu klasör **ana ve güncel JARVIS**.
+Hedef: ChatGPT/Claude sesli modu gibi **akıcı, hızlı, zeki** sohbet, üstüne tek tek eklenen özellikler.
+Kullanıcıyla Türkçe konuş, adımları basit tut, her seferinde **tek özellik** ekle ve test et.
+
+## Çalıştırma
+- Masaüstündeki `JARVIS Temiz.bat` → bu klasördeki `JARVIS.bat` → `pythonw jarvis.py`.
+- `JARVIS.bat` eksik paketleri bir kez pip ile kurar (livekit==1.2.0, edge-tts, imageio-ffmpeg, webrtcvad-wheels).
+- Hata görmek için `JARVIS_KONSOL.bat` (konsollu açar, sonra son 25 kayıt satırını basar).
+- **Python ortamı:** `..\JARVIS V3 gelistirme\sistem\.venv` (Python 3.13, Windows). Kendi venv'i yok; V3'ün
+  ortamını paylaşıyor. Hazır paketler: google-genai 3.2.0, pyaudio, numpy, pillow, opencv (cv2), psutil, pywin32.
+- Pencere: tam ekran, çerçevesiz. **Esc** veya KAPAT düğmesi kapatır.
+
+## Kalıcı veriler: `%APPDATA%\JARVIS Temiz\`
+- `anahtar.dpapi`: Gemini API anahtarı, Windows DPAPI ile şifreli. İlk açılışta sorulur; ortam değişkeni
+  `GEMINI_API_KEY` önceliklidir. Anahtarı asla düz metin olarak yazma veya loglama.
+- `ayarlar.json` (opsiyonel; yoksa `DEFAULTS` kullanılır): voice (Charon), model ("" = otomatik), api_version
+  (v1alpha), search, aec, aec_delay_ms, thinking_budget (0), context_trigger_tokens/target_tokens, barge_in_level...
+- `hafiza.json`: JARVIS'in Kaan hakkında öğrendikleri (remember/forget aracı). Sistem talimatına eklenir.
+- `jarvis.log`: her şeyin kaydı. Sorun ayıklarken **önce buraya bak**.
+
+## Dosyalar
+| Dosya | Görev |
+|---|---|
+| `jarvis.py` | Ana program. `Core` = mikrofon → Gemini Live → hoparlör (asyncio, ayrı thread). `App` = tkinter tam ekran HUD arayüz. `Speaker`, `BargeDetector`, `BargeGate`, `SYSTEM_PROMPT` burada. |
+| `araclar.py` | Gemini'nin çağırdığı araçlar: `open_app` (Başlat menüsü .lnk + `Get-StartApps` Store uygulamaları + `spotify:` gibi protokol yedekleri), `open_website` (site sözlüğü + arama). Diğer modüllerin DECLARATIONS/HANDLERS'ını da toplar. |
+| `kamera.py` | `camera_on/off`. OpenCV ile ~1 kare/sn JPEG'i `send_realtime_input(video=...)` ile gönderir, arayüzde önizleme gösterir. |
+| `hafiza.py` | `remember/forget`. Kalıcı JSON hafıza. `prompt_text()` sistem talimatına eklenir. |
+| `yanki.py` | Gerçek yankı engelleme: livekit `rtc.AudioProcessingModule` (WebRTC AEC + gürültü bastırma). Hoparlöre giden ses `far()`, mikrofon `near()` ile 10 ms karelerde işlenir. Gecikme açılışta PyAudio'dan ölçülür. |
+| `reels.py` | `make_reels/reels_status/reels_cancel/reels_open_folder`. Konu → Gemini metin (JSON sahneler) → Edge TTS (tr-TR-AhmetNeural) → SRT → Pillow kareleri → ffmpeg ile 1080x1920 H.264+AAC. Çıktı: `Masaüstü\JARVIS Reels\<tarih> - <konu>\` (video.mp4, seslendirme.mp3, altyazi.srt, kapak.png, metin.txt). Arka planda thread; bitince pencerede 🎬 mesajı ve klasör açılır. |
+| `reels_test.py` + `REELS_TEST.bat` | Reels motorunu kayıtlı anahtarla gerçek olarak çalıştıran test. Sonuç `%APPDATA%\JARVIS Temiz\reels_test.txt`. |
+| `OKU_BENI.txt` | Kullanıcı için kısa kullanım notu. |
+
+## Gemini Live: öğrenilen kritik noktalar
+- Canlı ses için client **`http_options={"api_version": "v1alpha"}`** olmalı; düz `v1`'de canlı modeller 404 verir.
+  (Reels metni için düz client kullanılıyor; orada sorun yok.)
+- Model seçimi: `client.models.list()` ile `bidiGenerateContent` destekleyenler bulunur, `PREFERRED_MODELS`
+  sırasıyla denenir. Kaan'ın **ücretsiz** anahtarında `gemini-3.8-live` ve `gemini-3.1-flash-live-preview`
+  **kota hatası (429/1011 quota)** veriyor → otomatik olarak **`gemini-2.5-flash-native-audio-latest`**'e düşüyor;
+  fiilen kullanılan model bu. Faturalandırma açılırsa yeni modeller kod değişmeden devreye girer.
+- Bu modelde bilinen Google tarafı sorun: konuşma ortasında **1007 "CONTENT_TYPE_AUDIO is not supported"**
+  ile kapanma ve uzun oturumda gecikme artışı. Çözüm kodda var: aynı modelle yeniden bağlan (resumption handle ile),
+  90 sn içinde tekrar ederse geçmişi sıfırla. **Bu hatayı "model desteklemiyor" diye yorumlayıp model değiştirme.**
+- Geçmiş şişmesin diye `context_window_compression` trigger 16k / target 8k, `thinking_budget=0`,
+  JARVIS konuşurken susturulan mikrofon parçaları **hiç gönderilmiyor** (sessizlik de token harcar).
+- Sunucu VAD: `START_SENSITIVITY_LOW` (HIGH gürültüyü konuşma sanıyordu: "ə", "1000" gibi transkriptler),
+  `END_SENSITIVITY_LOW`, `silence_duration_ms=800`.
+- Araçlar: `{"function_declarations": [...]}` + `{"google_search": {}}`. Araç çağrısı
+  `msg.tool_call.function_calls` → `session.send_tool_response(function_responses=[types.FunctionResponse(...)])`.
+- 35 sn cevap gelmezse watchdog oturumu yeniler.
+- Metin modeli (reels): ücretsiz anahtarda `gemini-2.5-flash` **404 (yeni kullanıcılara kapalı)**,
+  `gemini-3.8-flash` 40 sn+ (zaman aşımı), **`gemini-3.5-flash-lite` 2 sn'de çalışıyor**, bu yüzden ilk sırada.
+  Client'ta 40 sn timeout ve tek deneme var; yoksa kota yüzünden sonsuza kadar asılı kalıyordu.
+
+## Yankı / söz kesme (en çok uğraştıran kısım)
+Kulaklıksız laptopta JARVIS kendi sesini duyup kendine cevap veriyordu. Şu anki katmanlar:
+1. `yanki.py`: WebRTC AEC (livekit). Hoparlöre yazılan her parça `far()`'a verilir.
+2. `BargeDetector`: AEC sonrası sese webrtcvad + seviye/oran kontrolü. 2 kare → hoparlörü kıs (duck),
+   5 kare → söz kesme: yerelde hoparlör kuyruğunu temizle, `BargeGate` sunucu onayına kadar eski cevabın sesini bastırır.
+3. JARVIS konuşmuyorken mikrofon sesi olduğu gibi gider.
+Kulaklıkla tüm sorun ortadan kalkar; kullanıcıya bu hep önerilebilir.
+
+## Kişilik (SYSTEM_PROMPT)
+Kanka gibi, samimi, esprili, dobra, "makara" yapabilen; her konuda net fikir söyler, kaçamak kalıplar yok
+("yorum yapamam" vb.). Kaan'a "kanka" diye hitap eder (hafızadaki tercih önceliklidir). Görünüş sorulunca
+kameraya bakıp dürüst arkadaş yorumu yapar. Tek sınır: kimsenin ırkını, dinini ya da engelini aşağılamamak.
+Kalıcı kişisel bilgileri kendiliğinden `remember` ile kaydeder.
+
+## Test yöntemi (bu ortamda gerçek mikrofon/Google yok)
+Sahte modüllerle (fake `google.genai`, `pyaudio`, `livekit.rtc`, `cv2.VideoCapture`) `Core.run()` uçtan uca
+denenmişti: model seçimi, kota/1007 geri dönüşleri, araç çağrısı, kamera kareleri. Reels gerçek bilgisayarda
+`REELS_TEST.bat` ile **başarıyla** test edildi (66 sn; video 2,2 MB, 29 sn, Türkçe seslendirmeli).
+Gerçek davranış için her zaman `jarvis.log`'a bak.
+
+## Bilinen açıklar / sıradaki fikirler
+- Spotify Store uygulaması `Get-StartApps` listesinde görünmüyordu; `spotify:` protokol yedeği eklendi,
+  gerçek bilgisayarda **henüz doğrulanmadı** (logda "magaza uygulamalari dahil: ..." satırına bak).
+- Reels bittiğinde JARVIS sesli haber vermiyor, sadece ekrana yazıp klasörü açıyor.
+- Kullanıcının istediği ama henüz yapılmamış olabilecekler: not/hatırlatma, müzik kontrolü (geç/durdur/ses),
+  Reels'i otomatik yükleme (Instagram/YouTube; hesap girişi gerektirir, onaysız yapma).
+- Ücretsiz kota dolarsa JARVIS 60 sn bekleyip tekrar dener.
+
+## Eski projeler (dokunma, sadece referans)
+`..\JARVIS V3 gelistirme` (Alp Ünlü'nün V3'ü + 18 özellik; tkinter, Gemini Live, `actions/` modülleri; bu
+klasör onun `.venv`'ini kullanıyor). `..\OpenJarvis-gelistirilmis` (Stanford OpenJarvis tabanlı web arayüzlü
+sürüm; kurulu kopya `%LOCALAPPDATA%\OpenJarvis`; yavaş yerel model yüzünden bırakıldı). Masaüstündeki `JARVIS.lnk`
+ise MSI ile kurulu kapalı kaynak JARVIS V4. Kullanıcı eski sürümleri silmek isterse önce liste göster, onay al.

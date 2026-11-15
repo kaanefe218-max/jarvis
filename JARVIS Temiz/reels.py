@@ -1,0 +1,863 @@
+"""Instagram Reels / YouTube Shorts hazirlayici: konu -> metin -> seslendirme -> altyazi -> dikey video.
+
+JARVIS'e sesle "disiplin hakkinda bir reels hazirla" denince Gemini make_reels aracini cagirir.
+Is arka planda calisir; bitince Masaustu\\JARVIS Reels\\<tarih> - <konu> klasoru acilir:
+  video.mp4 (1080x1920, 30 fps, altyazili) | seslendirme.mp3 | altyazi.srt | kapak.png |
+  metin.txt (baslik, aciklama + hashtag, zamanli metin)
+Metin: Gemini (JARVIS'in anahtari). Ses: Edge TTS. Video: Pillow + ffmpeg (imageio-ffmpeg).
+"""
+from __future__ import annotations
+
+import bisect
+import datetime as dt
+import json
+import logging
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Any, Optional
+
+log = logging.getLogger("jarvis.reels")
+
+W, H, FPS = 1080, 1920, 30
+MIN_SEC, MAX_SEC, DEFAULT_SEC = 15, 90, 40
+
+TONES = {
+    "makara": "esprili, samimi, gunluk konusma dili ama kufursuz; abartili benzetmeler ve kucuk bir punchline",
+    "ciddi": "net, guven veren, ogretici; gereksiz espri yok",
+    "motivasyon": "enerjik, tempolu, izleyiciyi harekete geciren",
+    "hikaye": "kisa bir hikaye ya da karakter uzerinden anlatim, sonda ders",
+    "bilgi": "merak uyandiran ilginc bilgiler, 'bunu biliyor muydun' tadinda, sade ve dogru",
+}
+_TONE_WORDS = [
+    ("makara", "makara"), ("komik", "makara"), ("eğlenceli", "makara"), ("esprili", "makara"),
+    ("ciddi", "ciddi"), ("motivasyon", "motivasyon"), ("motive", "motivasyon"),
+    ("hikaye", "hikaye"), ("hikâye", "hikaye"), ("bilgi", "bilgi"), ("ilginç", "bilgi"),
+]
+# accent RGB, background top, background bottom
+THEMES = {
+    "makara": ((255, 196, 0), (38, 10, 58), (120, 20, 90)),
+    "ciddi": ((0, 229, 255), (4, 12, 28), (8, 40, 70)),
+    "motivasyon": ((255, 90, 40), (30, 6, 6), (110, 30, 10)),
+    "hikaye": ((255, 210, 120), (10, 24, 30), (20, 70, 70)),
+    "bilgi": ((120, 255, 170), (4, 20, 24), (10, 60, 60)),
+}
+VOICES = {"ahmet": "tr-TR-AhmetNeural", "emel": "tr-TR-EmelNeural"}
+
+_lock = threading.RLock()
+_KEY = ""
+_NOTIFY = None   # bitince JARVIS penceresine mesaj yazan fonksiyon
+JOB: dict[str, Any] = {}          # the current / last job
+LAST_IDEAS: list[str] = []
+_cancel = threading.Event()
+
+
+class Cancelled(Exception):
+    pass
+
+
+def configure(key: str, notify=None) -> None:
+    """JARVIS acilirken cagirir: Gemini anahtari ve bitis bildirimi."""
+    global _KEY, _NOTIFY
+    _KEY, _NOTIFY = key, notify
+
+
+# ================================================================ paths / helpers
+
+def shorts_root() -> Path:
+    override = os.environ.get("JARVIS_REELS_DIR") or os.environ.get("JARVIS_SHORTS_DIR")
+    if override:
+        root = Path(override)
+    else:
+        home = Path.home()
+        cands = []
+        onedrive = os.environ.get("OneDrive")
+        if onedrive:
+            cands += [Path(onedrive) / "Masaüstü", Path(onedrive) / "Desktop"]
+        cands += [home / "Desktop", home / "Masaüstü", home / "OneDrive" / "Masaüstü", home / "OneDrive" / "Desktop"]
+        desktop = next((p for p in cands if p.is_dir()), home)
+        root = desktop / "JARVIS Reels"
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def _safe_name(text: str) -> str:
+    name = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", text).strip(" .")
+    return (re.sub(r"\s+", " ", name)[:48] or "shorts").strip(" .")
+
+
+def _tr_lower(s: str) -> str:
+    return s.replace("I", "ı").replace("İ", "i").lower()
+
+
+def _tr_upper(s: str) -> str:
+    return s.replace("i", "İ").replace("ı", "I").upper()
+
+
+def _open_path(path: Path) -> None:
+    if os.environ.get("JARVIS_SHORTS_NO_OPEN"):
+        return
+    try:
+        if sys.platform == "win32":
+            os.startfile(str(path))  # type: ignore[attr-defined]
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", str(path)])
+        else:
+            subprocess.Popen(["xdg-open", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _stage(stage: str, **kw: Any) -> None:
+    if _cancel.is_set():
+        raise Cancelled()
+    with _lock:
+        JOB.update(stage=stage, **kw)
+
+
+# ================================================================ language model
+
+def _strip_think(text: str) -> str:
+    text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
+    return re.sub(r"^.*?</think>", "", text, flags=re.S).strip()
+
+
+def llm(prompt: str, temperature: float = 0.9) -> str:
+    """Metni Gemini yazar (JARVIS'in anahtariyla, ucretsiz katmandaki metin modelleri)."""
+    key = _KEY or os.environ.get("GEMINI_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("Gemini anahtari yok.")
+    from google import genai
+    from google.genai import types
+
+    try:  # kota yuzunden beklemeye takilmasin: 40 sn sinir, otomatik tekrar yok
+        opts = types.HttpOptions(timeout=40_000, retry_options=types.HttpRetryOptions(attempts=1))
+    except Exception:  # noqa: BLE001 - eski SDK
+        opts = types.HttpOptions(timeout=40_000)
+    client = genai.Client(api_key=key, http_options=opts)
+    errors = []
+    models = [m for m in (os.environ.get("JARVIS_REELS_MODEL", ""), "gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
+                          "gemini-3.8-flash", "gemini-2.5-flash-lite") if m]
+    for model in models:
+        t0 = time.time()
+        try:
+            resp = client.models.generate_content(
+                model=model, contents=prompt,
+                config=types.GenerateContentConfig(
+                    temperature=temperature,
+                    automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True)))
+            text = _strip_think(str(getattr(resp, "text", "") or ""))
+            if text:
+                log.info("metin yazildi: %s (%.1f sn)", model, time.time() - t0)
+                return text
+            errors.append(f"{model}: bos cevap")
+        except Exception as exc:  # noqa: BLE001 - siradaki modeli dene
+            log.info("metin modeli olmadi: %s (%.1f sn) %s", model, time.time() - t0, str(exc)[:150])
+            errors.append(f"{model}: {str(exc)[:80]}")
+    log.warning("metin yazilamadi: %s", errors)
+    raise RuntimeError("Gemini metin yazamadı (kota dolmuş olabilir).")
+
+
+def script_prompt(topic: str, tone: str, seconds: int) -> str:
+    words = int(seconds * 2.3)  # Turkce seslendirme ~2.3 kelime/sn
+    return f"""Sen viral Instagram Reels / YouTube Shorts metinleri yazan bir Turk icerik yazarisin.
+
+KONU: {topic}
+TON: {TONES.get(tone, TONES['makara'])}
+SURE: yaklasik {seconds} saniye, TOPLAM en fazla {words} kelime seslendirme.
+
+KURALLAR:
+- Ilk cumle izleyiciyi 2 saniyede durduran bir KANCA olsun.
+- Kisa cumleler, dogal ve akici Turkce. Seslendirilecegi icin emoji, madde isareti, parantez kullanma.
+- Bilgi dogru olsun; finans/saglik konularinda kesin vaat verme, uydurma istatistik verme.
+- Sonda akilda kalan bir kapanis ve kisa bir takip/yorum cagrisi olsun.
+- 5 ile 8 arasi sahne yaz. Her sahnenin "ekran" alani ekranda buyuk yazacak 1-4 kelimelik baslik.
+
+SADECE asagidaki JSON'u yaz, baska hicbir sey yazma:
+{{"baslik": "en fazla 60 karakter, merak uyandiran baslik",
+ "sahneler": [{{"metin": "seslendirilecek cumle(ler)", "ekran": "KISA BASLIK"}}],
+ "aciklama": "1-2 cumlelik video aciklamasi",
+ "hashtagler": ["#reels", "#..."]}}
+"""
+
+
+def _extract_json(text: str) -> Optional[dict]:
+    text = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.M).strip()
+    start = text.find("{")
+    while start != -1:
+        depth, in_str, esc = 0, False, False
+        for i in range(start, len(text)):
+            c = text[i]
+            if in_str:
+                esc = (c == "\\" and not esc)
+                if c == '"' and not esc:
+                    in_str = False
+                elif c != "\\":
+                    esc = False
+                continue
+            if c == '"':
+                in_str = True
+            elif c == "{":
+                depth += 1
+            elif c == "}":
+                depth -= 1
+                if depth == 0:
+                    try:
+                        obj = json.loads(text[start:i + 1])
+                        if isinstance(obj, dict):
+                            return obj
+                    except ValueError:
+                        break
+        start = text.find("{", start + 1)
+    return None
+
+
+def _clean_line(s: str) -> str:
+    s = re.sub(r"\[[^\]]*\]|\([^)]*\)|[*#_`>•]", " ", s)
+    s = re.sub(r"^\s*(kanca|metin|sahne\s*\d*|\d+[.)-])\s*[:.-]?\s*", "", s, flags=re.I)
+    return re.sub(r"\s+", " ", s).strip(" -–")
+
+
+def normalize_script(obj: Optional[dict], raw: str, topic: str) -> dict:
+    """Turn whatever the model returned into {title, scenes[{text, screen}], description, tags}."""
+    scenes: list[dict] = []
+    if obj:
+        for s in obj.get("sahneler") or obj.get("scenes") or []:
+            if isinstance(s, str):
+                s = {"metin": s}
+            if not isinstance(s, dict):
+                continue
+            text = _clean_line(str(s.get("metin") or s.get("text") or ""))
+            if text:
+                scenes.append({"text": text, "screen": _clean_line(str(s.get("ekran") or s.get("screen") or ""))[:40]})
+    if not scenes:  # free text fallback: one scene per sentence pair
+        body = re.sub(r"(?im)^\s*(baslik|başlık|aciklama|açıklama|hashtag\w*)\s*:.*$", "", raw)
+        sentences = [x for x in (_clean_line(p) for p in re.split(r"(?<=[.!?])\s+|\n+", body)) if len(x) > 3]
+        for i in range(0, len(sentences), 2):
+            scenes.append({"text": " ".join(sentences[i:i + 2]), "screen": ""})
+    if not scenes:
+        raise RuntimeError("Dil modeli kullanilabilir bir metin yazmadi.")
+    title = _clean_line(str((obj or {}).get("baslik") or (obj or {}).get("title") or "")) or topic
+    tags = (obj or {}).get("hashtagler") or (obj or {}).get("hashtags") or []
+    if isinstance(tags, str):
+        tags = tags.split()
+    tags = ["#" + re.sub(r"[^\wçğıöşüÇĞİÖŞÜ]", "", str(t)) for t in tags if str(t).strip("# ")]
+    for must in ("#shorts", "#reels"):
+        if must not in [t.lower() for t in tags]:
+            tags.insert(0, must)
+    return {"title": title[:90], "scenes": scenes[:12],
+            "description": _clean_line(str((obj or {}).get("aciklama") or (obj or {}).get("description") or "")),
+            "tags": list(dict.fromkeys(tags))[:10]}
+
+
+def write_script(topic: str, tone: str, seconds: int) -> dict:
+    raw = llm(script_prompt(topic, tone, seconds))
+    obj = _extract_json(raw)
+    if obj is None:  # small local models sometimes chat first; ask once more for JSON only
+        raw2 = llm(script_prompt(topic, tone, seconds) + "\nONEMLI: Cevabin { ile baslayip } ile bitsin.", 0.6)
+        obj, raw = _extract_json(raw2), raw2
+    return normalize_script(obj, raw, topic)
+
+
+def ideas(topic: str = "") -> list[str]:
+    prompt = ("Instagram Reels / YouTube Shorts icin Turkce, viral olabilecek 5 video fikri yaz"
+              + (f", konu: {topic}" if topic else ", farkli konulardan") +
+              ". Her fikir tek satir, en fazla 12 kelime, numarasiz ve aciklamasiz olsun. "
+              "SADECE JSON dizisi yaz: [\"fikir 1\", \"fikir 2\", ...]")
+    raw = llm(prompt, 1.0)
+    found: list[str] = []
+    m = re.search(r"\[.*\]", raw, flags=re.S)
+    if m:
+        try:
+            found = [str(x).strip() for x in json.loads(m.group(0)) if str(x).strip()]
+        except ValueError:
+            found = []
+    if not found:
+        found = [_clean_line(x) for x in raw.splitlines() if len(_clean_line(x)) > 5]
+    return found[:5]
+
+
+# ================================================================ voice (Edge TTS)
+
+_BR = {True: [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
+       False: [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]}
+_SR = {3: (44100, 48000, 32000), 2: (22050, 24000, 16000), 0: (11025, 12000, 8000)}
+
+
+def mp3_duration(data: bytes) -> float:
+    """Length of MPEG audio layer III data in seconds (frame walk, no decoder needed)."""
+    i, total, n = 0, 0.0, len(data)
+    if data[:3] == b"ID3" and n > 10:
+        i = 10 + ((data[6] & 0x7F) << 21 | (data[7] & 0x7F) << 14 | (data[8] & 0x7F) << 7 | (data[9] & 0x7F))
+    while i + 4 <= n:
+        b1, b2 = data[i + 1], data[i + 2]
+        if data[i] != 0xFF or (b1 & 0xE0) != 0xE0:
+            i += 1
+            continue
+        ver, layer = (b1 >> 3) & 3, (b1 >> 1) & 3
+        bri, sri, pad = (b2 >> 4) & 15, (b2 >> 2) & 3, (b2 >> 1) & 1
+        if ver == 1 or layer != 1 or bri in (0, 15) or sri == 3:
+            i += 1
+            continue
+        mpeg1 = ver == 3
+        sr = _SR[ver][sri]
+        flen = (144 if mpeg1 else 72) * _BR[mpeg1][bri] * 1000 // sr + pad
+        if flen < 4:
+            i += 1
+            continue
+        total += (1152 if mpeg1 else 576) / sr
+        i += flen
+    return total
+
+
+def tts_mp3(text: str, voice: str, rate: str = "+6%") -> bytes:
+    import asyncio
+
+    import edge_tts
+
+    async def fetch() -> bytes:
+        buf = bytearray()
+        async for chunk in edge_tts.Communicate(text, voice, rate=rate).stream():
+            if chunk.get("type") == "audio":
+                buf += chunk["data"]
+        return bytes(buf)
+
+    box: dict = {}
+
+    def runner() -> None:  # own loop: we may be called from a thread that has one
+        try:
+            box["v"] = asyncio.run(fetch())
+        except BaseException as exc:  # noqa: BLE001
+            box["e"] = exc
+
+    t = threading.Thread(target=runner, daemon=True)
+    t.start()
+    t.join(120)
+    if "e" in box:
+        raise box["e"]
+    if not box.get("v"):
+        raise RuntimeError("Seslendirme bos dondu.")
+    return box["v"]
+
+
+def voice_scenes(scenes: list[dict], voice: str) -> tuple[bytes, list[float]]:
+    audio, durations = bytearray(), []
+    for k, s in enumerate(scenes):
+        _stage("seslendiriliyor", progress=int(100 * k / len(scenes)))
+        mp3 = tts_mp3(s["text"], voice)
+        audio += mp3
+        durations.append(max(0.6, mp3_duration(mp3)))
+    return bytes(audio), durations
+
+
+# ================================================================ subtitles
+
+def caption_chunks(text: str, start: float, dur: float, max_words: int = 3) -> list[dict]:
+    """Split a scene into short caption chunks timed in proportion to their length."""
+    words = text.split()
+    groups: list[list[str]] = []
+    cur: list[str] = []
+    for w in words:
+        cur.append(w)
+        if len(cur) >= max_words or re.search(r"[.!?,;:]$", w):
+            groups.append(cur)
+            cur = []
+    if cur:
+        groups.append(cur)
+    weights = [sum(len(w) for w in g) + 2 * len(g) for g in groups] or [1]
+    total = float(sum(weights))
+    out, t = [], start
+    for g, wgt in zip(groups, weights):
+        d = dur * wgt / total
+        out.append({"text": " ".join(g).strip(" ,;:"), "start": t, "end": t + d})
+        t += d
+    return out
+
+
+def build_timeline(scenes: list[dict], durations: list[float]) -> tuple[list[dict], list[dict]]:
+    chunks, spans, t = [], [], 0.0
+    for idx, (s, d) in enumerate(zip(scenes, durations)):
+        spans.append({"start": t, "end": t + d, "screen": s.get("screen", ""), "index": idx})
+        chunks += caption_chunks(s["text"], t, d)
+        t += d
+    return chunks, spans
+
+
+def _srt_time(t: float) -> str:
+    ms = int(round(t * 1000))
+    return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
+
+
+def to_srt(chunks: list[dict]) -> str:
+    return "\n".join(f"{i}\n{_srt_time(c['start'])} --> {_srt_time(c['end'])}\n{c['text']}\n"
+                     for i, c in enumerate(chunks, 1))
+
+
+# ================================================================ rendering (Pillow)
+
+_FONT_CANDIDATES = [
+    r"C:\Windows\Fonts\seguibl.ttf", r"C:\Windows\Fonts\segoeuib.ttf", r"C:\Windows\Fonts\arialbd.ttf",
+    r"C:\Windows\Fonts\calibrib.ttf", "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+]
+
+
+def _font(size: int):
+    from PIL import ImageFont
+
+    for p in _FONT_CANDIDATES:
+        if os.path.exists(p):
+            return ImageFont.truetype(p, size)
+    return ImageFont.load_default()
+
+
+def _wrap(draw, text: str, font, max_w: int) -> list[str]:
+    lines, cur = [], ""
+    for w in text.split():
+        trial = f"{cur} {w}".strip()
+        if draw.textlength(trial, font=font) <= max_w or not cur:
+            cur = trial
+        else:
+            lines.append(cur)
+            cur = w
+    if cur:
+        lines.append(cur)
+    return lines
+
+
+def _text_block(text: str, size: int, max_w: int, fill, stroke=(0, 0, 0), accent=None,
+                stroke_w: int = 10, max_lines: int = 3):
+    """RGBA image of centred, outlined, wrapped text. The longest word gets the accent colour."""
+    from PIL import Image, ImageDraw
+
+    probe = ImageDraw.Draw(Image.new("RGBA", (8, 8)))
+    while True:
+        font = _font(size)
+        lines = _wrap(probe, text, font, max_w)
+        widest = max((probe.textlength(w, font=font) for w in text.split()), default=0)
+        if (len(lines) <= max_lines and widest <= max_w) or size <= 40:
+            break
+        size -= 6
+    asc, desc = font.getmetrics()
+    lh = asc + desc + 8
+    pad = stroke_w + 6
+    width = int(max(probe.textlength(l, font=font) for l in lines)) + 2 * pad
+    img = Image.new("RGBA", (max(width, 8), lh * len(lines) + 2 * pad), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    key = max(text.split(), key=len) if accent and text.split() else None
+    for n, line in enumerate(lines):
+        x = (img.width - d.textlength(line, font=font)) / 2
+        y = pad + n * lh
+        for w in line.split(" "):
+            col = accent if key and w == key else fill
+            d.text((x, y), w, font=font, fill=col, stroke_width=stroke_w, stroke_fill=stroke)
+            x += d.textlength(w + " ", font=font)
+    return img
+
+
+def make_background(theme: tuple, height: int):
+    """Tall, slowly scrolled backdrop: gradient, soft light blobs, faint HUD grid, vignette."""
+    import numpy as np
+    from PIL import Image
+
+    accent, top, bottom = (np.array(c, dtype=np.float32) for c in theme)
+    y = np.linspace(0, 1, height, dtype=np.float32)[:, None, None]
+    img = top * (1 - y) + bottom * y
+    img = np.broadcast_to(img, (height, W, 3)).copy()
+    rng = np.random.default_rng(42)
+    yy, xx = np.mgrid[0:height:4, 0:W:4].astype(np.float32)
+    glow = np.zeros_like(yy)
+    for _ in range(7):
+        cx, cy = rng.uniform(0, W), rng.uniform(0, height)
+        r = rng.uniform(180, 420)
+        glow += rng.uniform(0.25, 0.6) * np.exp(-((xx - cx) ** 2 + (yy - cy) ** 2) / (2 * r * r))
+    glow = np.kron(np.clip(glow, 0, 1), np.ones((4, 4), dtype=np.float32))[:height, :W, None]
+    img = img + glow * accent * 0.45
+    img[::90, :, :] += accent * 0.06
+    img[:, ::90, :] += accent * 0.06
+    vx = np.linspace(-1, 1, W, dtype=np.float32)[None, :, None]
+    img *= 1 - 0.35 * vx ** 2
+    return Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), "RGB")
+
+
+class Renderer:
+    def __init__(self, title: str, chunks: list[dict], spans: list[dict], total: float, tone: str):
+        from PIL import Image
+
+        self.theme = THEMES.get(tone, THEMES["ciddi"])
+        self.accent = self.theme[0]
+        self.total = max(total, 0.1)
+        self.bg = make_background(self.theme, int(H * 1.5))
+        self.chunks, self.spans = chunks, spans
+        self.starts = [c["start"] for c in chunks]
+        self.span_starts = [s["start"] for s in spans]
+        self.cap_cache: dict[int, list] = {}
+        self.head_cache: dict[int, Any] = {}
+        self.title_text = title
+        self.title = _text_block(title, 74, W - 160, (255, 255, 255), accent=self.accent, stroke_w=8, max_lines=4)
+        self.Image = Image
+
+    def _caps(self, i: int):
+        if i not in self.cap_cache:
+            base = _text_block(_tr_upper(self.chunks[i]["text"]), 104, W - 140, (255, 255, 255),
+                               accent=self.accent, stroke_w=12, max_lines=3)
+            pops = []
+            for s in (0.78, 0.9, 1.04, 1.0):  # quick pop-in
+                pops.append(base.resize((max(1, int(base.width * s)), max(1, int(base.height * s)))))
+            self.cap_cache = {i: pops}  # keep memory small: only the current chunk
+        return self.cap_cache[i]
+
+    def _head(self, j: int):
+        if j not in self.head_cache:
+            text = self.spans[j]["screen"]
+            self.head_cache[j] = _text_block(_tr_upper(text), 70, W - 200, self.accent, stroke_w=7,
+                                             max_lines=2) if text else None
+        return self.head_cache[j]
+
+    def frame(self, t: float):
+        from PIL import ImageDraw
+
+        off = int((self.bg.height - H) * min(1.0, t / self.total))
+        img = self.bg.crop((0, off, W, off + H))
+        j = max(0, bisect.bisect_right(self.span_starts, t) - 1)
+        if t < 2.2 and j == 0:  # opening title card above the first captions
+            a = self.title
+            img.paste(a, ((W - a.width) // 2, 300), a)
+        else:
+            head = self._head(j)
+            if head is not None:
+                img.paste(head, ((W - head.width) // 2, 330), head)
+        i = bisect.bisect_right(self.starts, t) - 1
+        if 0 <= i < len(self.chunks) and t < self.chunks[i]["end"] + 0.25:
+            pops = self._caps(i)
+            k = min(len(pops) - 1, int((t - self.chunks[i]["start"]) * FPS))
+            c = pops[k]
+            img.paste(c, ((W - c.width) // 2, int(H * 0.56) - c.height // 2), c)
+        d = ImageDraw.Draw(img)
+        d.rectangle((0, H - 14, int(W * min(1.0, t / self.total)), H), fill=self.accent)
+        return img
+
+    def cover(self):
+        from PIL import ImageDraw
+
+        img = self.bg.crop((0, 0, W, H))
+        a = _text_block(_tr_upper(self.title_text), 118, W - 120, (255, 255, 255), accent=self.accent,
+                        stroke_w=14, max_lines=5)
+        img.paste(a, ((W - a.width) // 2, (H - a.height) // 2), a)
+        d = ImageDraw.Draw(img)
+        d.rectangle((120, (H + a.height) // 2 + 40, W - 120, (H + a.height) // 2 + 52), fill=self.accent)
+        return img
+
+
+# ================================================================ encoding
+
+def find_ffmpeg() -> Optional[str]:
+    exe = os.environ.get("JARVIS_FFMPEG") or shutil.which("ffmpeg")
+    if exe:
+        return exe
+    try:
+        import imageio_ffmpeg
+
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:  # noqa: BLE001
+        pass
+    link = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Links" / "ffmpeg.exe"
+    return str(link) if link.is_file() else None
+
+
+def video_support() -> dict:
+    out = {"pillow": False, "numpy": False, "ffmpeg": bool(find_ffmpeg()), "pyav": False, "edge_tts": False}
+    for mod, k in (("PIL", "pillow"), ("numpy", "numpy"), ("edge_tts", "edge_tts")):
+        try:
+            __import__(mod)
+            out[k] = True
+        except ImportError:
+            pass
+    if not out["ffmpeg"]:
+        try:
+            import av  # noqa: F401
+
+            out["pyav"] = True
+        except ImportError:
+            pass
+    out["video"] = out["pillow"] and out["numpy"] and (out["ffmpeg"] or out["pyav"])
+    return out
+
+
+def _frames(renderer: Renderer, total: float):
+    n = int(total * FPS) + int(0.4 * FPS)
+    for f in range(n):
+        if f % FPS == 0:
+            _stage("video işleniyor", progress=int(100 * f / n))
+        yield renderer.frame(f / FPS)
+
+
+def encode_ffmpeg(ffmpeg: str, renderer: Renderer, total: float, audio: Path, out: Path) -> None:
+    cmd = [ffmpeg, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
+           "-r", str(FPS), "-i", "-", "-i", str(audio), "-map", "0:v", "-map", "1:a",
+           "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+           "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(out)]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    try:
+        for img in _frames(renderer, total):
+            proc.stdin.write(img.tobytes())  # type: ignore[union-attr]
+        proc.stdin.close()  # type: ignore[union-attr]
+        err = proc.stderr.read().decode("utf-8", "replace")  # type: ignore[union-attr]
+        proc.stderr.close()  # type: ignore[union-attr]
+        if proc.wait(timeout=300) != 0 or not out.is_file():
+            raise RuntimeError("ffmpeg video olusturamadi: " + err[-300:])
+    except BaseException:
+        proc.kill()
+        raise
+
+
+def encode_pyav(renderer: Renderer, total: float, audio: Path, out: Path) -> None:
+    """Fallback when no ffmpeg executable exists; PyAV ships its own FFmpeg libraries."""
+    from fractions import Fraction
+
+    import av
+
+    container = av.open(str(out), "w")
+    try:
+        vs = None
+        for codec, opts in (("libx264", {"crf": "20", "preset": "veryfast"}), ("h264_mf", {}),
+                            ("libopenh264", {}), ("mpeg4", {})):
+            try:
+                vs = container.add_stream(codec, rate=FPS, options=opts)
+                break
+            except Exception:  # noqa: BLE001
+                continue
+        if vs is None:
+            raise RuntimeError("Video kodlayici bulunamadi.")
+        vs.width, vs.height, vs.pix_fmt = W, H, "yuv420p"
+        if vs.codec_context.name != "libx264":
+            vs.bit_rate = 8_000_000
+        a_out = container.add_stream("aac", rate=44100)
+        try:
+            a_out.layout = "stereo"
+        except Exception:  # noqa: BLE001
+            pass
+        for img in _frames(renderer, total):
+            for pkt in vs.encode(av.VideoFrame.from_image(img)):
+                container.mux(pkt)
+        for pkt in vs.encode():
+            container.mux(pkt)
+        src = av.open(str(audio))
+        res = av.AudioResampler(format="fltp", layout="stereo", rate=44100)
+        fifo, pts = av.AudioFifo(), 0
+        for frame in src.decode(audio=0):
+            for rf in res.resample(frame):
+                fifo.write(rf)
+            while fifo.samples >= 1024:
+                f = fifo.read(1024)
+                f.pts, f.time_base = pts, Fraction(1, 44100)
+                pts += 1024
+                for pkt in a_out.encode(f):
+                    container.mux(pkt)
+        src.close()
+        for pkt in a_out.encode():
+            container.mux(pkt)
+    finally:
+        container.close()
+
+
+# ================================================================ the job
+
+def _notify(text: str) -> None:
+    log.info(text)
+    if _NOTIFY:
+        try:
+            _NOTIFY(text)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def write_text_file(folder: Path, topic: str, tone: str, sc: dict, spans: list[dict]) -> Path:
+    lines = [f"BAŞLIK: {sc['title']}", "", "AÇIKLAMA (Instagram/YouTube'a yapıştır):",
+             (sc["description"] + "\n\n" if sc["description"] else "") + " ".join(sc["tags"]), "",
+             f"KONU: {topic} | TON: {tone}", "", "METİN:"]
+    for s, sp in zip(sc["scenes"], spans or [{}] * len(sc["scenes"])):
+        when = f"[{sp['start']:.0f}-{sp['end']:.0f} sn] " if sp else ""
+        head = f"({s['screen']}) " if s.get("screen") else ""
+        lines.append(f"{when}{head}{s['text']}")
+    path = folder / "metin.txt"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def run_job(topic: str, tone: str, seconds: int, video: bool, voice: str) -> dict:
+    """Synchronous pipeline. Returns the job record. Used by the thread and by tests."""
+    stamp = dt.datetime.now().strftime("%Y-%m-%d_%H-%M")
+    folder = shorts_root() / f"{stamp} - {_safe_name(topic)}"
+    folder.mkdir(parents=True, exist_ok=True)
+    _stage("metin yazılıyor", folder=str(folder), progress=0)
+    sc = write_script(topic, tone, seconds)
+    _stage("metin yazılıyor", title=sc["title"])
+    write_text_file(folder, topic, tone, sc, [])
+    notes = []
+    support = video_support()
+    if not support["edge_tts"]:
+        notes.append("Seslendirme paketi edge-tts yok; sadece metni hazırladım.")
+        return {"folder": folder, "title": sc["title"], "video": None, "notes": notes}
+    try:
+        audio, durations = voice_scenes(sc["scenes"], voice)
+    except Cancelled:
+        raise
+    except Exception as exc:  # noqa: BLE001 - usually no internet
+        log.warning("shorts tts failed: %s", exc)
+        notes.append("Seslendirme yapılamadı, internet bağlantısını kontrol edin. Metin hazır.")
+        return {"folder": folder, "title": sc["title"], "video": None, "notes": notes}
+    mp3 = folder / "seslendirme.mp3"
+    mp3.write_bytes(audio)
+    chunks, spans = build_timeline(sc["scenes"], durations)
+    total = sum(durations)
+    (folder / "altyazi.srt").write_text(to_srt(chunks), encoding="utf-8")
+    write_text_file(folder, topic, tone, sc, spans)
+    out_video = None
+    if video:
+        if not support["video"]:
+            notes.append("Video için ffmpeg gerekiyor; JARVIS'i kapatıp JARVIS.bat ile yeniden açınca kurulur. "
+                         "Metin, ses ve altyazı hazır.")
+        else:
+            _stage("video işleniyor", progress=0)
+            r = Renderer(sc["title"], chunks, spans, total, tone)
+            r.cover().save(folder / "kapak.png")
+            out_video = folder / "video.mp4"
+            ff = find_ffmpeg()
+            try:
+                if ff:
+                    encode_ffmpeg(ff, r, total, mp3, out_video)
+                else:
+                    encode_pyav(r, total, mp3, out_video)
+            except Cancelled:
+                out_video.unlink(missing_ok=True)
+                raise
+            except Exception as exc:  # noqa: BLE001
+                log.warning("shorts video failed: %s", exc)
+                out_video.unlink(missing_ok=True)
+                out_video = None
+                notes.append("Video kodlanamadı; metin, ses, altyazı ve kapak hazır.")
+    return {"folder": folder, "title": sc["title"], "video": out_video, "notes": notes,
+            "seconds": round(total)}
+
+
+def _worker(topic: str, tone: str, seconds: int, video: bool, voice: str) -> None:
+    try:
+        res = run_job(topic, tone, seconds, video, voice)
+        what = "Reels videon hazır" if res["video"] else "Reels metnin hazır"
+        msg = f"{what}: {res['title']}. Masaüstündeki JARVIS Reels klasöründe."
+        if res["notes"]:
+            msg += " " + " ".join(res["notes"])
+        with _lock:
+            JOB.update(stage="bitti", progress=100, done=True, message=msg, folder=str(res["folder"]))
+        _open_path(Path(res["folder"]))
+        _notify(msg)
+    except Cancelled:
+        with _lock:
+            JOB.update(stage="iptal edildi", done=True, message="Reels işi iptal edildi.")
+    except Exception as exc:  # noqa: BLE001
+        log.exception("shorts job failed")
+        msg = f"Reels hazırlanamadı: {exc}"
+        with _lock:
+            JOB.update(stage="hata", done=True, message=msg)
+        _notify(msg)
+
+
+def busy() -> bool:
+    with _lock:
+        return bool(JOB) and not JOB.get("done")
+
+
+def start(topic: str, tone: str = "makara", seconds: int = DEFAULT_SEC, video: bool = True,
+          voice: str = "") -> str:
+    topic = re.sub(r"\s+", " ", topic or "").strip(" .,:;!?\"'")
+    if len(topic) < 2:
+        return "Konu belirtilmedi. Kullanıcıya hangi konuda Reels istediğini sor."
+    tone = tone if tone in TONES else "makara"
+    seconds = min(MAX_SEC, max(MIN_SEC, int(seconds or DEFAULT_SEC)))
+    voice = voice or VOICES.get(os.environ.get("JARVIS_SHORTS_VOICE", "ahmet"), "tr-TR-AhmetNeural")
+    with _lock:
+        if busy():
+            return f"Şu an \"{JOB.get('topic')}\" Reels'i hazırlanıyor ({JOB.get('stage')}). Bitince yenisine geçerim."
+        _cancel.clear()
+        JOB.clear()
+        JOB.update(topic=topic, tone=tone, seconds=seconds, video=video, stage="başlıyor", progress=0,
+                   started=time.time(), done=False)
+    threading.Thread(target=_worker, args=(topic, tone, seconds, video, voice), daemon=True,
+                     name="jarvis-shorts").start()
+    kind = "Reels videosunu" if video else "Reels metnini ve sesini"
+    return (f"Tamam, {topic} hakkında {seconds} saniyelik {tone} tonunda {kind} hazırlıyorum. "
+            "Bu birkaç dakika sürebilir, bitince haber vereceğim.")
+
+
+def status_text() -> str:
+    with _lock:
+        if not JOB:
+            return "Şu an hazırlanan bir Reels yok."
+        if JOB.get("done"):
+            return JOB.get("message", "Son Reels işi bitti.")
+        p = JOB.get("progress")
+        return f"\"{JOB.get('topic')}\" Reels'i: {JOB.get('stage')}" + (f", yüzde {p}." if p else ".")
+
+
+def cancel() -> str:
+    if not busy():
+        return "İptal edilecek bir Reels işi yok."
+    _cancel.set()
+    return "Reels işini iptal ediyorum."
+
+
+def open_folder() -> str:
+    with _lock:
+        folder = JOB.get("folder")
+    path = Path(folder) if folder and Path(folder).is_dir() else shorts_root()
+    _open_path(path)
+    return "Reels klasörünü açtım."
+
+
+# ================================================================ Gemini araclari
+
+DECLARATIONS = [
+    {"name": "make_reels",
+     "description": ("Instagram Reels / YouTube Shorts videosu hazirlar: metin, Turkce seslendirme, altyazi ve "
+                     "1080x1920 dikey video. Kullanici reels, shorts, kisa video, tiktok videosu hazirlamani "
+                     "istediginde kullan. Konu belirsizse once konuyu sor. Is arka planda birkac dakika surer; "
+                     "bittiginde kullaniciya haber verilir, sen 'hazirlamaya basladim' de."),
+     "parameters": {"type": "OBJECT", "properties": {
+         "topic": {"type": "STRING", "description": "Videonun konusu"},
+         "tone": {"type": "STRING", "enum": list(TONES), "description": "makara, ciddi, motivasyon, hikaye, bilgi"},
+         "seconds": {"type": "INTEGER", "description": f"Sure, {MIN_SEC}-{MAX_SEC} saniye (varsayilan {DEFAULT_SEC})"},
+         "video": {"type": "BOOLEAN", "description": "false ise sadece metin, ses ve altyazi"}},
+         "required": ["topic"]}},
+    {"name": "reels_status",
+     "description": "Hazirlanan Reels videosunun durumunu soyler (ne asamada, bitti mi).",
+     "parameters": {"type": "OBJECT", "properties": {}}},
+    {"name": "reels_cancel",
+     "description": "Hazirlanmakta olan Reels isini iptal eder.",
+     "parameters": {"type": "OBJECT", "properties": {}}},
+    {"name": "reels_open_folder",
+     "description": "Hazirlanan Reels videolarinin bulundugu klasoru acar.",
+     "parameters": {"type": "OBJECT", "properties": {}}},
+]
+
+
+def run_tool(name: str, args: dict) -> str:
+    if name == "make_reels":
+        return start(str(args.get("topic", "")), str(args.get("tone", "makara")),
+                     int(args.get("seconds") or DEFAULT_SEC), bool(args.get("video", True)))
+    if name == "reels_status":
+        return status_text()
+    if name == "reels_cancel":
+        return cancel()
+    if name == "reels_open_folder":
+        return open_folder()
+    return "Böyle bir Reels aracı yok."
+
+
+HANDLERS = {d["name"]: (lambda n: (lambda **kw: run_tool(n, kw)))(d["name"]) for d in DECLARATIONS}

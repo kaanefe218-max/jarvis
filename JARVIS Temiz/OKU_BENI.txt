@@ -1,0 +1,20 @@
+JARVIS (temiz sürüm)
+
+Sadece tek şey yapar: Google Gemini Live ile akıcı, zeki, Türkçe sesli sohbet.
+Tarayıcı yok, ayrı sunucu yok, ek özellik yok.
+
+AÇMAK: JARVIS.bat dosyasına çift tıkla.
+İlk açılışta Gemini anahtarını sorar; yapıştır ve Kaydet'e bas. Bir daha sormaz.
+
+- Konuşmak için bir şey yapmana gerek yok, mikrofon hep açık. Doğal konuş.
+- JARVIS konuşurken sözünü kesebilirsin (yüksek sesle konuşman yeterli).
+  Kulaklıkla en iyi sonuç alınır; hoparlörde kendi sesini duyup susarsa
+  %APPDATA%\JARVIS Temiz\ayarlar.json içindeki "barge_in_level" değerini yükselt (varsayılan 1200; ör. 2500).
+- "Mikrofon açık" düğmesi mikrofonu kapatıp açar.
+- Güncel bilgi (haber, döviz, maç) için Google araması kullanır.
+- Sorun olursa JARVIS_KONSOL.bat ile aç; hata orada görünür.
+
+Ayarlar: %APPDATA%\JARVIS Temiz\ayarlar.json
+  voice: Gemini sesi (Charon, Puck, Kore, Fenrir, Orus...)
+  model: boş bırakılırsa anahtarın desteklediği en iyi canlı model seçilir
+Anahtar: aynı klasörde anahtar.dpapi (şifreli; sadece bu Windows kullanıcısı açabilir)

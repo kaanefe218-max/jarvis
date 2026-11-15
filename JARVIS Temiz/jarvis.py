@@ -25,6 +25,7 @@ from pathlib import Path
 import araclar
 import hafiza
 import kamera
+import konum
 import yanki
 
 APP_DIR = Path(os.environ.get("APPDATA") or Path.home()) / "JARVIS Temiz"
@@ -46,7 +47,13 @@ PREFERRED_MODELS = [
     "gemini-2.5-flash-native-audio-preview-09-2025",
 ]
 DEFAULTS = {"voice": "Charon", "model": "", "api_version": "v1alpha", "barge_in_level": 1800, "echo_start": 2200, "aec": True, "aec_delay_ms": 100, "search": True,
-            "local_barge": False}  # yerel soz kesme (hoparlorde kendi sesini kesme sanmasin diye kapali; kulaklikta ac)
+            "local_barge": False,       # False: JARVIS konusurken mikrofon gonderilmez (hoparlorde kendi sesinde susmaz)
+                                        # True: JARVIS konusurken yuksek ses = soz kesme (kulakliksiz yankiyla yanlis kesiyor)
+            "barge_rule": "v3",         # "v3": ham mikrofon seviyesi esigi; "detector": eski AEC+VAD yolu
+            "barge_in_level": 2800,     # V3 ile ayni esik
+            "barge_in_chunks": 5,       # ardisik kac parca esigin ustunde olmali (~0.3 sn)
+            "full_duplex": False}       # tam cift yonlu (esik 350, yanki kacirir); varsayilan kapali
+DUPLEX_GATE = 350   # bu seviyenin altindaki mikrofon sesi (yankinin kalintisi) konusurken gonderilmez
 
 SYSTEM_PROMPT = (
     "Sen JARVIS'sin: Kaan'in kisisel yapay zeka asistani. Her zaman Turkce konus. "
@@ -54,7 +61,13 @@ SYSTEM_PROMPT = (
     "Cevaplarin konusma dilinde ve kisa olsun: cogu zaman 1-3 cumle. Kullanici ayrinti isterse ac. "
     "Liste, madde isareti, emoji ya da markdown kullanma; bunlar sesli okunuyor. "
     "Bilmedigin seyi uydurma. Guncel bilgi (haber, kur, mac sonucu, hava) gerekiyorsa Google aramasini kullan. "
-    "Bilgisayarda yalnizca sunlari yapabilirsin: program acmak (open_app) ve web sitesi acmak (open_website). "
+    "Bilgisayarda yalnizca sunlari yapabilirsin: program acmak (open_app), web sitesi acmak (open_website) ve "
+    "Google Haritalar'da yer aramak ya da yol tarifi acmak (open_map). "
+    "Kullanici 'neredeyim' ya da konumunu sorarsa where_am_i aracini cagir ve sonucu kisaca soyle. "
+    "Kullanici haritayi buyutmeni ya da kucultmeni isterse zoom_map aracini (direction in/out) cagir. "
+    "Kripto sorulursa crypto_lookup ile verileri panelde goster. Kripto icin ASLA hangisinin firsat oldugunu, "
+    "alinmasi ya da satilmasi gerektigini, en iyi coin ya da yatirim tavsiyesi soyleme; sadece rakamlari ve "
+    "kisa bir aciklamayi soyle, karari kullaniciya birak. Lisansli bir danisman olmadigini gerektiginde belirt. "
     "Kullanici bir program ya da site acmani isterse hemen ilgili araci cagir, sonra 'Spotify acildi' gibi "
     "kisaca soyle. Aracin sonucu basarisizsa basarili gibi davranma, durumu soyle. "
     "Kamerayi acip kapatabilirsin (camera_on / camera_off). Kamera acikken kullanicinin goruntusu sana "
@@ -297,6 +310,19 @@ class BargeDetector:
         return self.consecutive >= 2, self.consecutive >= 5
 
 
+class MicStall(Exception):
+    """Mikrofon bir sure veri vermedi; mikrofon yeniden acilmali."""
+
+
+def reopen_mic(pa, old):
+    import pyaudio
+    try:
+        old.close()
+    except Exception:  # noqa: BLE001 - takili kalmis akis kapanmayabilir
+        pass
+    return pa.open(format=pyaudio.paInt16, channels=1, rate=IN_RATE, input=True, frames_per_buffer=CHUNK)
+
+
 class BargeGate:
     """Soz kesilince eski cevabin kalan sesini susturur.
 
@@ -345,9 +371,55 @@ class Core:
         self.camera = kamera.Camera()
         self.speaker = None
         self.tried: set[str] = set()
+        self.session = None      # aktif Gemini oturumu (sesli selamlama icin)
+        self._loop = None        # asyncio dongusu (arayuzden oturuma is gondermek icin)
 
     def emit(self, kind: str, value=None) -> None:
         self.events.put((kind, value))
+
+    def crypto_lookup(self, coins: str = "") -> str:
+        """Kripto verisini ceker, panelde sekmeler halinde acar; yorum yapmaz."""
+        import kripto
+        names = [c for c in str(coins).replace(";", ",").split(",") if c.strip()]
+        if not names:
+            return "Hangi coinleri araştıracağımı anlamadım."
+        try:
+            rows = kripto.lookup(names)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("kripto verisi alinamadi: %s", exc)
+            return "Kripto verisine şu an ulaşamadım."
+        if not rows:
+            return "Bu adlarla bir coin bulamadım."
+        self.emit("crypto_open", rows)
+        ozet = "; ".join(f"{r['name']}: {kripto.fmt_usd(r['price'])}, 24 saatte %{(r['change24'] or 0):.1f}"
+                         for r in rows)
+        return (f"Verileri panelde açtım. {ozet}. Bu sadece veri; yatırım tavsiyesi değildir, "
+                "karar senin.")
+
+    def zoom_map(self, direction: str = "in", steps=1) -> str:
+        """Haritayi sesle buyutur/kucultur (acik buyuk harita varsa o, yoksa kenardaki)."""
+        try:
+            steps = max(1, min(10, int(steps)))
+        except (TypeError, ValueError):
+            steps = 1
+        sign = -1 if str(direction).lower() in ("out", "kucult", "küçült", "uzaklas", "uzaklaş") else 1
+        self.emit("map_zoom", sign * steps)
+        return (f"Haritayı {steps} kademe küçülttüm." if sign < 0
+                else f"Haritayı {steps} kademe büyüttüm.")
+
+    def where_am_i(self) -> str:
+        """Haritayi ortada buyutmesi icin arayuze haber verir; konumu soyler."""
+        self.emit("map_focus", None)
+        loc = konum.get_location()
+        if not loc:
+            return "Konumumu şu an alamadım; harita yine de ortada açıldı."
+        city = loc[2] or "bu bölge"
+        acc = konum.LAST_ACCURACY
+        if acc and acc < 1000:
+            detay = f"Windows konum servisine göre yaklaşık {acc:.0f} metre hassasiyetle buradasın."
+        else:
+            detay = "Bu yalnızca IP adresinden tahmin, sokak düzeyinde değil."
+        return f"{city} civarındasın. {detay} Haritayı ortaya aldım."
 
     # ---- model selection
     def _next_live(self, current: str) -> str | None:
@@ -425,6 +497,17 @@ class Core:
             kw["tools"].append({"google_search": {}})
         return types.LiveConnectConfig(**kw)
 
+    def request_greeting(self) -> None:
+        """Tum sistemler hazir olunca JARVIS'e sesli 'Sistemler hazir' dedirir."""
+        sess, loop = self.session, self._loop
+        if sess is None or loop is None:
+            return
+        from google.genai import types   # SDK dokumani: turns bir types.Content olmali
+        content = types.Content(role="user", parts=[types.Part(
+            text="Sadece 'Sistemler hazır.' de, başka bir şey ekleme.")])
+        asyncio.run_coroutine_threadsafe(
+            sess.send_client_content(turns=content, turn_complete=True), loop)
+
     # ---- main loop
     def run(self, key: str) -> None:
         self.key = key
@@ -439,12 +522,14 @@ class Core:
 
         # Canli ses (Live API) v1alpha/v1beta uzerinde; duz v1'de canli modeller yok (404).
         client = genai.Client(api_key=self.key, http_options={"api_version": self.settings.get("api_version") or "v1alpha"})
+        self._loop = asyncio.get_running_loop()
         pa = pyaudio.PyAudio()
         mic = pa.open(format=pyaudio.paInt16, channels=1, rate=IN_RATE, input=True, frames_per_buffer=CHUNK)
         self.aec = yanki.create(int(self.settings.get("aec_delay_ms", 100))) if self.settings.get("aec", True) else None
         self.emit("text", ("sys", "Yankı engelleme açık." if self.aec else
                            "Yankı engelleme kurulu değil; kulaklık önerilir."))
         speaker = Speaker(pa, self.aec)
+        self.emit("boot", "ses")
         self.speaker = speaker
         if self.aec is not None and not self.settings.get("aec_delay_fixed"):
             try:  # hoparlor + mikrofon tamponlarinin gercek gecikmesi (ses kartina gore degisir)
@@ -471,6 +556,10 @@ class Core:
                     failures = 0
                     await asyncio.sleep(0.3)
                 except Exception as exc:  # noqa: BLE001
+                    if isinstance(exc, MicStall):
+                        mic = reopen_mic(pa, mic)
+                        self.emit("text", ("sys", "Mikrofon yenilendi."))
+                        continue
                     log.exception("oturum hatasi")
                     if is_auth_error(exc):
                         self.emit("bad_key", str(exc))
@@ -541,8 +630,10 @@ class Core:
     async def _session(self, client, types, model, search, mic, speaker) -> None:
         cfg = self.live_config(types, search)
         async with client.aio.live.connect(model=model, config=cfg) as session:
+            self.session = session
             log.info("baglandi: %s arama=%s devam=%s", model, search, bool(self.resume_handle))
             self.emit("status", "DİNLİYOR")
+            self.emit("boot", "gemini")
             done = asyncio.Event()
             barge = BargeGate()
             health = {"pending_since": 0.0}
@@ -557,19 +648,25 @@ class Core:
                     log.warning("WebRTC VAD yok; yanlis soz kesmeyi onlemek icin yerel bolme kapali")
                 stats = {"t": time.monotonic(), "speech": [], "gated": 0, "barge": 0}
                 cut_at = -1e9   # son yerel soz kesme ani
+                v3_loud = 0     # V3 kurali icin ardisik yuksek parca sayaci
 
                 async def send(chunk: bytes):
                     await asyncio.wait_for(session.send_realtime_input(
                         audio=types.Blob(data=chunk, mime_type=f"audio/pcm;rate={IN_RATE}")), timeout=5)
 
                 while not done.is_set() and not self.stop_flag.is_set():
-                    data = await asyncio.to_thread(mic.read, CHUNK, False)
+                    try:
+                        data = await asyncio.wait_for(asyncio.to_thread(mic.read, CHUNK, False), timeout=3)
+                    except asyncio.TimeoutError:
+                        log.warning("mikrofon 3 sn veri vermedi; mikrofon yeniden aciliyor")
+                        raise MicStall()
                     self.mic_level = rms(data)
                     if self.muted:
                         speaker.set_duck(False)
                         detector.reset()
                         preroll.clear()
                         continue
+                    raw = data   # V3 kurali ham mikrofon seviyesine bakar (AEC oncesi)
                     if self.aec is not None:
                         try:
                             data = self.aec.near(data) or data   # gercek yanki engelleme
@@ -587,6 +684,34 @@ class Core:
                         if level > 300:
                             stats["speech"].append(level)
                         await send(data)
+                    elif self.settings.get("local_barge", False) and self.settings.get("barge_rule", "v3") == "v3":
+                        # Alp Unlu V3 kurali: JARVIS konusurken ham ses esigin ustunde ve ardisik parcalarda
+                        # kalirsa kullanici araya girmistir. Esik altindaki hicbir sey gonderilmez.
+                        raw_lvl = rms(raw)
+                        v3_loud = v3_loud + 1 if raw_lvl >= int(self.settings.get("barge_in_level", 2800)) else 0
+                        if v3_loud >= int(self.settings.get("barge_in_chunks", 5)):
+                            v3_loud = 0
+                            cut_at = now
+                            if turn["open"]:
+                                barge.start(now)
+                            stats["barge"] += 1
+                            log.info("kullanici sozu kesti (v3): ham=%.0f esik=%s", raw_lvl,
+                                     self.settings.get("barge_in_level", 2800))
+                            speaker.clear()
+                            self.emit("status", "DİNLİYOR")
+                            while preroll:
+                                await send(preroll.popleft())
+                            await send(data)
+                        else:
+                            preroll.append(data)
+                            stats["gated"] += 1
+                    elif self.settings.get("full_duplex", False) and not self.settings.get("local_barge", False):
+                        # Tam cift yonlu: JARVIS konusurken de mikrofon gider. Yankinin kalintisi
+                        # (kucuk seviye) gonderilmez; gercek konusmayi sunucu kendisi algilayip cevabi keser.
+                        if level > DUPLEX_GATE:
+                            await send(data)
+                        else:
+                            stats["gated"] += 1
                     else:
                         aec_ready = self.aec is not None and self.aec.far_frames >= 20
                         if self.settings.get("local_barge", False):
@@ -661,7 +786,16 @@ class Core:
                                 replies = []
                                 for fc in tc.function_calls:
                                     args = dict(fc.args or {})
-                                    if fc.name == "camera_on":
+                                    if fc.name == "where_am_i":
+                                        result = await asyncio.to_thread(self.where_am_i)
+                                    elif fc.name == "crypto_lookup":
+                                        result = await asyncio.to_thread(self.crypto_lookup, args.get("coins", ""))
+                                    elif fc.name == "center_map":
+                                        self.emit("map_center", None)
+                                        result = "Haritayı ekranın ortasına aldım."
+                                    elif fc.name == "zoom_map":
+                                        result = self.zoom_map(args.get("direction", "in"), args.get("steps", 1))
+                                    elif fc.name == "camera_on":
                                         result = await asyncio.to_thread(self.camera.start)
                                         await send_frame(session, types)  # model ilk kareyi hemen gorsun
                                     elif fc.name == "camera_off":
@@ -862,6 +996,28 @@ class App:
         self.cam_btn.pack(side="left", pady=9, ipady=8)
         self._cam_photo = None
         self._cam_shown = -1
+        self._map_img = None     # konum haritasi (PIL), arka planda yuklenir
+        self._map_photo = None   # ekrana cizilen PhotoImage
+        self._map_info = None    # (sehir, lat, lon, zoom)
+        self._map_zoom = konum.ZOOM
+        self._loc = None         # konum bir kez alinir
+        self._zoom_btns = {}     # + / - dugmelerinin ekran alanlari
+        self._focus_img = None   # buyuk harita (ortada, "neredeyim" icin)
+        self._focus_photo = None
+        self._focus_until = 0.0
+        self._focus_zoom = 15    # buyuk haritanin zoom seviyesi (sesle degisir)
+        # Acilis animasyonu: her sistem hazir olunca isaretlenir
+        self._boot = {"ses": False, "gemini": False, "harita": False}
+        self._boot_t0 = time.monotonic()
+        self._boot_done_at = None   # tum sistemler hazir (ya da zaman asimi) oldugu an
+        self._boot_all_ready = False
+        # Kripto paneli: veri (coin listesi), acik sekme, tiklanabilir alanlar
+        self._crypto = None
+        self._crypto_tab = 0
+        self._crypto_hits = {}
+        self._crypto_top = None   # piyasa listesi (ilk 100)
+        self._crypto_page = 0
+        self.canvas.bind("<Button-1>", self._on_canvas_click)
         tk.Button(bar, text="KAPAT", command=self.quit, width=12, **button).pack(
             side="right", pady=9, ipady=8)
         tk.Button(bar, text="API ANAHTARI", command=self.change_key, width=16, **button).pack(
@@ -876,7 +1032,93 @@ class App:
         else:
             self._launch(key)
         self.root.after(8, self.tick)
+        self._request_map(self._map_zoom)
+        threading.Thread(target=self._location_loop, daemon=True).start()
         self.root.mainloop()
+
+    def _location_loop(self):
+        """Konumu dakikada bir yeniden al; belirgin degisirse haritayi guncelle."""
+        while not self.core.stop_flag.is_set():
+            time.sleep(60)
+            try:
+                loc = konum.get_location()
+                if loc and (self._loc is None or abs(loc[0] - self._loc[0]) > 0.0005
+                            or abs(loc[1] - self._loc[1]) > 0.0005):
+                    self._loc = loc
+                    self.events.put(("map_refresh", None))
+            except Exception:  # noqa: BLE001
+                log.exception("konum guncellenemedi")
+
+    def _request_map(self, zoom: int):
+        threading.Thread(target=self._load_map, args=(zoom,), daemon=True).start()
+
+    def _load_map(self, zoom: int):
+        """Konumu ve haritayi arka planda al; arayuz beklemesin."""
+        img, info = None, None
+        try:
+            if self._loc is None:
+                self._loc = konum.get_location()
+            if self._loc:
+                lat, lon, city = self._loc
+                img = konum.map_image(282, 140, lat, lon, zoom)
+                info = (city, lat, lon, zoom)
+        except Exception:  # noqa: BLE001
+            log.exception("harita yuklenemedi")
+        self.events.put(("map", (img, info)))
+
+    def _load_crypto_top(self):
+        try:
+            import kripto
+            rows = kripto.top(100)
+        except Exception:  # noqa: BLE001
+            log.exception("piyasa listesi alinamadi")
+            rows = []
+        self.events.put(("crypto_top", rows))
+
+    def _load_big_map(self, zoom: int):
+        img = None
+        try:
+            if self._loc is None:
+                self._loc = konum.get_location()
+            if self._loc:
+                lat, lon, _city = self._loc
+                img = konum.map_image(520, 340, lat, lon, zoom)
+        except Exception:  # noqa: BLE001
+            log.exception("buyuk harita yuklenemedi")
+        self.events.put(("map_big", img))
+
+    def _on_canvas_click(self, event):
+        if self._crypto is not None:               # kripto paneli acikken once onunla ilgilen
+            hits = self._crypto_hits
+            for x1, y1, x2, y2, idx in hits.get("tabs", []):
+                if x1 <= event.x <= x2 and y1 <= event.y <= y2:
+                    self._crypto_tab = idx
+                    return
+            x1, y1, x2, y2 = hits.get("close", (0, 0, 0, 0))
+            if x1 <= event.x <= x2 and y1 <= event.y <= y2:
+                self._crypto = None
+                return
+            for x1, y1, x2, y2, url in hits.get("sites", []):
+                if x1 <= event.x <= x2 and y1 <= event.y <= y2:
+                    import webbrowser
+                    webbrowser.open(url, new=2)   # site icerigi burada gosterilmez; tarayicida acilir
+                    return
+            for x1, y1, x2, y2, delta in hits.get("pages", []):
+                if x1 <= event.x <= x2 and y1 <= event.y <= y2:
+                    self._crypto_page = max(0, self._crypto_page + delta)
+                    return
+            return                                 # panel acikken arka plana tiklama etkisiz
+        if time.monotonic() < self._focus_until:   # ortadaki buyuk harita acikken tikla = kapat
+            self._focus_until = 0.0
+            return
+        for key, (x1, y1, x2, y2) in self._zoom_btns.items():
+            if x1 <= event.x <= x2 and y1 <= event.y <= y2:
+                z = self._map_zoom + (1 if key == "in" else -1)
+                z = max(konum.ZOOM_MIN, min(konum.ZOOM_MAX, z))
+                if z != self._map_zoom and self._map_info is not None:
+                    self._map_zoom = z
+                    self._request_map(z)
+                return
 
     def _first_key(self):
         key = ask_key(self.root)
@@ -944,6 +1186,40 @@ class App:
                     self._update_status_label()
                 elif kind == "model":
                     self.model_lbl.config(text=val)
+                elif kind == "boot":
+                    self._boot[val] = True
+                elif kind == "crypto_open":
+                    self._crypto, self._crypto_tab, self._crypto_page = val, 0, 0
+                    threading.Thread(target=self._load_crypto_top, daemon=True).start()
+                elif kind == "crypto_top":
+                    self._crypto_top = val
+                elif kind == "crypto_page":
+                    self._crypto_page = max(0, self._crypto_page + val)
+                elif kind == "map_refresh":
+                    self._request_map(self._map_zoom)
+                elif kind == "map_focus":
+                    self._focus_zoom = 15
+                    threading.Thread(target=self._load_big_map, args=(self._focus_zoom,), daemon=True).start()
+                elif kind == "map_center":
+                    self._focus_zoom = self._map_zoom            # kenardaki haritanin zoom'u ile ortaya al
+                    threading.Thread(target=self._load_big_map, args=(self._focus_zoom,), daemon=True).start()
+                elif kind == "map_zoom":
+                    if time.monotonic() < self._focus_until:      # buyuk harita aciksa onu degistir
+                        self._focus_zoom = max(konum.ZOOM_MIN, min(konum.ZOOM_MAX, self._focus_zoom + val))
+                        threading.Thread(target=self._load_big_map, args=(self._focus_zoom,), daemon=True).start()
+                    else:                                         # yoksa kenardaki haritayi degistir
+                        self._map_zoom = max(konum.ZOOM_MIN, min(konum.ZOOM_MAX, self._map_zoom + val))
+                        self._request_map(self._map_zoom)
+                elif kind == "map_big":
+                    if val is not None:
+                        self._focus_img, self._focus_photo = val, None
+                        self._focus_until = time.monotonic() + 25
+                elif kind == "map":
+                    img, info = val
+                    self._boot["harita"] = True     # basarili ya da basarisiz, harita denemesi bitti
+                    if img is not None:
+                        self._map_img, self._map_info = img, info
+                        self._map_photo = None
                 elif kind == "text":
                     who, txt = val
                     if who == "sys":
@@ -979,10 +1255,195 @@ class App:
             if speaker is None or not speaker.busy():
                 self.status = "DİNLİYOR"
                 self._pending_turn_end = False
+        self._update_boot()
         self.clock_lbl.config(text=time.strftime("%H:%M"))
         self._update_status_label()
         self.draw()
         self.root.after(8, self.tick)
+
+    def _draw_crypto(self, c, w, h) -> None:
+        """Ortada kripto paneli: coin basina bir sekme, sonda SITELER sekmesi. Sadece veri, yorum yok."""
+        import kripto
+        cyan, muted, white = "#68ddeb", "#648390", "#e5f4f7"
+        PW, PH = 640, 440
+        x0, y0 = (w - PW) / 2, (h - PH) / 2
+        c.create_rectangle(x0, y0, x0 + PW, y0 + PH, fill="#020608", outline=cyan)
+        c.create_text(x0 + 18, y0 + 18, text="KRİPTO ARAŞTIRMA", anchor="w", fill=cyan,
+                      font=("Consolas", 11, "bold"))
+        self._crypto_hits = {}
+        close = (x0 + PW - 40, y0 + 8, x0 + PW - 12, y0 + 36)
+        c.create_text((close[0] + close[2]) / 2, (close[1] + close[3]) / 2, text="×", fill=cyan,
+                      font=("Consolas", 14, "bold"))
+        self._crypto_hits["close"] = close
+
+        coins = self._crypto
+        tabs_labels = [r["symbol"] or r["name"][:4].upper() for r in coins] + ["PİYASA", "SİTELER"]
+        n_coins = len(coins)
+        tx = x0 + 18
+        ty1, ty2 = y0 + 48, y0 + 76
+        for i, label in enumerate(tabs_labels):
+            active = i == self._crypto_tab
+            x1, x2 = tx, tx + 96
+            c.create_rectangle(x1, ty1, x2, ty2, fill="#0b2a33" if active else "#07171c",
+                               outline=cyan if active else "#1b4851")
+            c.create_text((x1 + x2) / 2, (ty1 + ty2) / 2, text=label, fill=white if active else "#9bdce8",
+                          font=("Consolas", 10, "bold"))
+            self._crypto_hits.setdefault("tabs", []).append((x1, ty1, x2, ty2, i))
+            tx = x2 + 6
+
+        top = y0 + 96
+        if self._crypto_tab == n_coins:
+            self._draw_crypto_market(c, x0, top, PW, kripto)
+        elif self._crypto_tab < n_coins:
+            r = coins[self._crypto_tab]
+            ch = r["change24"] or 0.0
+            c.create_text(x0 + 18, top, text=f"{r['name']}  ·  {r['symbol']}", anchor="w",
+                          fill=muted, font=("Consolas", 10))
+            c.create_text(x0 + 18, top + 26, text=kripto.fmt_usd(r["price"]), anchor="w", fill=white,
+                          font=("Segoe UI Semibold", 22))
+            c.create_text(x0 + 18, top + 62, text=f"24 saat  %{ch:+.2f}", anchor="w",
+                          fill="#8dffcf" if ch >= 0 else "#ff8080", font=("Consolas", 11, "bold"))
+            rows = [
+                ("Sıra", f"#{r['rank']}" if r["rank"] else "-"),
+                ("Piyasa değeri", kripto.fmt_big(r["mcap"])),
+                ("24 saat hacim", kripto.fmt_big(r["volume"])),
+                ("Dolaşımdaki arz", f"{(r['circulating'] or 0):,.0f} {r['symbol']}"),
+                ("Tüm zamanların en yükseği", kripto.fmt_usd(r["ath"])),
+                ("En yüksekten değişim", f"%{(r['ath_change'] or 0):.1f}"),
+            ]
+            for i, (label, value) in enumerate(rows):
+                y = top + 100 + i * 24
+                c.create_text(x0 + 18, y, text=label, anchor="w", fill=muted, font=("Consolas", 10))
+                c.create_text(x0 + PW - 18, y, text=value, anchor="e", fill="#bdcdd2", font=("Consolas", 10))
+        else:
+            c.create_text(x0 + 18, top, text="Güvendiğin kaynaklar (tıklayınca tarayıcıda açılır):",
+                          anchor="w", fill=muted, font=("Consolas", 10))
+            for i, (name, url) in enumerate(kripto.TRUSTED_SITES):
+                y1 = top + 26 + i * 50
+                y2 = y1 + 40
+                c.create_rectangle(x0 + 18, y1, x0 + PW - 18, y2, fill="#07171c", outline="#1b4851")
+                c.create_text(x0 + 30, (y1 + y2) / 2, text=name, anchor="w", fill=cyan,
+                              font=("Consolas", 11, "bold"))
+                c.create_text(x0 + PW - 30, (y1 + y2) / 2, text=url, anchor="e", fill=muted,
+                              font=("Consolas", 9))
+                self._crypto_hits.setdefault("sites", []).append((x0 + 18, y1, x0 + PW - 18, y2, url))
+        c.create_text(x0 + 18, y0 + PH - 16, text="Veri: CoinGecko  ·  Gecikmeli olabilir  ·  "
+                      "Yatırım tavsiyesi değildir", anchor="w", fill=muted, font=("Consolas", 8))
+
+    def _draw_crypto_market(self, c, x0, top, PW, kripto) -> None:
+        """Piyasa degerine gore tum (ilk 100) coin: sayfa sayfa, 12'er satir."""
+        cyan, muted, white = "#68ddeb", "#648390", "#e5f4f7"
+        rows = self._crypto_top
+        if rows is None:
+            c.create_text(x0 + 18, top, text="Piyasa listesi yükleniyor…", anchor="w", fill=muted,
+                          font=("Consolas", 10))
+            return
+        if not rows:
+            c.create_text(x0 + 18, top, text="Piyasa listesi alınamadı (bağlantıyı kontrol et).",
+                          anchor="w", fill="#ffc400", font=("Consolas", 10))
+            return
+        per = 12
+        pages = (len(rows) + per - 1) // per
+        self._crypto_page = min(self._crypto_page, pages - 1)
+        page_rows = rows[self._crypto_page * per:(self._crypto_page + 1) * per]
+        cols = [(x0 + 18, "#", "w"), (x0 + 58, "COİN", "w"), (x0 + 300, "FİYAT", "e"),
+                (x0 + 420, "24S", "e"), (x0 + PW - 18, "PİYASA DEĞERİ", "e")]
+        for x, label, anchor in cols:
+            c.create_text(x, top, text=label, anchor=anchor, fill=cyan, font=("Consolas", 9, "bold"))
+        c.create_line(x0 + 18, top + 14, x0 + PW - 18, top + 14, fill="#14343b")
+        for i, r in enumerate(page_rows):
+            y = top + 28 + i * 20
+            ch = r["change24"] or 0.0
+            c.create_text(x0 + 18, y, text=str(r["rank"] or ""), anchor="w", fill=muted, font=("Consolas", 9))
+            c.create_text(x0 + 58, y, text=f"{r['name'][:18]}  {r['symbol']}", anchor="w", fill=white,
+                          font=("Consolas", 9))
+            c.create_text(x0 + 300, y, text=kripto.fmt_usd(r["price"]), anchor="e", fill="#bdcdd2",
+                          font=("Consolas", 9))
+            c.create_text(x0 + 420, y, text=f"{ch:+.1f}%", anchor="e",
+                          fill="#8dffcf" if ch >= 0 else "#ff8080", font=("Consolas", 9))
+            c.create_text(x0 + PW - 18, y, text=kripto.fmt_big(r["mcap"]), anchor="e", fill="#bdcdd2",
+                          font=("Consolas", 9))
+        # sayfa dugmeleri
+        by = top + 28 + per * 20 + 4
+        prev_r = (x0 + 18, by, x0 + 70, by + 24)
+        next_r = (x0 + PW - 70, by, x0 + PW - 18, by + 24)
+        for (x1, y1, x2, y2), label, delta in ((prev_r, "‹ ÖNCEKİ", -1), (next_r, "SONRAKİ ›", 1)):
+            c.create_rectangle(x1, y1, x2, y2, fill="#07171c", outline="#1b4851")
+            c.create_text((x1 + x2) / 2, (y1 + y2) / 2, text=label, fill="#9bdce8", font=("Consolas", 8, "bold"))
+            self._crypto_hits.setdefault("pages", []).append((x1, y1, x2, y2, delta))
+        c.create_text(x0 + PW / 2, by + 12, text=f"Sayfa {self._crypto_page + 1} / {pages}",
+                      fill=muted, font=("Consolas", 9))
+
+    BOOT_TIMEOUT = 25.0   # bu sure icinde her sistem hazir olmazsa "kismen hazir" der
+
+    def _update_boot(self) -> None:
+        if self._boot_done_at is not None:
+            return
+        all_ready = all(self._boot.values())
+        timed_out = time.monotonic() - self._boot_t0 > self.BOOT_TIMEOUT
+        if all_ready or timed_out:
+            self._boot_done_at = time.monotonic()
+            self._boot_all_ready = all_ready
+            if all_ready:
+                self.core.request_greeting()      # JARVIS sesli "Sistemler hazır" desin
+
+    def _boot_visible(self) -> bool:
+        if self._boot_done_at is None:
+            return True
+        return time.monotonic() - self._boot_done_at < 2.5   # "hazir" yazisi bir an kalsin
+
+    def _draw_boot(self, c, w, h, t) -> None:
+        """Acilis ekrani: donen halkalar, adim adim ilerleme, sonunda SISTEMLER HAZIR."""
+        import math as _m
+        cyan, muted = "#68ddeb", "#648390"
+        c.create_rectangle(0, 0, w, h, fill=BG, outline="")
+        cx, cy = w / 2, h / 2 - 40
+        for i, r in enumerate((58, 80, 102)):          # uc donen halka
+            start = (t * (70 + 45 * i) * (1 if i % 2 == 0 else -1)) % 360
+            c.create_arc(cx - r, cy - r, cx + r, cy + r, start=start, extent=120 - 15 * i,
+                         style="arc", outline=cyan if i == 0 else "#14343b", width=2)
+        pulse = 0.5 + 0.5 * _m.sin(t * 3)
+        c.create_oval(cx - 6, cy - 6, cx + 6, cy + 6, fill=cyan, outline="")
+        c.create_text(cx, cy - 135, text="J A R V I S", fill="#edf8fa", font=("Segoe UI Semibold", 20))
+        steps = [("ses", "SES SİSTEMİ"), ("gemini", "GEMINI BAĞLANTISI"), ("harita", "KONUM VE HARİTA")]
+        for i, (key, label) in enumerate(steps):
+            y = cy + 150 + i * 26
+            done = self._boot.get(key, False)
+            mark = "[ OK ]" if done else "[ ... ]"
+            c.create_text(cx - 150, y, text=label, anchor="w", fill="#bdcdd2", font=("Consolas", 10))
+            c.create_text(cx + 150, y, text=mark, anchor="e",
+                          fill=cyan if done else muted, font=("Consolas", 10, "bold"))
+        if self._boot_done_at is not None:
+            msg = "SİSTEMLER HAZIR" if self._boot_all_ready else "BAZI SİSTEMLER HAZIR DEĞİL"
+            c.create_text(cx, cy + 250, text=msg, fill=cyan if self._boot_all_ready else "#ffc400",
+                          font=("Segoe UI Semibold", 16))
+        else:
+            c.create_text(cx, cy + 250, text="BAŞLATILIYOR" + "." * (int(t * 2) % 4),
+                          fill=muted, font=("Consolas", 10))
+
+    def _draw_map_panel(self, c, x0, y0):
+        """Sag altta: baslik, konum adi, harita (+ / - dugmeleri, koordinat) ve OSM atfi."""
+        W, MH = self._map_img.width, self._map_img.height
+        cyan = "#68ddeb"
+        city, lat, lon, _zoom = self._map_info or ("", 0.0, 0.0, 0)
+        c.create_text(x0, y0, text="HARİTA", anchor="nw", fill=cyan, font=("Consolas", 10, "bold"))
+        c.create_text(x0, y0 + 20, text=(city or "KONUM YOK").upper() + "  ·  TURKEY", anchor="nw",
+                      fill="#bdcdd2", font=("Consolas", 9))
+        my = y0 + 40
+        c.create_image(x0, my, image=self._map_photo, anchor="nw")
+        for ax, ay, dx, dy in ((x0, my, 1, 1), (x0 + W, my, -1, 1), (x0, my + MH, 1, -1), (x0 + W, my + MH, -1, -1)):
+            c.create_line(ax, ay, ax + dx * 12, ay, fill=cyan)     # kose isaretleri
+            c.create_line(ax, ay, ax, ay + dy * 12, fill=cyan)
+        c.create_text(x0 + W - 8, my + MH - 8, text=f"{lat:.3f}°   {lon:.3f}°", anchor="se",
+                      fill="#e5f4f7", font=("Consolas", 9))
+        bx = x0 + W - 30
+        self._zoom_btns = {"in": (bx, my + 8, bx + 22, my + 30), "out": (bx, my + 36, bx + 22, my + 58)}
+        for key, label in (("in", "+"), ("out", "−")):
+            x1, y1, x2, y2 = self._zoom_btns[key]
+            c.create_rectangle(x1, y1, x2, y2, fill="#07171c", outline="#1b4851")
+            c.create_text((x1 + x2) / 2, (y1 + y2) / 2, text=label, fill="#9bdce8", font=("Consolas", 12, "bold"))
+        c.create_text(x0, my + MH + 6, text="© OpenStreetMap katkıcıları", anchor="nw",
+                      fill="#547783", font=("Consolas", 8))
 
     def _update_status_label(self):
         colors = {
@@ -1227,6 +1688,28 @@ class App:
         c.create_line(right, h - 135, w - 58, h - 135, fill=line)
         c.create_text(right, h - 112, text="SES  /  GÖRÜNTÜ  /  ARAÇLAR", anchor="w",
                       fill=muted, font=("Consolas", 9))
+        # Sag alt: konum haritasi paneli (konum alinamazsa bos birakilir)
+        if self._map_img is not None:
+            if self._map_photo is None:
+                from PIL import ImageTk
+                self._map_photo = ImageTk.PhotoImage(self._map_img)
+            self._draw_map_panel(c, right, h - 345)
+        # Ortada buyuk konum haritasi ("neredeyim" sorusunda, 25 sn ya da tiklayana kadar)
+        if self._focus_img is not None and time.monotonic() < self._focus_until:
+            if self._focus_photo is None:
+                from PIL import ImageTk
+                self._focus_photo = ImageTk.PhotoImage(self._focus_img)
+            fw, fh = self._focus_img.size
+            fx, fy = (w - fw) / 2, (h - fh) / 2
+            c.create_rectangle(fx - 8, fy - 32, fx + fw + 8, fy + fh + 8, fill="#020608", outline="#68ddeb")
+            c.create_text(fx, fy - 22, text="KONUMUN  ·  KAPATMAK İÇİN TIKLA", anchor="nw",
+                          fill="#68ddeb", font=("Consolas", 9, "bold"))
+            c.create_image(fx, fy, image=self._focus_photo, anchor="nw")
+        if self._crypto is not None:
+            self._draw_crypto(c, w, h)
+        # Acilis animasyonu: en ustte, tum sistemler hazir olana kadar (sonra kisa bir sure daha)
+        if self._boot_visible():
+            self._draw_boot(c, w, h, t)
 
         # Ortadaki gercek konusma dokumleri. Metin girisi yok; bu surum sesle calisir.
         transcript_y = h - 58
