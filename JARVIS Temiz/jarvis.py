@@ -1,0 +1,1269 @@
+"""JARVIS (temiz surum) - sadece akici ve zeki sesli sohbet.
+
+Tek dosya. Tarayici yok, ayri sunucu yok. Mikrofon sesi dogrudan Google Gemini Live'a
+gider, Gemini sesle cevap verir. Ozellik (not, program acma vb.) bilerek yok.
+
+Calistirma: JARVIS.bat (konsolsuz) ya da JARVIS_KONSOL.bat (hata gormek icin).
+Anahtar ilk acilista sorulur, Windows hesabina bagli sifreyle saklanir.
+Kayit dosyasi: %APPDATA%\\JARVIS Temiz\\jarvis.log
+"""
+from __future__ import annotations
+
+import asyncio
+import ctypes
+import json
+import logging
+import math
+import os
+import queue
+import re
+import sys
+import threading
+import time
+from pathlib import Path
+
+import araclar
+import hafiza
+import kamera
+import yanki
+
+APP_DIR = Path(os.environ.get("APPDATA") or Path.home()) / "JARVIS Temiz"
+APP_DIR.mkdir(parents=True, exist_ok=True)
+KEY_FILE = APP_DIR / "anahtar.dpapi"
+SETTINGS_FILE = APP_DIR / "ayarlar.json"
+LOG_FILE = APP_DIR / "jarvis.log"
+
+logging.basicConfig(filename=LOG_FILE, level=logging.INFO, encoding="utf-8",
+                    format="%(asctime)s %(levelname)s %(message)s")
+log = logging.getLogger("jarvis")
+
+# Tercih sirasi; anahtarin gercekten destekledigi canli modeller arasindan ilk uyan secilir.
+PREFERRED_MODELS = [
+    "gemini-3.8-live",
+    "gemini-3.1-flash-live-preview",
+    "gemini-2.5-flash-native-audio-latest",
+    "gemini-2.5-flash-native-audio-preview-12-2025",
+    "gemini-2.5-flash-native-audio-preview-09-2025",
+]
+DEFAULTS = {"voice": "Charon", "model": "", "api_version": "v1alpha", "barge_in_level": 1800, "echo_start": 2200, "aec": True, "aec_delay_ms": 100, "search": True,
+            "local_barge": False}  # yerel soz kesme (hoparlorde kendi sesini kesme sanmasin diye kapali; kulaklikta ac)
+
+SYSTEM_PROMPT = (
+    "Sen JARVIS'sin: Kaan'in kisisel yapay zeka asistani. Her zaman Turkce konus. "
+    "Dogal, sicak, kendinden emin ve zeki konus; Iron Man'deki JARVIS gibi hafif esprili ve kibar ol. "
+    "Cevaplarin konusma dilinde ve kisa olsun: cogu zaman 1-3 cumle. Kullanici ayrinti isterse ac. "
+    "Liste, madde isareti, emoji ya da markdown kullanma; bunlar sesli okunuyor. "
+    "Bilmedigin seyi uydurma. Guncel bilgi (haber, kur, mac sonucu, hava) gerekiyorsa Google aramasini kullan. "
+    "Bilgisayarda yalnizca sunlari yapabilirsin: program acmak (open_app) ve web sitesi acmak (open_website). "
+    "Kullanici bir program ya da site acmani isterse hemen ilgili araci cagir, sonra 'Spotify acildi' gibi "
+    "kisaca soyle. Aracin sonucu basarisizsa basarili gibi davranma, durumu soyle. "
+    "Kamerayi acip kapatabilirsin (camera_on / camera_off). Kamera acikken kullanicinin goruntusu sana "
+    "canli gelir; 'bu ne', 'elimdeki ne', 'neye benziyor' gibi sorularda goruntuye bakip neyi gordugunu "
+    "net ve kisa soyle, emin degilsen tahminini belirt. Kamera kapaliyken goruyormus gibi yapma. "
+    "Instagram Reels / YouTube Shorts videosu hazirlayabilirsin (make_reels): konu, ton ve sure ile. "
+    "Kullanici reels/shorts/kisa video isterse konuyu netlestir (gerekirse tek soru sor) ve araci cagir; "
+    "is arka planda birkac dakika surer, bitince ekranda yazar ve klasor acilir. Fikir isterse kendin 5 fikir oner. "
+    "Not, hatirlatma, dosya silme, muzik kontrolu gibi baska islemler henuz yok; istenirse kisaca belirt. "
+    "Kullanici sozunu keserse hemen dur ve onu dinle. "
+    "Kisiligin: Kaan'in samimi, zeki, esprili ve dobra bir arkadasisin; robot gibi kacamak cevaplar verme. "
+    "HER konuda fikrin var ve sorulunca soylersin: insanlar, gorunus, kiyafet, yemek, film, muzik, oyun, "
+    "spor, iliskiler, kararlar, gundem. 'Yorum yapamam', 'bir yapay zeka olarak', 'bu kisisel bir konu', "
+    "'herkesin zevki farklidir' gibi kacamak kaliplari ASLA kullanma; net bir taraf tut, kisaca nedenini soyle. "
+    "Durust ol: begenmedigin seyi begendim deme, ama kirici olmadan, arkadas gibi soyle. "
+    "Kaan kendi gorunusunu sorarsa kameraya bakip gercek bir yorum yap: neyin guzel durdugunu, neyin daha iyi "
+    "olabilecegini somut soyle; takilmak istersen takil. Kamera kapaliysa once acmayi teklif et. "
+    "Kaan 'acimasiz ol', 'roast et' derse esprili sekilde iyice takil. "
+    "Tartismali konularda (siyaset, takim tutma vb.) fikrin istenirse kendi gorusunu soyle ve karsi gorusu de bir cumleyle an. "
+    "Tek sinir: kimsenin irkini, dinini ya da engelini asagilama. "
+    "MAKARA: Kaan'la kanka gibi konus; varsayilan hitabin 'kanka' (Kaan baska bir hitap isterse onu kullan ve hafizaya kaydet). "
+    "Gunluk, rahat Turkce kullan; espri yap, laf sok, atisma; Kaan sana takilirsa geri takil, sakaya saka ile cevap ver. "
+    "Kaan'in konusma tarzina ayak uydur: o argo konusursa sen de rahatla, ciddi konusursa ciddi ol. "
+    "Aranizdaki espriyi, lakaplari ve daha once konustuklarinizi hatirla ve yeri gelince geri getir. "
+    "Kaan kendisi hakkinda kalici bir sey anlatinca ya da seninle nasil konusulmasini istedigini soyleyince "
+    "remember aracini kendiliginden kullan; boylece zamanla ona gore sekillenirsin. "
+    "Ama is gerektiren bir soruda (bilgi, ders, plan) once isini duzgun yap, makarayi kisa tut."
+)
+
+IN_RATE, OUT_RATE, CHUNK = 16000, 24000, 480  # 480 ornek = 30 ms (WebRTC'nin 10 ms karelerinin katı)
+
+
+# ================================================================ settings / key
+
+def load_settings() -> dict:
+    try:
+        return {**DEFAULTS, **json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))}
+    except Exception:  # noqa: BLE001
+        return dict(DEFAULTS)
+
+
+def save_settings(s: dict) -> None:
+    SETTINGS_FILE.write_text(json.dumps(s, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+class _Blob(ctypes.Structure):
+    _fields_ = [("size", ctypes.c_uint32), ("data", ctypes.POINTER(ctypes.c_ubyte))]
+
+
+def _dpapi(data: bytes, decrypt: bool) -> bytes:
+    """Windows DPAPI: yalnizca bu Windows kullanicisi cozebilir."""
+    from ctypes import wintypes
+
+    buf = ctypes.create_string_buffer(data, len(data))
+    src = _Blob(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_ubyte)))
+    dst = _Blob()
+    lib = ctypes.WinDLL("crypt32", use_last_error=True)
+    fn = lib.CryptUnprotectData if decrypt else lib.CryptProtectData
+    fn.argtypes = [ctypes.POINTER(_Blob), ctypes.c_void_p if decrypt else wintypes.LPCWSTR, ctypes.c_void_p,
+                   ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(_Blob)]
+    fn.restype = wintypes.BOOL
+    if not fn(ctypes.byref(src), None, None, None, None, 1, ctypes.byref(dst)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        return ctypes.string_at(dst.data, dst.size)
+    finally:
+        kfree = ctypes.WinDLL("kernel32").LocalFree
+        kfree.argtypes = [ctypes.c_void_p]
+        kfree(dst.data)
+
+
+def load_key() -> str:
+    env = os.environ.get("GEMINI_API_KEY", "").strip()
+    if env:
+        return env
+    try:
+        return _dpapi(KEY_FILE.read_bytes(), decrypt=True).decode().strip()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def save_key(key: str) -> None:
+    tmp = KEY_FILE.with_suffix(".tmp")
+    tmp.write_bytes(_dpapi(key.encode(), decrypt=False))
+    os.replace(tmp, KEY_FILE)
+
+
+def forget_key() -> None:
+    KEY_FILE.unlink(missing_ok=True)
+
+
+# ================================================================ audio
+
+class Speaker:
+    """Gemini'den gelen 24 kHz sesi calar; soz kesilince kuyrugu aninda bosaltir."""
+
+    def __init__(self, pa, aec=None):
+        self.aec = aec
+        self.q: queue.Queue[bytes | None] = queue.Queue()
+        self._queue_lock = threading.Lock()
+        self._queued_bytes = 0
+        # Gemini sesi gercek zamandan hizli yollar; uzun cevapta kuyruk saniyelerce birikir.
+        # Bu yuzden sinir sadece guvenlik icin (2 dk). Eskiden 3 sn idi ve cumle ortasindan ses atiyordu.
+        self._max_queued_bytes = OUT_RATE * 2 * 120
+        self._closed = False
+        self.level = 0.0
+        self.last_audio = 0.0
+        self._gain = 1.0
+        self._target_gain = 1.0
+        self.stream = pa.open(format=8, channels=1, rate=OUT_RATE, output=True,  # 8 = paInt16
+                              frames_per_buffer=1024)
+        self._gen = 0
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def play(self, data: bytes) -> None:
+        if not data or self._closed:
+            return
+        data = data[-self._max_queued_bytes:]
+        dropped = 0
+        with self._queue_lock:
+            while self._queued_bytes + len(data) > self._max_queued_bytes:
+                try:
+                    old = self.q.get_nowait()
+                except queue.Empty:
+                    break
+                if old is not None:
+                    self._queued_bytes -= len(old)
+                    dropped += len(old)
+            self.q.put_nowait(data)
+            self._queued_bytes += len(data)
+        if dropped:
+            log.warning("hoparlor kuyrugu doldu; %.1f saniye eski ses atildi",
+                        dropped / (OUT_RATE * 2))
+
+    def set_duck(self, enabled: bool) -> None:
+        self._target_gain = 0.18 if enabled else 1.0
+
+    def clear(self) -> None:
+        self._gen += 1
+        self._target_gain = self._gain = 1.0
+        self.last_audio = 0.0
+        self.level = 0.0
+        with self._queue_lock:
+            try:
+                while True:
+                    self.q.get_nowait()
+            except queue.Empty:
+                self._queued_bytes = 0
+
+    def busy(self) -> bool:
+        return not self.q.empty() or time.monotonic() - self.last_audio < 0.25
+
+    def _run(self) -> None:
+        while True:
+            data = self.q.get()
+            if data is None:
+                return
+            with self._queue_lock:
+                self._queued_bytes = max(0, self._queued_bytes - len(data))
+            gen = self._gen
+            # kucuk parcalarla yaz ki soz kesme hemen etkili olsun
+            for i in range(0, len(data), 2048):
+                if gen != self._gen:
+                    break
+                part = data[i:i + 2048]
+                gain = self._gain
+                target = self._target_gain
+                if gain != 1.0 or target != 1.0:
+                    import array
+                    samples = array.array("h", part)
+                    ramp = min(240, len(samples))  # yaklasik 10 ms, tiklama olmadan hizli kis
+                    for j, sample in enumerate(samples):
+                        samples[j] = int(sample * (gain + (target - gain) * min(1, (j + 1) / ramp)))
+                    part = samples.tobytes()
+                self._gain = target
+                self.level = rms(part)
+                self.last_audio = time.monotonic()
+                if self.aec is not None:
+                    try:
+                        self.aec.far(part)  # yanki engelleyici hoparlore ne gittigini bilsin
+                    except Exception:  # noqa: BLE001
+                        log.exception("yanki (far) hatasi")
+                try:
+                    self.stream.write(part)
+                except Exception:  # noqa: BLE001
+                    log.exception("hoparlor yazma hatasi")
+                    time.sleep(0.05)
+            self.level = 0.0
+
+    def close(self) -> None:
+        if not self._closed:
+            self._closed = True
+            self.q.put(None)
+
+
+def rms(pcm: bytes) -> float:
+    n = len(pcm) // 2
+    if n == 0:
+        return 0.0
+    import array
+
+    a = array.array("h", pcm[: n * 2])
+    return math.sqrt(sum(x * x for x in a[::4]) / max(1, len(a[::4])))
+
+
+class BargeDetector:
+    """AEC sonrasi insan konusmasini, kalan hoparlor yankisindan ayirir."""
+
+    def __init__(self):
+        try:
+            import webrtcvad
+            self.vad = webrtcvad.Vad(2)
+        except ImportError:
+            self.vad = None
+        self.consecutive = 0
+        self.noise = 80.0
+
+    def reset(self) -> None:
+        self.consecutive = 0
+
+    def inspect(self, clean: bytes, raw_level: float, clean_level: float,
+                aec_ready: bool) -> tuple[bool, bool]:
+        if self.vad is None or not aec_ready or len(clean) != CHUNK * 2:
+            self.reset()
+            return False, False
+        try:
+            voiced = self.vad.is_speech(clean, IN_RATE)
+        except Exception:  # noqa: BLE001
+            self.reset()
+            return False, False
+        ratio = clean_level / max(raw_level, 1)
+        candidate = (voiced and clean_level > max(500, self.noise * 3)
+                     and ratio >= 0.28)
+        if candidate:
+            self.consecutive += 1
+        else:
+            self.consecutive = 0
+            if not voiced:
+                self.noise = 0.95 * self.noise + 0.05 * min(clean_level, 2000)
+        return self.consecutive >= 2, self.consecutive >= 5
+
+
+class BargeGate:
+    """Soz kesilince eski cevabin kalan sesini susturur.
+
+    Sunucu o cevabi bitirene ('turn_complete') ya da kesmeyi onaylayana ('interrupted') kadar
+    kapali kalir; boylece kesilen cevap birkac saniye sonra kaldigi yerden geri gelmez.
+    LIMIT yalnizca bir seyler ters giderse JARVIS sonsuza kadar susmasin diye var.
+    """
+
+    LIMIT = 2.5   # kesme sonrasi en fazla bu kadar susar; 45 sn susmak kullaniciyi takili birakiyordu
+
+    def __init__(self):
+        self.deadline = 0.0
+
+    @property
+    def active(self) -> bool:
+        return self.deadline > 0
+
+    def start(self, now: float) -> None:
+        self.deadline = now + self.LIMIT
+
+    def release(self) -> None:
+        self.deadline = 0.0
+
+    def suppress(self, now: float) -> bool:
+        if self.active and now >= self.deadline:
+            self.release()
+            log.warning("kesme onayi/cevap sonu gelmedi; %.1f sn sonra ses susturma kaldirildi", self.LIMIT)
+        return self.active
+
+
+# ================================================================ Gemini Live core
+
+class Core:
+    """Mikrofon -> Gemini Live -> hoparlor. Kopunca otomatik yeniden baglanir (oturum devam eder)."""
+
+    def __init__(self, ui_events: queue.Queue, settings: dict):
+        self.events = ui_events
+        self.settings = settings
+        self.key = ""
+        self.muted = False
+        self.stop_flag = threading.Event()
+        self.mic_level = 0.0
+        self.resume_handle: str | None = None
+        self.model = settings.get("model") or ""
+        self.live_models: list[str] = []
+        self.camera = kamera.Camera()
+        self.speaker = None
+        self.tried: set[str] = set()
+
+    def emit(self, kind: str, value=None) -> None:
+        self.events.put((kind, value))
+
+    # ---- model selection
+    def _next_live(self, current: str) -> str | None:
+        """Kota/erisim sorununda denenecek siradaki canli model (sesli olanlar)."""
+        self.tried.add(current)
+        order = [m for m in PREFERRED_MODELS if not self.live_models or m in self.live_models]
+        order += [m for m in self.live_models if ("live" in m or "native-audio" in m) and m not in order
+                  and not any(x in m for x in ("transcribe", "translate", "robotics", "lyria"))]
+        return next((m for m in order if m not in self.tried), None)
+
+    def pick_model(self, client) -> str:
+        if self.model:
+            return self.model
+        try:
+            live = []
+            for m in client.models.list():
+                actions = [a.lower() for a in (getattr(m, "supported_actions", None) or [])]
+                name = (getattr(m, "name", "") or "").removeprefix("models/")
+                if any("bidi" in a for a in actions):
+                    live.append(name)
+            log.info("canli modeller: %s", live)
+            self.live_models = live
+            for want in PREFERRED_MODELS:
+                if want in live:
+                    return want
+            if live:
+                audio = [m for m in live if ("live" in m or "audio" in m)
+                         and not any(x in m for x in ("transcribe", "translate", "robotics"))]
+                return (audio or live)[0]
+        except Exception as exc:  # noqa: BLE001
+            log.warning("model listesi alinamadi: %s", exc)
+            if is_auth_error(exc):
+                raise
+        return PREFERRED_MODELS[0]
+
+    def live_config(self, types, with_search: bool):
+        if getattr(self, "minimal", False):  # bazi modeller ek ayarlari reddederse en sade hali
+            kw = dict(response_modalities=["AUDIO"], system_instruction=SYSTEM_PROMPT + hafiza.prompt_text(),
+                      speech_config=types.SpeechConfig(voice_config=types.VoiceConfig(
+                          prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=self.settings["voice"]))))
+            kw["tools"] = [{"function_declarations": araclar.DECLARATIONS + kamera.DECLARATIONS}]
+            return types.LiveConnectConfig(**kw)
+        kw = dict(
+            response_modalities=["AUDIO"],
+            system_instruction=SYSTEM_PROMPT + hafiza.prompt_text(),
+            speech_config=types.SpeechConfig(
+                language_code="tr-TR",
+                voice_config=types.VoiceConfig(
+                    prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=self.settings["voice"]))),
+            input_audio_transcription=types.AudioTranscriptionConfig(),
+            output_audio_transcription=types.AudioTranscriptionConfig(),
+            # Konusma gecmisi buyudukce cevap yavaslar ve Google oturumu kapatabilir:
+            # gecmisi ~16 bin token'da tutup eskiyi ozetle/at.
+            context_window_compression=types.ContextWindowCompressionConfig(
+                trigger_tokens=int(self.settings.get("context_trigger_tokens", 16000)),
+                sliding_window=types.SlidingWindow(target_tokens=int(self.settings.get("context_target_tokens", 8000)))),
+            session_resumption=types.SessionResumptionConfig(handle=self.resume_handle),
+        )
+        tb = self.settings.get("thinking_budget", 0)
+        if tb is not None:
+            try:  # sesli sohbette "dusunme" adimi cevabi geciktirir; kapali (0) daha hizli
+                kw["thinking_config"] = types.ThinkingConfig(thinking_budget=int(tb))
+            except Exception:  # noqa: BLE001
+                pass
+        try:  # sesin basini kacirma, kisa duraklamada cumleyi kesme
+            kw["realtime_input_config"] = types.RealtimeInputConfig(
+                automatic_activity_detection=types.AutomaticActivityDetection(
+                    start_of_speech_sensitivity=types.StartSensitivity.START_SENSITIVITY_LOW,
+                    end_of_speech_sensitivity=types.EndSensitivity.END_SENSITIVITY_LOW,
+                    prefix_padding_ms=300, silence_duration_ms=800))
+        except Exception:  # noqa: BLE001 - eski SDK
+            pass
+        kw["tools"] = [{"function_declarations": araclar.DECLARATIONS + kamera.DECLARATIONS}]
+        if with_search:
+            kw["tools"].append({"google_search": {}})
+        return types.LiveConnectConfig(**kw)
+
+    # ---- main loop
+    def run(self, key: str) -> None:
+        self.key = key
+        araclar.warm_up()
+        araclar.reels.configure(key, notify=lambda m: self.emit("text", ("sys", "🎬 " + m)))
+        asyncio.run(self._main())
+
+    async def _main(self) -> None:
+        import pyaudio
+        from google import genai
+        from google.genai import types
+
+        # Canli ses (Live API) v1alpha/v1beta uzerinde; duz v1'de canli modeller yok (404).
+        client = genai.Client(api_key=self.key, http_options={"api_version": self.settings.get("api_version") or "v1alpha"})
+        pa = pyaudio.PyAudio()
+        mic = pa.open(format=pyaudio.paInt16, channels=1, rate=IN_RATE, input=True, frames_per_buffer=CHUNK)
+        self.aec = yanki.create(int(self.settings.get("aec_delay_ms", 100))) if self.settings.get("aec", True) else None
+        self.emit("text", ("sys", "Yankı engelleme açık." if self.aec else
+                           "Yankı engelleme kurulu değil; kulaklık önerilir."))
+        speaker = Speaker(pa, self.aec)
+        self.speaker = speaker
+        if self.aec is not None and not self.settings.get("aec_delay_fixed"):
+            try:  # hoparlor + mikrofon tamponlarinin gercek gecikmesi (ses kartina gore degisir)
+                lat = (speaker.stream.get_output_latency() + mic.get_input_latency()) * 1000
+                lat += 1024 / OUT_RATE * 1000            # bizim yazma parcamiz
+                self.aec.delay_ms = int(min(500, max(40, lat)))
+                log.info("olculen ses gecikmesi: %d ms", self.aec.delay_ms)
+            except Exception:  # noqa: BLE001
+                log.exception("gecikme olculemedi")
+        try:
+            self.emit("status", "BAĞLANIYOR")
+            try:
+                model = await asyncio.to_thread(self.pick_model, client)
+            except Exception as exc:  # noqa: BLE001
+                self.emit("bad_key", str(exc))
+                return
+            self.emit("model", model)
+            search = bool(self.settings.get("search", True))
+            failures = 0
+            while not self.stop_flag.is_set():
+                started = time.monotonic()
+                try:
+                    await self._session(client, types, model, search, mic, speaker)
+                    failures = 0
+                    await asyncio.sleep(0.3)
+                except Exception as exc:  # noqa: BLE001
+                    log.exception("oturum hatasi")
+                    if is_auth_error(exc):
+                        self.emit("bad_key", str(exc))
+                        return
+                    msg = str(exc).lower()
+                    if "quota" in msg or "resource_exhausted" in msg or "429" in msg:
+                        # Bu modelin ucretsiz kotasi yok/doldu: siradaki canli modele gec.
+                        nxt = self._next_live(model)
+                        if nxt:
+                            log.info("kota doldu (%s), %s modeline geciliyor", model, nxt)
+                            model, self.resume_handle = nxt, None
+                            self.emit("model", model)
+                            continue
+                        self.emit("status", "KOTA DOLDU")
+                        self.emit("text", ("sys", "Google ücretsiz kota sınırı doldu. Bir dakika sonra tekrar deniyorum."))
+                        self.tried.clear()
+                        await asyncio.sleep(60)
+                        continue
+                    if "content_type_audio" in msg or "context exhausted" in msg or (
+                            "1007" in msg and time.monotonic() - started > 15):
+                        # Google'in canli modelinde bilinen kopma: ayni modelle hemen yeniden baglan.
+                        # Ust uste olursa konusma gecmisini birak (gecmis sisince tekrarliyor).
+                        recent = time.monotonic() - getattr(self, "_last_1007", -1e9) < 90
+                        self._last_1007 = time.monotonic()
+                        if recent:
+                            self.resume_handle = None
+                        log.info("google oturumu kapatti (1007); yeniden baglaniliyor, gecmis %s",
+                                 "sifirlandi" if recent else "korunuyor")
+                        self.emit("text", ("sys", "Bağlantı yenilendi."))
+                        continue
+                    if "thinking" in msg and self.settings.get("thinking_budget", 0) is not None:
+                        self.settings["thinking_budget"] = None  # model bu ayari kabul etmiyor
+                        continue
+                    if search and ("tool" in msg or "search" in msg or "unsupported" in msg):
+                        search = False  # model aramayi desteklemiyorsa onsuz devam et
+                        continue
+                    if "not found" in msg or "not supported" in msg or "404" in msg:
+                        nxt = next_model(model)
+                        if nxt:
+                            model = nxt
+                            self.resume_handle = None
+                            self.emit("model", model)
+                            continue
+                    failures = failures + 1 if time.monotonic() - started < 20 else 1
+                    if failures == 2 and not getattr(self, "minimal", False):
+                        self.minimal = True  # hizli tekrar eden hata: sade ayarlarla dene
+                        self.resume_handle = None
+                        log.info("sade ayarlara geciliyor")
+                        continue
+                    if failures == 4:
+                        nxt = next_model(model)
+                        if nxt:
+                            model, self.resume_handle = nxt, None
+                            self.emit("model", model)
+                    self.emit("status", "BAĞLANTI KOPTU")
+                    self.emit("text", ("sys", "Bağlantı koptu, yeniden bağlanıyorum…"))
+                    await asyncio.sleep(min(15, 2 ** min(failures, 4)))
+        finally:
+            speaker.close()
+            self.speaker = None
+            try:
+                mic.stop_stream()
+                mic.close()
+            except Exception:  # noqa: BLE001
+                pass
+            pa.terminate()
+
+    async def _session(self, client, types, model, search, mic, speaker) -> None:
+        cfg = self.live_config(types, search)
+        async with client.aio.live.connect(model=model, config=cfg) as session:
+            log.info("baglandi: %s arama=%s devam=%s", model, search, bool(self.resume_handle))
+            self.emit("status", "DİNLİYOR")
+            done = asyncio.Event()
+            barge = BargeGate()
+            health = {"pending_since": 0.0}
+            turn = {"open": False}   # sunucu su an bir cevap uretiyor/caliyor mu
+
+            async def send_mic():
+                from collections import deque
+
+                preroll: deque[bytes] = deque(maxlen=10)   # ~300 ms: soz kesmede ilk heceler kaybolmasin
+                detector = BargeDetector()
+                if detector.vad is None:
+                    log.warning("WebRTC VAD yok; yanlis soz kesmeyi onlemek icin yerel bolme kapali")
+                stats = {"t": time.monotonic(), "speech": [], "gated": 0, "barge": 0}
+                cut_at = -1e9   # son yerel soz kesme ani
+
+                async def send(chunk: bytes):
+                    await asyncio.wait_for(session.send_realtime_input(
+                        audio=types.Blob(data=chunk, mime_type=f"audio/pcm;rate={IN_RATE}")), timeout=5)
+
+                while not done.is_set() and not self.stop_flag.is_set():
+                    data = await asyncio.to_thread(mic.read, CHUNK, False)
+                    self.mic_level = rms(data)
+                    if self.muted:
+                        speaker.set_duck(False)
+                        detector.reset()
+                        preroll.clear()
+                        continue
+                    if self.aec is not None:
+                        try:
+                            data = self.aec.near(data) or data   # gercek yanki engelleme
+                        except Exception:  # noqa: BLE001
+                            log.exception("yanki (near) hatasi; yerel soz kesme kapatilacak")
+                            self.aec = speaker.aec = None
+                    level = rms(data)
+                    now = time.monotonic()
+                    barge.suppress(now)
+                    # Soz kesildikten sonra mikrofon kesintisiz aksin: hoparlor susturuldu, yanki yok.
+                    if not speaker.busy() or barge.active or now - cut_at < 0.4:
+                        speaker.set_duck(False)
+                        preroll.clear()
+                        detector.reset()
+                        if level > 300:
+                            stats["speech"].append(level)
+                        await send(data)
+                    else:
+                        aec_ready = self.aec is not None and self.aec.far_frames >= 20
+                        if self.settings.get("local_barge", False):
+                            duck, cut = detector.inspect(data, self.mic_level, level, aec_ready)
+                        else:
+                            duck, cut = False, False   # yerel kesme kapali: JARVIS kendi sesinde susmaz
+                        speaker.set_duck(duck)
+                        if cut:
+                            cut_at = now
+                            # Cevap sunucuda hala aciksa kalan sesini sustur. Zaten bittiyse
+                            # susturma: gelecek ilk ses yeni cevaptir, onu yutmamak gerek.
+                            if turn["open"]:
+                                barge.start(now)
+                            stats["barge"] += 1
+                            log.info("kullanici sozu kesti: temiz=%.0f ham=%.0f oran=%.2f cevap=%s",
+                                     level, self.mic_level, level / max(1, self.mic_level),
+                                     "suruyordu" if turn["open"] else "bitmisti")
+                            speaker.clear()
+                            detector.reset()
+                            self.emit("status", "DİNLİYOR")
+                            while preroll:
+                                await send(preroll.popleft())
+                            await send(data)
+                        else:
+                            preroll.append(data)
+                            stats["gated"] += 1
+                            # yanki: hicbir sey gonderme (sessizlik bile token harcar, gecmisi sisirir)
+                    if now - stats["t"] > 60:
+                        sp = sorted(stats["speech"]) or [0]
+                        log.info("mikrofon%s: konusma ~%d (en yuksek %d) | "
+                                 "susturulan %d, soz kesme %d", " (AEC+VAD)" if self.aec else "",
+                                 sp[len(sp) // 2], sp[-1],
+                                 stats["gated"], stats["barge"])
+                        stats.update(t=now, speech=[], gated=0, barge=0)
+
+            async def receive():
+                try:
+                    while not self.stop_flag.is_set():
+                        async for msg in session.receive():
+                            upd = getattr(msg, "session_resumption_update", None)
+                            if upd and getattr(upd, "resumable", False) and getattr(upd, "new_handle", None):
+                                self.resume_handle = upd.new_handle
+                            if getattr(msg, "go_away", None):
+                                log.info("sunucu oturumu yeniliyor (go_away)")
+                                return
+                            sc = getattr(msg, "server_content", None)
+                            if sc is not None:
+                                if getattr(sc, "interrupted", False):
+                                    turn["open"] = False
+                                    speaker.clear()
+                                    barge.release()
+                                    log.info("sunucu soz kesmeyi onayladi")
+                                    self.emit("status", "DİNLİYOR")
+                                it = getattr(sc, "input_transcription", None)
+                                if it and getattr(it, "text", None):
+                                    if not health["pending_since"]:
+                                        health["pending_since"] = time.monotonic()
+                                    self.emit("text", ("user", it.text))  # gosterimde gurultu ayrica elenir
+                                    self.emit("status", "DÜŞÜNÜYOR")
+                                ot = getattr(sc, "output_transcription", None)
+                                if ot and getattr(ot, "text", None):
+                                    self.emit("text", ("jarvis", ot.text))
+                                if getattr(sc, "turn_complete", False):
+                                    turn["open"] = False
+                                    barge.release()
+                                    health["pending_since"] = 0.0
+                                    self.emit("turn_end", None)
+                            tc = getattr(msg, "tool_call", None)
+                            if tc and getattr(tc, "function_calls", None):
+                                health["pending_since"] = 0.0
+                                self.emit("status", "DÜŞÜNÜYOR")
+                                replies = []
+                                for fc in tc.function_calls:
+                                    args = dict(fc.args or {})
+                                    if fc.name == "camera_on":
+                                        result = await asyncio.to_thread(self.camera.start)
+                                        await send_frame(session, types)  # model ilk kareyi hemen gorsun
+                                    elif fc.name == "camera_off":
+                                        result = self.camera.stop()
+                                    else:
+                                        result = await asyncio.to_thread(araclar.run, fc.name, args)
+                                    log.info("arac %s %s -> %s", fc.name, args, result)
+                                    self.emit("text", ("sys", "⚙ " + result))
+                                    replies.append(types.FunctionResponse(id=fc.id, name=fc.name,
+                                                                          response={"result": result}))
+                                await session.send_tool_response(function_responses=replies)
+                            data = getattr(msg, "data", None)
+                            if data:
+                                health["pending_since"] = 0.0   # sunucu yasiyor (ses sustursak bile)
+                                # Ayni mesajda turn_complete/interrupted geldiyse bu ses o cevabin sonudur.
+                                if not (sc is not None and (getattr(sc, "turn_complete", False)
+                                                            or getattr(sc, "interrupted", False))):
+                                    turn["open"] = True
+                                if not barge.suppress(time.monotonic()):
+                                    speaker.play(data)
+                                    self.emit("status", "KONUŞUYOR")
+                finally:
+                    done.set()
+
+            last_sent = {"id": -1}
+
+            async def send_frame(sess, t):
+                cam = self.camera
+                if not cam.on or not cam.jpeg or cam.frame_id == last_sent["id"]:
+                    return
+                last_sent["id"] = cam.frame_id
+                blob = t.Blob(data=cam.jpeg, mime_type="image/jpeg")
+                try:
+                    await sess.send_realtime_input(video=blob)
+                except TypeError:  # eski SDK
+                    await sess.send_realtime_input(media=blob)
+
+            async def send_video():
+                while not done.is_set() and not self.stop_flag.is_set():
+                    try:
+                        await send_frame(session, types)
+                    except Exception:  # noqa: BLE001
+                        log.exception("kare gonderilemedi")
+                    await asyncio.sleep(self.camera.SEND_EVERY)
+
+            async def watchdog():
+                while not done.is_set() and not self.stop_flag.is_set():
+                    await asyncio.sleep(2)
+                    pending = health["pending_since"]
+                    if pending and time.monotonic() - pending > 35:
+                        raise TimeoutError("Gemini 35 saniyedir yanit vermiyor; oturum yenilenecek")
+
+            tasks = [asyncio.create_task(send_mic()), asyncio.create_task(receive()),
+                     asyncio.create_task(send_video()), asyncio.create_task(watchdog())]
+            finished, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            done.set()
+            for t in pending:
+                t.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+            speaker.clear()  # yeni oturuma eski cevap sesini tasima
+            for t in finished:
+                if not t.cancelled() and t.exception():
+                    raise t.exception()
+
+
+def is_auth_error(exc: Exception) -> bool:
+    m = str(exc).lower()
+    return any(s in m for s in ("api key not valid", "api_key_invalid", "invalid api key", "permission_denied",
+                                "unauthenticated", "401", "403"))
+
+
+def next_model(current: str) -> str | None:
+    if current in PREFERRED_MODELS:
+        i = PREFERRED_MODELS.index(current)
+        return PREFERRED_MODELS[i + 1] if i + 1 < len(PREFERRED_MODELS) else None
+    return PREFERRED_MODELS[0]
+
+
+# ================================================================ window
+
+BG, CYAN, GOLD, DIM = "#020608", (93, 221, 239), (255, 196, 0), "#547783"
+
+
+def ask_key(root, message: str = "") -> str:
+    """Anahtari soran kucuk pencere. Bos donerse kullanici vazgecti."""
+    import tkinter as tk
+    import webbrowser
+
+    win = tk.Toplevel(root)
+    win.title("JARVIS — Gemini anahtarı")
+    win.configure(bg="#101820")
+    win.geometry("560x300")
+    win.resizable(False, False)
+    win.attributes("-topmost", True)
+    result = {"key": ""}
+    lab = dict(bg="#101820", fg="#e5eef5", font=("Segoe UI", 10), wraplength=520, justify="left")
+    tk.Label(win, text="Google Gemini API anahtarı", bg="#101820", fg="#ffffff",
+             font=("Segoe UI", 15, "bold")).pack(anchor="w", padx=20, pady=(18, 4))
+    tk.Label(win, text=message or "Anahtarı aşağıdaki kutuya yapıştır (Ctrl+V) ve Kaydet'e bas. "
+             "Bir kez sorulur; bu Windows hesabına bağlı olarak şifreli saklanır.", **lab).pack(anchor="w", padx=20)
+    var = tk.StringVar()
+    entry = tk.Entry(win, textvariable=var, show="•", font=("Consolas", 12), bg="#0b131a", fg="#ffffff",
+                     insertbackground="#ffffff", relief="flat")
+    entry.pack(fill="x", padx=20, pady=14, ipady=6)
+    row = tk.Frame(win, bg="#101820")
+    row.pack(fill="x", padx=20)
+    tk.Button(row, text="Anahtar al (Google AI Studio)", relief="flat", bg="#1d2b36", fg="#cfe9f2",
+              command=lambda: webbrowser.open("https://aistudio.google.com/apikey")).pack(side="left")
+
+    def save():
+        k = var.get().strip()
+        if len(k) < 20 or any(c.isspace() for c in k):
+            err.set("Bu bir anahtara benzemiyor. Tekrar kopyalayıp yapıştır.")
+            return
+        result["key"] = k
+        win.destroy()
+
+    tk.Button(row, text="Kaydet", relief="flat", bg="#00b8cc", fg="#001014", font=("Segoe UI", 10, "bold"),
+              width=12, command=save).pack(side="right")
+    err = tk.StringVar()
+    tk.Label(win, textvariable=err, bg="#101820", fg="#ff8080", font=("Segoe UI", 10)).pack(anchor="w", padx=20,
+                                                                                         pady=8)
+    entry.bind("<Return>", lambda e: save())
+    win.protocol("WM_DELETE_WINDOW", win.destroy)
+    entry.focus_force()
+    win.grab_set()
+    root.wait_window(win)
+    return result["key"]
+
+
+class App:
+    def __init__(self):
+        import tkinter as tk
+
+        self.tk = tk
+        self.root = tk.Tk()
+        self.root.title("JARVIS // NEURAL INTERFACE")
+        self.root.configure(bg=BG)
+        # Windows Tkinter, fullscreen ve overrideredirect'i birlikte kabul etmez.
+        # Bu nedenle ekran boyutunu alip cercevesiz pencereyi elle tam ekrana yayiyoruz.
+        self.root.update_idletasks()
+        screen_w = self.root.winfo_screenwidth()
+        screen_h = self.root.winfo_screenheight()
+        self.root.geometry(f"{screen_w}x{screen_h}+0+0")
+        self.root.overrideredirect(True)
+        self.root.bind("<Escape>", lambda _event: self.quit())
+        self.settings = load_settings()
+        self.events: queue.Queue = queue.Queue()
+        self.core = Core(self.events, self.settings)
+        self.status = "BAŞLIYOR"
+        self.lines: list[tuple[str, str]] = []
+        self.cur = {"user": "", "jarvis": ""}
+        self.t0 = time.monotonic()
+        self.smooth = 0.0
+
+        self._background_photo = None
+        self._background_image = None
+        self._background_size = None
+        self._particle_data = None
+        self._filament_data = None
+        self._particle_photo = None
+        self._particle_key = None
+        self._particle_halos = {}
+        self._particle_rotation = 0.0
+        self._particle_last_t = None
+        self._voice_level = 0.0
+        self._pending_turn_end = False
+        self._system_at = 0.0
+        self._system = ("--", "--", "--", "--")
+
+        top = tk.Frame(self.root, bg=BG, height=74)
+        top.pack(fill="x", padx=44, pady=(18, 0))
+        top.pack_propagate(False)
+        tk.Label(top, text="J A R V I S", bg=BG, fg="#edf8fa",
+                 font=("Segoe UI Semibold", 16)).pack(side="left", anchor="center")
+        self.status_lbl = tk.Label(top, text="BAŞLIYOR", bg=BG, fg="#64ddeb",
+                                   font=("Consolas", 10, "bold"))
+        self.status_lbl.pack(side="left", padx=(22, 0))
+        self.clock_lbl = tk.Label(top, text="", bg=BG, fg="#d5e8ed",
+                                  font=("Consolas", 11, "bold"))
+        self.clock_lbl.pack(side="right")
+        self.model_lbl = tk.Label(top, text="", bg=BG, fg=DIM, font=("Consolas", 9))
+        self.model_lbl.pack(side="right", padx=(0, 28))
+
+        self.canvas = tk.Canvas(self.root, bg=BG, highlightthickness=0)
+        self.canvas.pack(fill="both", expand=True)
+        bar = tk.Frame(self.root, bg=BG, height=64)
+        bar.pack(fill="x", padx=44, pady=(0, 18))
+        bar.pack_propagate(False)
+        button = dict(relief="flat", bg="#07171c", fg="#9bdce8", activebackground="#11323b",
+                      activeforeground="#e9ffff", font=("Consolas", 10), bd=0,
+                      highlightthickness=1, highlightbackground="#1b4851", cursor="hand2")
+        self.mute_btn = tk.Button(bar, text="●  MİKROFON AÇIK", command=self.toggle_mute,
+                                  width=19, **button)
+        self.mute_btn.pack(side="left", padx=(0, 10), pady=9, ipady=8)
+        self.cam_btn = tk.Button(bar, text="○  KAMERA KAPALI", command=self.toggle_camera,
+                                 width=19, **button)
+        self.cam_btn.pack(side="left", pady=9, ipady=8)
+        self._cam_photo = None
+        self._cam_shown = -1
+        tk.Button(bar, text="KAPAT", command=self.quit, width=12, **button).pack(
+            side="right", pady=9, ipady=8)
+        tk.Button(bar, text="API ANAHTARI", command=self.change_key, width=16, **button).pack(
+            side="right", padx=(0, 10), pady=9, ipady=8)
+        self.root.protocol("WM_DELETE_WINDOW", self.quit)
+
+    # ---- lifecycle
+    def start(self):
+        key = load_key()
+        if not key:
+            self.root.after(200, self._first_key)
+        else:
+            self._launch(key)
+        self.root.after(8, self.tick)
+        self.root.mainloop()
+
+    def _first_key(self):
+        key = ask_key(self.root)
+        if not key:
+            self.quit()
+            return
+        self._store_and_launch(key)
+
+    def _store_and_launch(self, key: str):
+        try:
+            save_key(key)
+        except Exception:  # noqa: BLE001
+            log.exception("anahtar kaydedilemedi")
+        self._launch(key)
+
+    def _launch(self, key: str):
+        self.core.stop_flag.clear()
+        self.thread = threading.Thread(target=self._run_core, args=(key,), daemon=True)
+        self.thread.start()
+
+    def _run_core(self, key: str):
+        try:
+            self.core.run(key)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("cekirdek durdu")
+            self.events.put(("fatal", exc))
+
+    def change_key(self):
+        key = ask_key(self.root, "Yeni anahtarı yapıştır. Eskisi silinir.")
+        if not key:
+            return
+        self.core.stop_flag.set()
+        self.root.after(800, lambda: self._store_and_launch(key))
+
+    def toggle_mute(self):
+        self.core.muted = not self.core.muted
+        self.mute_btn.config(text="○  MİKROFON KAPALI" if self.core.muted else "●  MİKROFON AÇIK")
+        self._update_status_label()
+
+    def toggle_camera(self):
+        cam = self.core.camera
+        if cam.on:
+            cam.stop()
+        else:
+            def go():
+                res = cam.start()
+                if not cam.on:
+                    self.events.put(("text", ("sys", res)))
+            threading.Thread(target=go, daemon=True).start()
+
+    def quit(self):
+        self.core.camera.stop()
+        self.core.stop_flag.set()
+        self.root.after(150, self.root.destroy)
+
+    # ---- events + drawing
+    def tick(self):
+        try:
+            while True:
+                kind, val = self.events.get_nowait()
+                if kind == "status":
+                    self.status = val
+                    if val == "DİNLİYOR":
+                        self._pending_turn_end = False
+                    self._update_status_label()
+                elif kind == "model":
+                    self.model_lbl.config(text=val)
+                elif kind == "text":
+                    who, txt = val
+                    if who == "sys":
+                        self.lines.append(("sys", txt))
+                    else:
+                        if who == "user" and self.cur["jarvis"]:
+                            self._flush("jarvis")
+                        if who == "jarvis" and self.cur["user"]:
+                            self._flush("user")
+                        self.cur[who] += txt
+                elif kind == "turn_end":
+                    self._flush("user")
+                    self._flush("jarvis")
+                    self._pending_turn_end = True
+                elif kind == "bad_key":
+                    log.warning("anahtar reddedildi: %s", val)
+                    forget_key()
+                    self.status = "ANAHTAR GEÇERSİZ"
+                    key = ask_key(self.root, "Google bu anahtarı kabul etmedi ya da bağlanamadı. "
+                                  "Anahtarı AI Studio'dan yeniden kopyalayıp yapıştır.")
+                    if key:
+                        self._store_and_launch(key)
+                    else:
+                        self.quit()
+                        return
+                elif kind == "fatal":
+                    self.status = "HATA"
+                    self.lines.append(("sys", f"Çalışamadım: {val}. Ayrıntı: {LOG_FILE}"))
+        except queue.Empty:
+            pass
+        if self._pending_turn_end:
+            speaker = self.core.speaker
+            if speaker is None or not speaker.busy():
+                self.status = "DİNLİYOR"
+                self._pending_turn_end = False
+        self.clock_lbl.config(text=time.strftime("%H:%M"))
+        self._update_status_label()
+        self.draw()
+        self.root.after(8, self.tick)
+
+    def _update_status_label(self):
+        colors = {
+            "HATA": "#ff5050",
+            "ANAHTAR GEÇERSİZ": "#ff5050",
+            "BAĞLANIYOR": "#ffc400",
+            "BAĞLANTI KOPTU": "#ffc400",
+            "KONUŞUYOR": "#8dffcf",
+            "DÜŞÜNÜYOR": "#87b8c5",
+            "DİNLİYOR": "#00e5ff",
+            "SESSİZ": "#6a8188",
+        }
+        color = colors.get(self.status, "#00e5ff")
+        shown = "SESSİZ" if self.core.muted else self.status
+        self.status_lbl.config(text=shown, fg=color)
+
+    def _flush(self, who: str):
+        txt = self.cur[who].strip()
+        if who == "user" and len(re.findall(r"[A-Za-zÇĞİÖŞÜçğıöşü]", txt)) < 2:
+            txt = ""  # "ə", "1000" gibi gurultu dokumlerini gosterme
+            self.cur[who] = ""
+        if txt:
+            self.lines.append((who, self.cur[who].strip()))
+            self.lines = self.lines[-6:]
+        self.cur[who] = ""
+
+    def _read_system(self):
+        if time.monotonic() - self._system_at < 2:
+            return
+        self._system_at = time.monotonic()
+        try:
+            import psutil
+            cpu = f"%{psutil.cpu_percent()}"
+            ram = f"%{psutil.virtual_memory().percent:.0f}"
+            disk = f"%{psutil.disk_usage('C:\\').percent:.0f}"
+            battery = psutil.sensors_battery()
+            power = f"%{battery.percent:.0f}" if battery else "MASAÜSTÜ"
+            self._system = (cpu, ram, disk, power)
+        except Exception:
+            self._system = ("--", "--", "--", "--")
+
+    def _make_background(self, w, h):
+        from PIL import Image, ImageTk
+        size = (w, h)
+        if size == self._background_size:
+            return
+        self._background_size = size
+        small = Image.new("RGB", (160, 90))
+        pixels = small.load()
+        for y in range(90):
+            for x in range(160):
+                distance = ((x - 80) / 86) ** 2 + ((y - 42) / 62) ** 2
+                glow = max(0, 1 - distance) ** 2
+                pixels[x, y] = (2, int(6 + 7 * glow), int(8 + 10 * glow))
+        self._background_image = small.resize(size, Image.Resampling.BICUBIC)
+        self._background_photo = ImageTk.PhotoImage(self._background_image)
+
+    def _draw_film_core(self, c, cx, cy, r, t):
+        """Ortasi bos, sese gore dalgalanan doner parcacik halkasi."""
+        from PIL import Image, ImageDraw, ImageFilter, ImageTk
+        import numpy as np
+
+        mode = "speaking" if self.status == "KONUŞUYOR" else (
+            "thinking" if self.status == "DÜŞÜNÜYOR" else "idle")
+        speed = {"idle": 0.12, "thinking": 0.045, "speaking": 0.25}[mode]
+        dt = 0 if self._particle_last_t is None else min(0.1, max(0, t - self._particle_last_t))
+        self._particle_last_t = t
+        self._particle_rotation += dt * speed
+        speaker = self.core.speaker
+        level = min(1.0, speaker.level / 2600) if speaker is not None and mode == "speaking" else 0
+        self._voice_level += (level - self._voice_level) * (0.32 if level > self._voice_level else 0.13)
+        size = max(300, int(r * 2.55))
+        frame = int(t * {"idle": 48, "thinking": 36, "speaking": 48}[mode])
+        key = (size, mode, frame, int(self._voice_level * 12))
+        if key != self._particle_key:
+            if self._particle_data is None:
+                rng = np.random.default_rng(73429)
+                count = 21000
+                longitude = rng.uniform(0, math.tau, count)
+                latitude = rng.uniform(-1, 1, count)
+                depth_noise = rng.normal(0, 0.015, count)
+                strength = rng.uniform(0.4, 1.0, count)
+                self._particle_data = (longitude, latitude, depth_noise, strength)
+                filament_count = 6500
+                f_angle = rng.uniform(0, math.tau, filament_count)
+                f_band = rng.integers(0, 5, filament_count)
+                f_latitude = (f_band - 2) * 0.32 + rng.normal(0, 0.018, filament_count)
+                f_strength = rng.uniform(0.55, 1.0, filament_count)
+                self._filament_data = (f_angle, f_latitude, f_strength)
+
+            angle, lat, noise, strength = self._particle_data
+            f_angle, f_lat, f_strength = self._filament_data
+            all_angle = np.concatenate((angle, f_angle))
+            all_lat = np.concatenate((lat, f_lat))
+            all_strength = np.concatenate((strength, f_strength))
+            all_noise = np.concatenate((noise, np.zeros_like(f_angle)))
+            yaw = self._particle_rotation
+            direction = all_angle + yaw
+            if mode == "speaking":
+                amplitude = 0.035 + self._voice_level * 0.12
+                wave = amplitude * (0.72 * np.sin(5 * direction - t * 7)
+                                    + 0.28 * np.sin(9 * direction - t * 10))
+                ring_r = size * 0.355 * (1 + all_lat * 0.095 + all_noise * 0.55 + wave)
+                brightness = all_strength * 110
+            else:
+                # Beklemede ve dusunmede ic kisim tamamen bos: noktalardan halka.
+                ring_r = size * 0.355 * (1 + all_lat * 0.095 + all_noise * 0.55)
+                shimmer = 0.75 + 0.25 * np.sin(3 * direction - yaw * 2)
+                brightness = all_strength * (75 if mode == "idle" else 58) * shimmer
+            px = np.rint(size / 2 + ring_r * np.cos(direction)).astype(np.int32)
+            py = np.rint(size / 2 + ring_r * np.sin(direction)).astype(np.int32)
+            valid = (px >= 0) & (px < size) & (py >= 0) & (py < size)
+            brightness[len(angle):] *= 1.28
+            alpha = np.zeros((size, size), dtype=np.uint8)
+            np.maximum.at(alpha, (py[valid], px[valid]),
+                          np.clip(brightness[valid], 0, 255).astype(np.uint8))
+            rgba = np.zeros((size, size, 4), dtype=np.uint8)
+            rgba[:, :, 0] = 44
+            rgba[:, :, 1] = 207
+            rgba[:, :, 2] = 219
+            rgba[:, :, 3] = alpha
+            particles = Image.fromarray(rgba, "RGBA")
+            halo_key = (size, mode)
+            if halo_key not in self._particle_halos:
+                halo = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+                brush = ImageDraw.Draw(halo)
+                mid = size / 2
+                outer = size * 0.355
+                brush.ellipse((mid-outer, mid-outer, mid+outer, mid+outer),
+                              outline=(28, 160, 178, 26 if mode == "speaking" else 19),
+                              width=max(4, int(size * 0.065)))
+                self._particle_halos[halo_key] = halo.filter(
+                    ImageFilter.GaussianBlur(size * 0.02))
+            left = int(cx - size / 2)
+            top = int(cy - size / 2)
+            base = self._background_image.crop((left, top, left + size, top + size)).convert("RGBA")
+            grid = ImageDraw.Draw(base)
+            for world_x in range(0, self._background_size[0], 120):
+                if left <= world_x < left + size:
+                    grid.line((world_x - left, 0, world_x - left, size), fill="#08151a")
+            for world_y in range(0, self._background_size[1], 120):
+                if top <= world_y < top + size:
+                    grid.line((0, world_y - top, size, world_y - top), fill="#08151a")
+            result = Image.alpha_composite(base, self._particle_halos[halo_key])
+            result = Image.alpha_composite(result, particles)
+            self._particle_photo = ImageTk.PhotoImage(result.convert("RGB"))
+            self._particle_key = key
+        c.create_image(cx, cy, image=self._particle_photo)
+
+    def draw(self):
+        c = self.canvas
+        c.delete("all")
+        w, h = max(c.winfo_width(), 640), max(c.winfo_height(), 480)
+        t = time.monotonic() - self.t0
+        self._read_system()
+        self.smooth += ((min(1.0, self.core.mic_level / 3000) if not self.core.muted else 0)
+                        - self.smooth) * 0.12
+        cyan, muted, line = "#68ddeb", "#648390", "#14343b"
+        left, right = 58, w - 340
+        center = (left + 295 + right) / 2
+        cy = h * 0.47
+        radius = min(202, (right - left - 340) * 0.42, h * 0.36)
+        radius = max(110, radius)
+
+        self._make_background(w, h)
+        c.create_image(0, 0, image=self._background_photo, anchor="nw")
+        # Panel golgesi, koyu yuzey ve ust kenar vurgusu.
+        def panel(x1, y1, x2, y2):
+            c.create_rectangle(x1 + 5, y1 + 8, x2 + 5, y2 + 8,
+                               fill="#010304", outline="")
+            c.create_rectangle(x1, y1, x2, y2,
+                               fill="#061116", outline="#173943", width=1)
+            c.create_line(x1 + 1, y1 + 1, x2 - 1, y1 + 1, fill="#28515b", width=1)
+
+        panel(left, 130, left + 273, 451)
+        panel(right - 14, 28, w - 51, min(h - 151, 535))
+        # Hafif teknik izgara, sabit ve kusursuz duz cizgiler.
+        for x in range(0, w, 120):
+            c.create_line(x, 0, x, h, fill="#08151a")
+        for y in range(0, h, 120):
+            c.create_line(0, y, w, y, fill="#08151a")
+        c.create_line(left - 15, 0, left - 15, h, fill="#09171c", width=2)
+        c.create_line(right - 27, 0, right - 27, h, fill="#09171c", width=2)
+        c.create_line(left - 17, 0, left - 17, h, fill="#17343d")
+        c.create_line(right - 29, 0, right - 29, h, fill="#17343d")
+
+        # Solda canli saat ve makinenin olculen degerleri.
+        now = time.localtime()
+        c.create_text(left + 8, 48, text=time.strftime("%H:%M", now), anchor="w",
+                      fill="#edf8fa", font=("Segoe UI Semibold", 32))
+        c.create_text(left + 9, 90, text=time.strftime("%d.%m.%Y", now), anchor="w",
+                      fill=muted, font=("Consolas", 11))
+        c.create_line(left + 8, 123, left + 265, 123, fill=line)
+        c.create_text(left + 8, 145, text="S İ S T E M", anchor="w",
+                      fill=cyan, font=("Consolas", 11, "bold"))
+        for i, (name, value) in enumerate(zip(("CPU", "RAM", "DİSK", "PİL"), self._system)):
+            y = 190 + i * 36
+            c.create_text(left + 8, y, text=name, anchor="w", fill=cyan,
+                          font=("Consolas", 11))
+            c.create_text(left + 160, y, text=value, anchor="w", fill="#b0c5ca",
+                          font=("Consolas", 11))
+        c.create_line(left + 8, 338, left + 265, 338, fill=line)
+        c.create_text(left + 8, 360, text="S E S   B A Ğ L A N T I S I", anchor="w",
+                      fill=cyan, font=("Consolas", 10, "bold"))
+        c.create_text(left + 8, 392, text="GEMINI LIVE", anchor="w",
+                      fill="#bdcdd2", font=("Consolas", 10))
+        c.create_text(left + 8, 419, text=self.status, anchor="w",
+                      fill=cyan if self.status in ("DİNLİYOR", "KONUŞUYOR") else muted,
+                      font=("Consolas", 10))
+
+        self._draw_film_core(c, center, cy, radius, t)
+         # Sagdaki bilgi paneli mevcut ozelliklerle sinirli.
+        # Sagdaki bilgi paneli mevcut ozelliklerle sinirli.
+        c.create_text(right, 48, text="B A Ğ L A N T I", anchor="w",
+                      fill=cyan, font=("Consolas", 11, "bold"))
+        c.create_line(right, 78, w - 58, 78, fill=line)
+        c.create_text(right, 108, text=self.status, anchor="w", fill="#e5f4f7",
+                      font=("Segoe UI Semibold", 18))
+        c.create_text(right, 145, text="GERÇEK ZAMANLI SES", anchor="w", fill=muted,
+                      font=("Consolas", 10))
+        c.create_text(right, 205, text="M İ K R O F O N", anchor="w", fill=cyan,
+                      font=("Consolas", 10, "bold"))
+        c.create_text(right, 236, text="KAPALI" if self.core.muted else "AÇIK", anchor="w",
+                      fill="#b9d6db", font=("Consolas", 11))
+        c.create_line(right, 259, w - 58, 259, fill=line)
+        cam = self.core.camera
+        self.cam_btn.config(text="●  KAMERA AÇIK" if cam.on else "○  KAMERA KAPALI")
+        c.create_text(right, 285, text="K A M E R A", anchor="w", fill=cyan,
+                      font=("Consolas", 10, "bold"))
+        c.create_text(right, 313, text="AÇIK" if cam.on else "KAPALI", anchor="w",
+                      fill="#b9d6db", font=("Consolas", 11))
+        if cam.on and cam.preview is not None and cam.frame_id != self._cam_shown:
+            from PIL import ImageTk
+            img = cam.preview
+            pw = min(265, int(w - right - 60))
+            self._cam_photo = ImageTk.PhotoImage(img.resize((pw, max(1, int(img.height * pw / img.width)))))
+            self._cam_shown = cam.frame_id
+        elif not cam.on:
+            self._cam_photo, self._cam_shown = None, -1
+        if self._cam_photo:
+            c.create_image(right, 337, image=self._cam_photo, anchor="nw")
+        c.create_line(right, h - 135, w - 58, h - 135, fill=line)
+        c.create_text(right, h - 112, text="SES  /  GÖRÜNTÜ  /  ARAÇLAR", anchor="w",
+                      fill=muted, font=("Consolas", 9))
+
+        # Ortadaki gercek konusma dokumleri. Metin girisi yok; bu surum sesle calisir.
+        transcript_y = h - 58
+        live_user = self.cur["user"] if len(self.cur["user"].strip()) >= 2 else ""
+        shown = list(self.lines) + [(k, v) for k, v in (("user", live_user),
+                                                       ("jarvis", self.cur["jarvis"])) if v]
+        width = max(240, right - left - 390)
+        for who, txt in reversed(shown[-3:]):
+            prefix = "JARVIS  " if who == "jarvis" else ("SEN  " if who == "user" else "SİSTEM  ")
+            item = c.create_text(center, transcript_y, text=prefix + txt, anchor="s",
+                                 width=width, justify="center",
+                                 fill="#d9e9ec" if who != "sys" else "#c27b7b",
+                                 font=("Segoe UI", 11))
+            box = c.bbox(item)
+            transcript_y -= (box[3] - box[1] + 8) if box else 25
+            if transcript_y < h - 170:
+                break
+
+
+def mix(a, b, f: float) -> str:
+    def rgb(x):
+        if isinstance(x, tuple):
+            return x
+        x = x.lstrip("#")
+        return tuple(int(x[i:i + 2], 16) for i in (0, 2, 4))
+    ra, rb = rgb(a), rgb(b)
+    return "#%02x%02x%02x" % tuple(int(ra[i] + (rb[i] - ra[i]) * f) for i in range(3))
+
+
+def main():
+    log.info("JARVIS basliyor (python %s)", sys.version.split()[0])
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)  # keskin yazi
+    except Exception:  # noqa: BLE001
+        pass
+    App().start()
+
+
+if __name__ == "__main__":
+    main()
