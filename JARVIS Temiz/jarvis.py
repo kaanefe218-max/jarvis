@@ -76,6 +76,14 @@ SYSTEM_PROMPT = (
     "Instagram Reels / YouTube Shorts videosu hazirlayabilirsin (make_reels): konu, ton ve sure ile. "
     "Kullanici reels/shorts/kisa video isterse konuyu netlestir (gerekirse tek soru sor) ve araci cagir; "
     "is arka planda birkac dakika surer, bitince ekranda yazar ve klasor acilir. Fikir isterse kendin 5 fikir oner. "
+    "AI Shorts Studio: kullanici bir video (dosya, YouTube linki ya da panodaki link) verip en dikkat cekici anlari "
+    "bulmani ya da ondan Shorts hazirlamani isterse studio_analyze (sadece anlari bul ve puanla) ya da studio_make "
+    "(anlari bul ve Shorts uret) aracini cagir; 'bu video' diyorsa source'u bos birak, link soyleyemiyorsa 'pano' yaz. "
+    "Altyazi icin studio_captions, sayi/sure/dil ayari icin studio_settings, pencere icin studio_open kullan. "
+    "Is arka planda surer ve bitince kendiliginden haber verilir; sen sadece basladigini kisaca soyle, konusmaya devam "
+    "edebilirsin. Puanlar tahmindir, izlenme ya da viral olma garantisi verme. Hicbir seyi kendiliginden yukleme; "
+    "videonun hakki kullanicida degilse yayinlamadan once izin almasini hatirlat. Hazir Shorts'lar Masaustu\\shorts "
+    "klasorune kaydedilir. Eski make_shorts yerine bunlari tercih et. "
     "Not, hatirlatma, dosya silme, muzik kontrolu gibi baska islemler henuz yok; istenirse kisaca belirt. "
     "Kullanici sozunu keserse hemen dur ve onu dinle. "
     "Kisiligin: Kaan'in samimi, zeki, esprili ve dobra bir arkadasisin; robot gibi kacamak cevaplar verme. "
@@ -497,6 +505,18 @@ class Core:
             kw["tools"].append({"google_search": {}})
         return types.LiveConnectConfig(**kw)
 
+    def say_text(self, msg: str) -> None:
+        """Zamanlayici/hatirlatici gibi olaylarda JARVIS'e sesli olarak bu mesaji soyletir."""
+        sess, loop = self.session, self._loop
+        if sess is None or loop is None:
+            log.warning("oturum yok; bildirim sesli soylenemedi: %s", msg)
+            return
+        from google.genai import types
+        content = types.Content(role="user", parts=[types.Part(
+            text=f"Kullanıcıya sesli olarak kısaca şunu söyle: {msg}")])
+        asyncio.run_coroutine_threadsafe(
+            sess.send_client_content(turns=content, turn_complete=True), loop)
+
     def request_greeting(self) -> None:
         """Tum sistemler hazir olunca JARVIS'e sesli 'Sistemler hazir' dedirir."""
         sess, loop = self.session, self._loop
@@ -512,7 +532,20 @@ class Core:
     def run(self, key: str) -> None:
         self.key = key
         araclar.warm_up()
+        import notlar
+        notlar.set_notifier(self.say_text)   # zamanlayici/hatirlaticilar sesli soylensin
         araclar.reels.configure(key, notify=lambda m: self.emit("text", ("sys", "🎬 " + m)))
+        try:    # AI Shorts Studio: Gemini anahtari + bitis bildirimi (ekrana yaz, sesli soyle)
+            from studio import llm as studio_llm
+            from studio.pipeline import STUDIO
+            studio_llm.set_key(key)
+
+            def studio_notify(m: str) -> None:
+                self.emit("text", ("sys", "🎬 " + m))
+                self.say_text(m)
+            STUDIO.notifier = studio_notify
+        except Exception:  # noqa: BLE001 - Studio eksikse JARVIS yine calissin
+            log.exception("studio baglanamadi")
         asyncio.run(self._main())
 
     async def _main(self) -> None:
@@ -926,6 +959,73 @@ def ask_key(root, message: str = "") -> str:
     return result["key"]
 
 
+def ask_shorts(root):
+    """YouTube linki yapistirma / video dosyasi secme penceresi. (kaynak, klip sayisi) ya da None."""
+    import tkinter as tk
+    from tkinter import filedialog
+
+    win = tk.Toplevel(root)
+    win.title("JARVIS — Shorts")
+    win.configure(bg="#101820")
+    win.minsize(620, 330)   # icerige gore buyur (ekran olcekleme kesmesin)
+    win.attributes("-topmost", True)
+    result = {"v": None}
+    tk.Label(win, text="Shorts hazırla", bg="#101820", fg="#ffffff", font=("Segoe UI", 15, "bold")).pack(
+        anchor="w", padx=20, pady=(18, 4))
+    tk.Label(win, text="YouTube linkini yapıştır (Ctrl+V) ya da kendi çektiğin videoyu seç. Klipler "
+             "Masaüstü\\shorts klasörüne kaydedilir.", bg="#101820", fg="#e5eef5", font=("Segoe UI", 10),
+             wraplength=580, justify="left").pack(anchor="w", padx=20)
+    var = tk.StringVar()
+    entry = tk.Entry(win, textvariable=var, font=("Consolas", 12), bg="#0b131a", fg="#ffffff",
+                     insertbackground="#ffffff", relief="flat")
+    entry.pack(fill="x", padx=20, pady=(14, 6), ipady=6)
+    row = tk.Frame(win, bg="#101820")
+    row.pack(fill="x", padx=20, pady=(4, 0))
+    clips = tk.IntVar(value=3)
+    tk.Label(row, text="Klip sayısı:", bg="#101820", fg="#cfe9f2", font=("Segoe UI", 10)).pack(side="left")
+    for n in (1, 2, 3):
+        tk.Radiobutton(row, text=str(n), variable=clips, value=n, bg="#101820", fg="#cfe9f2",
+                       selectcolor="#0b131a", activebackground="#101820", activeforeground="#ffffff").pack(
+            side="left", padx=4)
+    err = tk.StringVar()
+    tk.Label(win, textvariable=err, bg="#101820", fg="#ff8080", font=("Segoe UI", 10),
+             wraplength=580, justify="left").pack(anchor="w", padx=20, pady=8)
+
+    def paste():
+        try:
+            var.set(win.clipboard_get().strip().splitlines()[0])
+        except Exception:  # noqa: BLE001
+            err.set("Panoda metin yok.")
+
+    def pick_file():
+        p = filedialog.askopenfilename(parent=win, title="Video seç",
+                                       filetypes=[("Video", "*.mp4 *.mov *.mkv *.avi *.webm *.m4v")])
+        if p:
+            var.set(p)
+
+    def go():
+        v = var.get().strip().strip('"')
+        if not v:
+            err.set("Bir YouTube linki yapıştır ya da video seç.")
+            return
+        result["v"] = (v, clips.get())
+        win.destroy()
+
+    row2 = tk.Frame(win, bg="#101820")
+    row2.pack(fill="x", padx=20, pady=(0, 10))
+    btn = dict(relief="flat", bg="#1d2b36", fg="#cfe9f2", font=("Segoe UI", 10))
+    tk.Button(row2, text="Panodan yapıştır", command=paste, **btn).pack(side="left")
+    tk.Button(row2, text="Video dosyası seç…", command=pick_file, **btn).pack(side="left", padx=8)
+    tk.Button(row2, text="Hazırla", relief="flat", bg="#00b8cc", fg="#001014", font=("Segoe UI", 10, "bold"),
+              width=12, command=go).pack(side="right")
+    entry.bind("<Return>", lambda e: go())
+    win.protocol("WM_DELETE_WINDOW", win.destroy)
+    entry.focus_force()
+    win.grab_set()
+    root.wait_window(win)
+    return result["v"]
+
+
 class App:
     def __init__(self):
         import tkinter as tk
@@ -1022,10 +1122,17 @@ class App:
             side="right", pady=9, ipady=8)
         tk.Button(bar, text="API ANAHTARI", command=self.change_key, width=16, **button).pack(
             side="right", padx=(0, 10), pady=9, ipady=8)
+        tk.Button(bar, text="🎬  STUDIO", command=self.open_studio, width=14, **button).pack(
+            side="right", padx=(0, 10), pady=9, ipady=8)
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
 
     # ---- lifecycle
     def start(self):
+        try:   # sesli komutla Studio penceresini acabilmek icin
+            from studio import voice as studio_voice
+            studio_voice.UI_OPEN = lambda: self.events.put(("studio_open", None))
+        except Exception:  # noqa: BLE001
+            log.exception("studio sesli komut baglantisi")
         key = load_key()
         if not key:
             self.root.after(200, self._first_key)
@@ -1153,6 +1260,27 @@ class App:
         self.core.stop_flag.set()
         self.root.after(800, lambda: self._store_and_launch(key))
 
+    def open_studio(self):
+        """AI Shorts Studio penceresi (video secme, analiz, onizleme, altyazi duzenleme)."""
+        try:
+            from studio import ui as studio_ui
+            studio_ui.open_window(self.root)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("studio acilamadi")
+            self.events.put(("text", ("sys", f"Studio açılamadı: {exc}")))
+
+    def open_shorts(self):
+        got = ask_shorts(self.root)
+        if not got:
+            return
+        src, n = got
+
+        def go():
+            sh = araclar.shorts
+            res = sh.start(src, n) if src.lower().startswith("http") else sh.start_file(src, n)
+            self.events.put(("text", ("sys", "🎬 " + res)))
+        threading.Thread(target=go, daemon=True).start()
+
     def toggle_mute(self):
         self.core.muted = not self.core.muted
         self.mute_btn.config(text="○  MİKROFON KAPALI" if self.core.muted else "●  MİKROFON AÇIK")
@@ -1188,6 +1316,8 @@ class App:
                     self.model_lbl.config(text=val)
                 elif kind == "boot":
                     self._boot[val] = True
+                elif kind == "studio_open":
+                    self.open_studio()
                 elif kind == "crypto_open":
                     self._crypto, self._crypto_tab, self._crypto_page = val, 0, 0
                     threading.Thread(target=self._load_crypto_top, daemon=True).start()

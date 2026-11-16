@@ -13,6 +13,10 @@ set "NEED="
 "%ENV%\python.exe" -c "import edge_tts" >nul 2>nul || set "NEED=%NEED% edge-tts"
 "%ENV%\python.exe" -c "import imageio_ffmpeg" >nul 2>nul || set "NEED=%NEED% imageio-ffmpeg"
 "%ENV%\python.exe" -c "import webrtcvad" >nul 2>nul || set "NEED=%NEED% webrtcvad-wheels==2.0.14.post1"
+rem AI Shorts Studio: konusma tanima (GPU icin CUDA kutuphaneleri), YouTube indirme
+"%ENV%\python.exe" -c "import faster_whisper" >nul 2>nul || set "NEED=%NEED% faster-whisper"
+"%ENV%\python.exe" -c "import yt_dlp" >nul 2>nul || set "NEED=%NEED% yt-dlp"
+"%ENV%\python.exe" -c "import nvidia.cublas, nvidia.cudnn" >nul 2>nul || set "NEED=%NEED% nvidia-cublas-cu12 nvidia-cudnn-cu12"
 if defined NEED (
   echo Eksik paketler bir kereligine kuruluyor:%NEED%
   echo 1-2 dakika surebilir, pencereyi kapatma...

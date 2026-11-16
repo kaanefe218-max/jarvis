@@ -21,6 +21,8 @@ from pathlib import Path
 
 import hafiza
 import reels
+import shorts
+from studio import voice as studio_voice   # AI Shorts Studio (sesli komutlar)
 
 log = logging.getLogger("jarvis.araclar")
 IS_WIN = sys.platform == "win32"
@@ -330,8 +332,18 @@ MAP_DECLARATIONS = [
 
 DECLARATIONS += MAP_DECLARATIONS
 DECLARATIONS += hafiza.DECLARATIONS + reels.DECLARATIONS
+import hava  # noqa: E402  (V3'ten uyarlandi, bkz. hava.py telif notu)
+import notlar  # noqa: E402  (V3'ten uyarlandi, bkz. notlar.py telif notu)
+import onay  # noqa: E402
+import sistem  # noqa: E402  (V3'ten uyarlandi, bkz. sistem.py telif notu)
+DECLARATIONS += sistem.DECLARATIONS
+DECLARATIONS += hava.DECLARATIONS
+DECLARATIONS += notlar.DECLARATIONS + onay.DECLARATIONS
+DECLARATIONS += shorts.DECLARATIONS
+DECLARATIONS += studio_voice.DECLARATIONS
 HANDLERS = {"open_app": open_app, "open_website": open_website, "open_map": open_map,
-            **hafiza.HANDLERS, **reels.HANDLERS}
+            **hafiza.HANDLERS, **reels.HANDLERS, **hava.HANDLERS, **notlar.HANDLERS,
+            **sistem.HANDLERS, **shorts.HANDLERS, **studio_voice.HANDLERS, "confirm_action": onay.confirm}
 
 
 def run(name: str, args: dict) -> str:

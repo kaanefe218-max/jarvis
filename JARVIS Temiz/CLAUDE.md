@@ -81,6 +81,32 @@ Gerçek davranış için her zaman `jarvis.log`'a bak.
   Reels'i otomatik yükleme (Instagram/YouTube; hesap girişi gerektirir, onaysız yapma).
 - Ücretsiz kota dolarsa JARVIS 60 sn bekleyip tekrar dener.
 
+## AI Shorts Studio (`studio/` paketi, bağımsız modül)
+Uzun videodan (dosya ya da YouTube linki) otomatik, akıllı Shorts üretir. Girişler: alt çubuktaki **🎬 STUDIO**
+düğmesi (pencere) ve sesli araçlar `studio_analyze / studio_make / studio_render / studio_captions /
+studio_settings / studio_status / studio_cancel / studio_open / studio_open_folder` (`studio/voice.py`).
+Eski `shorts.py` (make_shorts*) basit sürüm olarak duruyor; Studio varken Gemini'ye onu tercih ettiriyoruz.
+| Dosya | Görev |
+|---|---|
+| `common.py` | yollar, ffmpeg, CUDA DLL yolu (pip `nvidia-*` tekerlekleri), önbellek (`%APPDATA%\JARVIS Temiz\studio_cache\<video>\`), `Progress` (iptal) |
+| `asr.py` | faster-whisper (large-v3-turbo, GPU int8_float16; yoksa CPU). Kelime zamanlı. PyAV 19 ile kendi ses okuyucusu uyumsuz → WAV'ı biz okuyoruz |
+| `signals.py` | saniye başı ses (rms, ton, kahkaha/alkış benzeri geniş bant, merkez) + görüntü (hareket, yüz, sahne kesimi; ffmpeg 2 kare/sn, `-hwaccel cuda`) |
+| `vision.py` | OpenCV YuNet yüz tespiti (model `%APPDATA%\JARVIS Temiz\models\`, yoksa indirir; Haar yedeği) |
+| `scoring.py` | cümle sınırlı aday üretimi → sezgisel puan (açılış, enerji, tepki, metin, yoğunluk, görsel, bütünlük, anlaşılırlık, tekrar cezası) → LLM puanı (Gemini → yerel Ollama → yok) → birleşik puan |
+| `llm.py` | Gemini + Ollama (qwen3.5:4b tercihli, yapılandırılmış JSON şeması). Ollama `format:json` tek nesne döndürür; şema kullanılmalı |
+| `meta.py` | başlık/açıklama/hashtag (başlık konuşmayla uyuşmuyorsa reddedilip konuşmadan türetilir), anlaşılmayan bölüm, kalite/öneri raporu |
+| `edit.py` | sessizlik kırpma, konuşan kişi takibi (yüz + ağız hareketi), sanal kamera, akıllı zoom, 4:5-üstü-bulanık kadraj (`face`/`fit`/`fill`), loudnorm (-14 LUFS), NVENC |
+| `captions.py` | kelime senkron altyazı (3 stil), düzenlenen metni zamanlara geri eşleme (`apply_text_edit`) |
+| `pipeline.py` | `analyze()` / `render()` / `Studio` durum yöneticisi (tek iş, thread, düşük öncelik). Çıktı: `Masaüstü\shorts\<tarih> - <video>\short*.mp4 + ozet.txt` |
+| `ui.py` | Studio penceresi: kaynak, ayarlar, ilerleme, an kartları, dikkat haritası, önizleme, altyazı düzenleme |
+Bilinen noktalar / kararlar:
+- PySceneDetect denendi, 12 dk videoda 14+ dk CPU harcadı → **kullanılmıyor**; sahne kesimini kendi hafif farkımız buluyor.
+- Puanlar yalnızca videodaki klipleri karşılaştırır; izlenme garantisi verilmez (arayüzde/özette yazar). Hiçbir şey
+  otomatik YouTube'a yüklenmez. Kaynağın telif/izin durumu kullanıcıda.
+- Konuşan kişi kamerada değilse (ör. muhabir/koruma görüntüsü) sistem bunu ayırt edemez (dudak-ses eşleşmesi yok).
+- 8 GB kartta başka uygulamalar belleği yiyor; whisper büyük modelden küçüğe düşer, işten sonra GPU belleği bırakılır.
+- Lisanslar: faster-whisper/CTranslate2/Whisper (MIT), OpenCV (Apache-2.0), YuNet (MIT), yt-dlp (Unlicense).
+
 ## Eski projeler (dokunma, sadece referans)
 `..\JARVIS V3 gelistirme` (Alp Ünlü'nün V3'ü + 18 özellik; tkinter, Gemini Live, `actions/` modülleri; bu
 klasör onun `.venv`'ini kullanıyor). `..\OpenJarvis-gelistirilmis` (Stanford OpenJarvis tabanlı web arayüzlü

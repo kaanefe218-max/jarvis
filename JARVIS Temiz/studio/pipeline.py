@@ -1,0 +1,408 @@
+"""AI Shorts Studio is akisi ve durum yoneticisi.
+
+analyze(): kaynak (dosya/YouTube) -> konusma tanima -> ses/goruntu sinyalleri -> puanlama -> ust veri
+render()  : secilen anlar -> kurgu -> Masaustu\\shorts\\<tarih> - <video>\\short*.mp4 + ozet.txt
+Studio    : tek is calistiran, arayuz ve sesli komutlarin paylastigi durum yoneticisi (thread).
+Yayinlama otomatik degildir: hicbir sey yuklenmez; kullanici onayi olmadan paylasima gitmez.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import logging
+import os
+import re
+import threading
+import time
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Callable, Optional
+
+from . import asr, common, edit, meta, scoring, signals
+
+log = logging.getLogger("jarvis.studio.pipeline")
+
+_YT = re.compile(r"^https?://(www\.|m\.)?(youtube\.com|youtu\.be)/", re.I)
+
+
+@dataclass
+class Settings:
+    count: int = 5
+    min_len: float = 25.0
+    max_len: float = 55.0
+    llm_mode: str = "auto"          # auto | local | off
+    layout: str = "auto"
+    caption_style: str = "vurgu"
+    captions: bool = True
+    zoom: bool = True
+    remove_silence: bool = True
+    show_title: bool = True
+    language: str = ""              # "" = otomatik
+
+
+def desktop_dir() -> Path:
+    home = Path.home()
+    cands = []
+    od = os.environ.get("OneDrive")
+    if od:
+        cands += [Path(od) / "Masaüstü", Path(od) / "Desktop"]
+    cands += [home / "Desktop", home / "Masaüstü", home / "OneDrive" / "Masaüstü", home / "OneDrive" / "Desktop"]
+    return next((p for p in cands if p.is_dir()), home)
+
+
+def out_root() -> Path:
+    r = desktop_dir() / "shorts"
+    r.mkdir(parents=True, exist_ok=True)
+    return r
+
+
+def safe_name(s: str, n: int = 40) -> str:
+    s = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", s).strip(" .")
+    return (re.sub(r"\s+", " ", s)[:n] or "video").strip(" .")
+
+
+# ---------------------------------------------------------------- kaynak
+
+def resolve_source(src: str, progress: Optional[common.Progress] = None) -> Path:
+    """Yerel dosya yolu ya da YouTube linki -> yerel dosya (link ise onbellege indirilir)."""
+    src = (src or "").strip().strip('"')
+    if _YT.match(src):
+        import yt_dlp
+
+        ff = common.find_ffmpeg()
+        dl = common.CACHE_DIR / "downloads"
+        dl.mkdir(parents=True, exist_ok=True)
+        if progress:
+            progress.set("YouTube videosu indiriliyor", 1)
+
+        def hook(d: dict) -> None:
+            if progress and d.get("status") == "downloading" and d.get("total_bytes"):
+                progress.set("YouTube videosu indiriliyor", 1 + 4 * d["downloaded_bytes"] / d["total_bytes"])
+
+        opts = {"format": "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/b[height<=1080]/b",
+                "merge_output_format": "mp4", "outtmpl": str(dl / "%(id)s.%(ext)s"), "quiet": True,
+                "no_warnings": True, "noplaylist": True, "retries": 3, "ffmpeg_location": ff,
+                "progress_hooks": [hook]}
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(src, download=True)
+            path = Path(ydl.prepare_filename(info)).with_suffix(".mp4")
+        if not path.is_file():
+            raise RuntimeError("Video indirilemedi.")
+        return path
+    p = Path(src)
+    if not p.is_absolute() or not p.exists():
+        for base in (desktop_dir(), Path.home() / "Downloads", Path.home() / "Videos"):
+            if (base / src).exists():
+                p = base / src
+                break
+    if not p.is_file() or p.suffix.lower() not in common.VIDEO_EXT:
+        raise RuntimeError("Video dosyasını bulamadım: " + src)
+    return p
+
+
+# ---------------------------------------------------------------- analiz
+
+def analyze(src: str, st: Settings, progress: Optional[common.Progress] = None) -> dict:
+    progress = progress or common.Progress()
+    progress.set("kaynak hazırlanıyor", 0)
+    video = resolve_source(src, progress)
+    ff = common.find_ffmpeg()
+    info = common.probe(ff, video)
+    if info["duration"] > 4 * 3600:
+        raise RuntimeError("Video 4 saatten uzun; daha kısa bir kayıt dene.")
+    key = common.video_key(video)
+    res = asr.transcribe(video, key, progress, language=st.language or None)
+    asr.release_model()                         # GPU belleğini sonraki aşamalar için bırak
+    progress.set("ses ve görüntü analizi", 36)
+    sig = signals.analyze(video, key, info, progress)
+    found = scoring.find_moments(res, sig, info["duration"], st.count, st.min_len, st.max_len, st.llm_mode, progress)
+    lang = found["language"]
+    moments = found["moments"]
+    for i, m in enumerate(moments, 1):
+        m["id"] = i
+        meta.fill_meta(m, lang)
+        m.pop("cid", None)
+    analysis = {"v": 1, "video": str(video), "name": video.stem, "info": info, "key": key, "language": lang,
+                "llm_used": found["llm_used"], "curve": found["curve"], "n_candidates": found["n_candidates"],
+                "moments": moments, "settings": asdict(st), "created": time.time()}
+    common.cache_save(key, "analysis.json", analysis)
+    progress.set("analiz tamam", 100)
+    return analysis
+
+
+# ---------------------------------------------------------------- kurgu
+
+def make_opts(st: Settings, m: dict, lang: str) -> edit.EditOptions:
+    return edit.EditOptions(layout=st.layout, zoom=st.zoom, captions=st.captions, caption_style=st.caption_style,
+                            remove_silence=st.remove_silence, show_title=st.show_title, title=m.get("title", ""),
+                            lang=lang)
+
+
+def render_one(analysis: dict, m: dict, out: Path, st: Settings, progress: Optional[common.Progress] = None,
+               on_frac: Optional[Callable[[float], None]] = None) -> dict:
+    video = Path(analysis["video"])
+    check = progress.check if progress else (lambda: None)
+    rep = edit.render_moment(video, analysis["info"], m, out, make_opts(st, m, analysis["language"]), on_frac, check)
+    out_words = rep.pop("out_words", [])
+    loud = meta.measure_loudness(common.find_ffmpeg(), out)
+    q = meta.quality_report(m, rep, loud)
+    return {"id": m["id"], "file": str(out), "report": rep, "quality": q, "title": m["title"], "desc": m["desc"],
+            "hashtags": m["hashtags"], "score": m["score"], "s": m["s"], "e": m["e"]}
+
+
+def write_summary(folder: Path, analysis: dict, results: list[dict]) -> Path:
+    L = [f"AI SHORTS STUDIO ÖZETİ — {analysis['name']}",
+         f"Kaynak: {analysis['video']}",
+         f"Analiz: {analysis['n_candidates']} aday bölüm değerlendirildi; puanlama: {analysis['llm_used']} + sezgisel.",
+         "Puanlar (0-100) yalnızca bu videodaki klipleri karşılaştırır; izlenme/viral olma garantisi değildir.",
+         "Yayınlamadan önce kaynak videonun telif/izin durumunu kontrol et. JARVIS hiçbir şeyi otomatik yüklemez.", ""]
+    for r in results:
+        q = r["quality"]
+        L += [f"=== SHORTS {r['id']}: {r['title']}  (puan {r['score']}, başlangıç kalitesi {q['baslangic_kalitesi']})",
+              f"Dosya: {Path(r['file']).name}  |  Kaynaktan: {r['s']:.0f}-{r['e']:.0f}. sn  |  Süre: {r['report']['duration']} sn  "
+              f"|  Kadraj: {r['report']['layout']}  |  Sessizlik kırpma: {r['report']['removed_silence']} sn",
+              f"Açıklama: {r['desc']}", "Hashtag: " + " ".join(r["hashtags"])]
+        if q["sorunlar"]:
+            L += ["Sorunlar: " + " | ".join(q["sorunlar"])]
+        if q["oneriler"]:
+            L += ["Öneriler: " + " | ".join(q["oneriler"])]
+        L.append("")
+    p = folder / "ozet.txt"
+    p.write_text("\n".join(L), encoding="utf-8")
+    return p
+
+
+def render(analysis: dict, ids: Optional[list[int]], st: Settings, progress: Optional[common.Progress] = None,
+           folder: Optional[Path] = None) -> dict:
+    progress = progress or common.Progress()
+    moms = [m for m in analysis["moments"] if (not ids or m["id"] in ids)]
+    if not moms:
+        raise RuntimeError("Hazırlanacak bölüm yok.")
+    stamp = dt.datetime.now().strftime("%Y-%m-%d_%H-%M")
+    folder = folder or (out_root() / f"{stamp} - {safe_name(analysis['name'])}")
+    folder.mkdir(parents=True, exist_ok=True)
+    results = []
+    for k, m in enumerate(moms):
+        base = 100 * k / len(moms)
+        progress.set(f"Shorts {k + 1}/{len(moms)} hazırlanıyor", base)
+        out = folder / f"short{m['id']}_{safe_name(m['title'], 30)}.mp4"
+        r = render_one(analysis, m, out, st, progress,
+                       lambda f, k=k: progress.set(f"Shorts {k + 1}/{len(moms)} hazırlanıyor",
+                                                   100 * (k + f) / len(moms)))
+        for old in folder.glob(f"short{m['id']}_*.mp4"):      # ayni bolumun eski (baska adli) surumu
+            if old != out:
+                try:
+                    old.unlink()
+                except OSError:
+                    pass
+        (folder / f"short{m['id']}.json").write_text(json.dumps(
+            {**r, "text": m["text"], "kind": m.get("kind", ""), "reason": m.get("reason", "")},
+            ensure_ascii=False, indent=1), encoding="utf-8")
+        results.append(r)
+    summ = write_summary(folder, analysis, results)
+    progress.set("hazır", 100)
+    return {"folder": str(folder), "results": results, "summary": str(summ)}
+
+
+# ---------------------------------------------------------------- durum yoneticisi
+
+class Studio:
+    """Arayuz ve sesli komutlarin ortak kullandigi, tek is calistiran yonetici."""
+
+    def __init__(self) -> None:
+        self.lock = threading.RLock()
+        self.settings = Settings()
+        self.video: Optional[str] = None
+        self.analysis: Optional[dict] = None
+        self.results: list[dict] = []
+        self.folder: Optional[str] = None
+        self.busy = False
+        self.stage = ""
+        self.pct = 0.0
+        self.message = ""
+        self.error = ""
+        self.progress: Optional[common.Progress] = None
+        self.notifier: Optional[Callable[[str], None]] = None   # JARVIS'e (ve sesle) haber verir
+        self.version = 0     # arayuz degisiklik algilar
+
+    # -- yardimcilar
+    def _bump(self) -> None:
+        self.version += 1
+
+    def notify(self, text: str) -> None:
+        log.info("studio: %s", text)
+        if self.notifier:
+            try:
+                self.notifier(text)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _on_progress(self, stage: str, pct: float) -> None:
+        self.stage, self.pct = stage, pct
+        self._bump()
+
+    def _run(self, fn: Callable[[common.Progress], str], what: str) -> str:
+        with self.lock:
+            if self.busy:
+                return f"Şu an bir Studio işi sürüyor ({self.stage}). Bitince yenisine geçerim."
+            self.busy, self.error, self.message = True, "", ""
+            self.progress = common.Progress(self._on_progress)
+            prog = self.progress
+        self._bump()
+
+        def work() -> None:
+            try:    # dusuk oncelik: JARVIS'in mikrofon/ses dongusu her zaman once calissin
+                import ctypes
+                ctypes.windll.kernel32.SetThreadPriority(ctypes.windll.kernel32.GetCurrentThread(), -1)
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                msg = fn(prog)
+                self.message = msg
+                self.stage, self.pct = "hazır", 100
+                self.notify(msg)
+            except common.Cancelled:
+                self.message = f"{what} iptal edildi."
+                self.stage = "iptal edildi"
+            except Exception as exc:  # noqa: BLE001
+                log.exception("studio isi basarisiz")
+                self.error = str(exc)
+                self.message = f"{what} başarısız: {exc}"
+                self.stage = "hata"
+                self.notify(self.message)
+            finally:
+                self.busy = False
+                self._bump()
+
+        threading.Thread(target=work, daemon=True, name="studio-job").start()
+        return ""
+
+    # -- genel arayuz
+    def load_cached(self, src: str) -> bool:
+        """Daha once analiz edilmis videoyu onbellekten yukle (tekrar analiz gerektirmez)."""
+        try:
+            p = resolve_source(src) if not _YT.match(src) else None
+            if p is None:
+                return False
+            a = common.cache_load(common.video_key(p), "analysis.json")
+            if a and a.get("v") == 1:
+                with self.lock:
+                    self.video, self.analysis, self.results = str(p), a, []
+                self._bump()
+                return True
+        except Exception:  # noqa: BLE001
+            pass
+        return False
+
+    def analyze_async(self, src: Optional[str] = None, **opts) -> str:
+        src = src or self.video
+        if not src:
+            return "Önce bir video seç ya da YouTube linkini ver."
+        st = Settings(**{**asdict(self.settings), **{k: v for k, v in opts.items() if v is not None}})
+        self.settings = st
+
+        def job(prog: common.Progress) -> str:
+            a = analyze(src, st, prog)
+            with self.lock:
+                self.video, self.analysis, self.results, self.folder = a["video"], a, [], None
+            top = a["moments"][:3]
+            tail = "; ".join(f"{m['s'] // 60:.0f}:{m['s'] % 60:02.0f} ({m['score']} puan)" for m in top)
+            return (f"Analiz bitti: {len(a['moments'])} önemli an buldum. En güçlüleri {tail}. "
+                    "Studio penceresinden seçip Shorts hazırlayabilirsin.")
+        r = self._run(job, "Analiz")
+        return r or "Videoyu analiz etmeye başladım. Uzun videolarda birkaç dakika sürebilir; bitince haber veririm."
+
+    def render_async(self, ids: Optional[list[int]] = None, **opts) -> str:
+        if not self.analysis:
+            return "Önce videoyu analiz etmem gerekiyor."
+        st = Settings(**{**asdict(self.settings), **{k: v for k, v in opts.items() if v is not None}})
+        self.settings = st
+
+        def job(prog: common.Progress) -> str:
+            # ayni klipler yeniden yapiliyorsa (ornegin altyazi stili degisti) ayni klasorun ustune yaz
+            have = {r["id"] for r in self.results}
+            reuse = Path(self.folder) if (self.folder and ids and set(ids) <= have and Path(self.folder).is_dir()) else None
+            res = render(self.analysis, ids, st, prog, reuse)  # type: ignore[arg-type]
+            with self.lock:
+                self.results, self.folder = res["results"], res["folder"]
+            return (f"{len(res['results'])} Shorts videosu hazır. Masaüstündeki shorts klasöründe; "
+                    "ozet.txt dosyasında başlık, açıklama ve hashtagler var.")
+        r = self._run(job, "Shorts hazırlama")
+        return r or "Shorts videolarını hazırlamaya başladım; bitince haber veririm."
+
+    def make_async(self, src: Optional[str] = None, count: Optional[int] = None, **opts) -> str:
+        """Tam otomatik: analiz + secilen tum anlari Shorts'a cevir."""
+        src = src or self.video
+        if not src:
+            return "Önce bir video seç ya da YouTube linkini ver."
+        st = Settings(**{**asdict(self.settings), **{k: v for k, v in opts.items() if v is not None}})
+        if count:
+            st.count = max(1, min(10, int(count)))
+        self.settings = st
+
+        def job(prog: common.Progress) -> str:
+            a = analyze(src, st, prog)
+            with self.lock:
+                self.video, self.analysis, self.results = a["video"], a, []
+            res = render(a, None, st, prog)
+            with self.lock:
+                self.results, self.folder = res["results"], res["folder"]
+            return (f"{len(res['results'])} Shorts videon hazır: masaüstündeki shorts klasöründe. "
+                    "ozet.txt dosyasında başlık, açıklama ve hashtagler var.")
+        r = self._run(job, "Shorts hazırlama")
+        return r or (f"Videoyu analiz edip en iyi {st.count} Shorts'u hazırlıyorum. "
+                     "Uzun videolarda birkaç dakika sürebilir; bitince haber veririm.")
+
+    def rerender_async(self, mid: int, new_text: Optional[str] = None, **opts) -> str:
+        """Tek klibi (ornegin duzenlenen altyazi/baslikla) yeniden olusturur; mevcut dosyanin ustune yazar."""
+        if not self.analysis:
+            return "Önce videoyu analiz etmem gerekiyor."
+        m = next((x for x in self.analysis["moments"] if x["id"] == mid), None)
+        if m is None:
+            return "Böyle bir bölüm yok."
+        if new_text is not None and new_text.strip():
+            from . import captions
+            m["words"] = captions.apply_text_edit(m["words"], new_text)
+            m["text"] = " ".join(w["w"] for w in m["words"])
+        st = Settings(**{**asdict(self.settings), **{k: v for k, v in opts.items() if v is not None}})
+        self.settings = st
+        a = self.analysis
+
+        def job(prog: common.Progress) -> str:
+            common.cache_save(a["key"], "analysis.json", a)
+            prev = next((r for r in self.results if r["id"] == mid), None)
+            if prev:
+                out = Path(prev["file"])
+            else:
+                folder = Path(self.folder) if self.folder else out_root() / (
+                    dt.datetime.now().strftime("%Y-%m-%d_%H-%M") + " - " + safe_name(a["name"]))
+                folder.mkdir(parents=True, exist_ok=True)
+                self.folder = str(folder)
+                out = folder / f"short{mid}_{safe_name(m['title'], 30)}.mp4"
+            prog.set(f"Shorts {mid} yeniden oluşturuluyor", 5)
+            r = render_one(a, m, out, st, prog, lambda f: prog.set(f"Shorts {mid} yeniden oluşturuluyor", 5 + 90 * f))
+            with self.lock:
+                self.results = [x for x in self.results if x["id"] != mid] + [r]
+            write_summary(out.parent, a, sorted(self.results, key=lambda x: x["id"]))
+            return f"Shorts {mid} güncellendi."
+        r = self._run(job, "Yeniden oluşturma")
+        return r or f"Shorts {mid} yeniden oluşturuluyor."
+
+    def cancel(self) -> str:
+        with self.lock:
+            if not self.busy or not self.progress:
+                return "İptal edilecek bir Studio işi yok."
+            self.progress.cancel_event.set()
+        return "Studio işini iptal ediyorum."
+
+    def status_text(self) -> str:
+        if self.busy:
+            return f"Studio: {self.stage}, yüzde {self.pct:.0f}."
+        if self.message:
+            return self.message
+        if self.analysis:
+            return f"Analiz hazır: {len(self.analysis['moments'])} önemli an var."
+        return "Studio boşta; bir video bekliyor."
+
+
+STUDIO = Studio()
