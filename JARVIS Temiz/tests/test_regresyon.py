@@ -13,6 +13,14 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 os.environ.setdefault("JARVIS_SHORTS_NO_OPEN", "1")
+# Testler gercek kullanici verisine (hafiza, performans/eylem gunlugu) DOKUNMAZ: gecici dosyalar
+import tempfile  # noqa: E402
+_TD = tempfile.mkdtemp(prefix="jarvis_reg_test_")
+os.environ.setdefault("JARVIS_BELLEK_DB", os.path.join(_TD, "b.db"))
+os.environ.setdefault("JARVIS_BELLEK_PENDING", os.path.join(_TD, "pending.json"))
+os.environ.setdefault("JARVIS_BELLEK_NO_WORKER", "1")
+os.environ.setdefault("JARVIS_PERF_FILE", os.path.join(_TD, "perf.jsonl"))
+os.environ.setdefault("JARVIS_PCLOG_FILE", os.path.join(_TD, "pc.jsonl"))
 
 ALLOWED_TYPES = {"OBJECT", "STRING", "INTEGER", "NUMBER", "BOOLEAN", "ARRAY"}
 # Core icinde ozel islenen (HANDLERS'ta olmayan) araclar
