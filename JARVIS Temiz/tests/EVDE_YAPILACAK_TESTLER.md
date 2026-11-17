@@ -47,6 +47,12 @@ Onaylı / riskli işlemler:
 - [ ] "Bilgisayarı kapat" → bir şey yapmamalı (bu modül kapatma/yeniden başlatma içermez).
 - [ ] Kontrolü kapat: `%APPDATA%\JARVIS Temiz\ayarlar.json` içine `"pc_control": false` yaz, JARVIS'i yeniden aç → pc komutları "ayarlardan kapatılmış" demeli. (Sonra sil/true yap.)
 
+## 3b. Ekrana bakma (screen_look)
+- [ ] Ekranda bir yazı/pencere açıkken "Ekranıma bak, ne yazıyor?" → ~5 sn içinde doğru anlatmalı.
+- [ ] Anlatırken JARVIS'in tam ekran penceresi görüntüde **görünmemeli** (kısa süre şeffaflaşıp geri gelir; sonra normal görünmeli).
+- [ ] Parola/kart numarası görünen bir ekranda: bunları OKUMAMALI ("hassas bilgi var" demeli).
+- [ ] Ekran görüntüsü diske kaydedilmez (Resimler klasörüne yeni dosya düşmemeli; kaydetmek için "ekran görüntüsü al").
+
 ## 4. Eski özellikler (regresyon)
 - [ ] Hava durumu, harita/konum + yakınlaştırma, kripto paneli, zamanlayıcı/hatırlatıcı (sesli bildirim), notlar.
 - [ ] 🎬 STUDIO penceresi açılıyor mu? "Studio durumu nedir" sesli komutu cevap veriyor mu?

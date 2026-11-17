@@ -100,6 +100,8 @@ SYSTEM_PROMPT = (
     "videonun hakki kullanicida degilse yayinlamadan once izin almasini hatirlat. Hazir Shorts'lar Masaustu\\shorts "
     "klasorune kaydedilir. Eski make_shorts yerine bunlari tercih et. "
     "HAFIZA: kalici bilgi ya da 'hatirla' icin memory_save; gecmis sorulursa uydurma, memory_search ile bak; 'yanlis hatirliyorsun'/'unut' icin once memory_search, sonra memory_manage; yarim isler icin task_manage, proje durumu icin project_update. Sifre/anahtar/kart ASLA kaydetme. Acik gorevleri yeri gelince kisaca hatirlat. "
+    "EKRAN: kullanici ekraninda ne oldugunu sorarsa ('ekranima bak', 'bu ne yaziyor') screen_look cagir (soruyu question "
+    "olarak ver) ve donen metni kisaca anlat; ekrani yalnizca kullanici isterse gor, sifre/kisisel bilgi okuma. "
     "BILGISAYAR: basit komutlari (ses, ekran goruntusu, cpu, uygulama kapatma, sekme, dosya bulma) ONCE pc_do ile tek cagrida calistir; anlamazsa diger pc_ araclari. Program acmak icin open_app. Riskli islem (silme, zorla kapatma, program/betik acma, komut) 'ONAY GEREKİYOR' doner: soruyu sor; evet -> confirm_action(yes=true), hayir -> yes=false; onaysiz tekrar deneme. Parola/odeme ekranina yazma. Basarisiz araci basarili gosterme. "
     "Kullanici sozunu keserse hemen dur ve onu dinle. "
     "Kisiligin: Kaan'in samimi, zeki, esprili ve dobra bir arkadasisin; robot gibi kacamak cevaplar verme. "
@@ -445,6 +447,44 @@ class Core:
         self.emit("map_zoom", sign * steps)
         return (f"Haritayı {steps} kademe küçülttüm." if sign < 0
                 else f"Haritayı {steps} kademe büyüttüm.")
+
+    async def _screen_look(self, question: str = "") -> str:
+        """Ekran karesini ayri bir Gemini goruntu cagrisiyla cozer, sonucu METIN olarak dondurur (arac cevabi).
+        Canli oturuma tek kare gondermek guvenilir degildi (model icerigi gormeden uyduruyordu), bu yuzden boyle."""
+        try:
+            import router
+            if not router.pc_enabled():
+                return "Bilgisayar kontrolü ayarlardan kapatılmış; ekrana bakmıyorum."
+        except Exception:  # noqa: BLE001
+            pass
+        jpeg = await asyncio.to_thread(self.screen_capture)
+        if not jpeg:
+            return "Ekran görüntüsünü alamadım."
+        import ekran
+        text = await asyncio.to_thread(ekran.describe, jpeg, question)
+        log.info("ekran cozumlendi (%d KB kare)", len(jpeg) // 1024)
+        return "Ekranda gördüğüm (bunu kısaca kullanıcıya anlat): " + text
+
+    def screen_capture(self) -> bytes | None:
+        """Ekran karesi (JPEG). JARVIS tam ekran oldugu icin yakalama sirasinda pencere kisaca saydam yapilir.
+        Kare YALNIZCA kullanici sesle isteyince (screen_look) Gemini'ye gonderilir; diske yazilmaz."""
+        try:
+            import io
+            from PIL import ImageGrab
+            self.emit("ui_alpha", 0.0)
+            time.sleep(0.45)
+            try:
+                img = ImageGrab.grab(all_screens=False)
+            finally:
+                self.emit("ui_alpha", 1.0)
+            img = img.convert("RGB")
+            img.thumbnail((1600, 1000))
+            buf = io.BytesIO()
+            img.save(buf, "JPEG", quality=72)
+            return buf.getvalue()
+        except Exception:  # noqa: BLE001
+            log.exception("ekran karesi alinamadi")
+            return None
 
     def where_am_i(self) -> str:
         """Haritayi ortada buyutmesi icin arayuze haber verir; konumu soyler."""
@@ -867,6 +907,8 @@ class Core:
                                         await send_frame(session, types)  # model ilk kareyi hemen gorsun
                                     elif fc.name == "camera_off":
                                         result = self.camera.stop()
+                                    elif fc.name == "screen_look":
+                                        result = await self._screen_look(str(args.get("question", "")))
                                     else:
                                         result = await asyncio.to_thread(araclar.run, fc.name, args)
                                     log.info("arac %s %s -> %s", fc.name, args, result)
@@ -1363,6 +1405,11 @@ class App:
                     self._boot[val] = True
                 elif kind == "studio_open":
                     self.open_studio()
+                elif kind == "ui_alpha":          # ekran karesi alinirken JARVIS penceresi kisaca saydam
+                    try:
+                        self.root.attributes("-alpha", float(val))
+                    except Exception:  # noqa: BLE001
+                        pass
                 elif kind == "crypto_open":
                     self._crypto, self._crypto_tab, self._crypto_page = val, 0, 0
                     threading.Thread(target=self._load_crypto_top, daemon=True).start()

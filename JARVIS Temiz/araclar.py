@@ -346,6 +346,13 @@ MAP_DECLARATIONS = [
 ]
 
 DECLARATIONS += MAP_DECLARATIONS
+# screen_look Core icinde ozel islenir (canli oturuma ekran karesi gonderir); HANDLERS'ta karsiligi yoktur.
+DECLARATIONS.append({"name": "screen_look",
+                     "description": ("Kullanıcının ekranına bakıp ne olduğunu metinle döndürür. 'Ekranıma bak', 'bu ne yazıyor', "
+                                     "'ekranda ne var', 'bu hatayı oku' denince çağır; dönen metni kısaca anlat. Yalnızca "
+                                     "kullanıcı isterse."),
+                     "parameters": {"type": "OBJECT", "properties": {
+                         "question": {"type": "STRING", "description": "Kullanıcının ekranla ilgili sorusu (varsa)"}}}})
 DECLARATIONS += hafiza.DECLARATIONS + reels.DECLARATIONS
 import hava  # noqa: E402  (V3'ten uyarlandi, bkz. hava.py telif notu)
 import notlar  # noqa: E402  (V3'ten uyarlandi, bkz. notlar.py telif notu)

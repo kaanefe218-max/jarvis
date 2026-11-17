@@ -121,6 +121,11 @@ açma, keyfi komut, ağa bağlanan komut, alt+f4/win+r/delete). Her zaman engell
 kalıcı silme, kayıt defteri/format/kullanıcı/kapatma komutları, indir-çalıştır, parola/ödeme penceresine yazma.
 Claude ve terminallerin korunması bilinçli: kullanıcı telefondan uzaktan Claude Code'a bağlanıyor. `ayarlar.json` →
 `"pc_control": false` modülü tamamen kapatır.
+`screen_look` ("ekranıma bak"): Core özel işler (HANDLERS'ta yok). JARVIS penceresi kısa süre şeffaf yapılıp ekran alınır,
+`ekran.py` kareyi AYRI bir `generate_content` görüntü çağrısıyla (ücretsiz katman) çözer, sonuç METİN olarak araç cevabında döner.
+**Karar/öğrenilen:** canlı (Live) oturuma `send_realtime_input(video=...)` ile tek kare göndermek (üç farklı yöntem, metin ve ses
+turlarıyla) güvenilmedi: model kareyi görmeden uyduruyor. Bu yüzden Live'a kare gönderme. Kare diske yazılmaz, yalnızca
+kullanıcı isteyince gönderilir, parola/kart gibi hassas içerik okutulmaz.
 Araç sayısı arttıkça Gemini bağlantı bağlamı büyür (≈ +3,7 bin karakter araç tanımı): açıklamaları kısa tut.
 Testler: `TEST_CALISTIR.bat` (`tests/`: regresyon + Gemini kodu korunuyor mu + hafıza + PC; gerçek bilgisayarı etkilemez).
 Gerçek mikrofon/ekran gerektirenler: `tests/EVDE_YAPILACAK_TESTLER.md`. Canlı gecikme: `tests/canli_gecikme_testi.py [klasör]`,

@@ -24,7 +24,7 @@ os.environ.setdefault("JARVIS_PCLOG_FILE", os.path.join(_TD, "pc.jsonl"))
 
 ALLOWED_TYPES = {"OBJECT", "STRING", "INTEGER", "NUMBER", "BOOLEAN", "ARRAY"}
 # Core icinde ozel islenen (HANDLERS'ta olmayan) araclar
-CORE_SPECIAL = {"where_am_i", "crypto_lookup", "center_map", "zoom_map", "camera_on", "camera_off"}
+CORE_SPECIAL = {"where_am_i", "crypto_lookup", "center_map", "zoom_map", "camera_on", "camera_off", "screen_look"}
 
 
 def src(name: str) -> str:
