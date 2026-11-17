@@ -63,6 +63,11 @@ def remember(fact: str = "", **_) -> str:
             return "Bu zaten hafizada vardi."
         items.append({"text": fact[:300], "at": dt.date.today().isoformat()})
         _save(items[-MAX_ITEMS:])
+    try:    # yeni SQLite hafizasina da yansit (hata olursa eski davranis aynen surer)
+        import bellek
+        bellek.save(fact, "fact", 3, "remember")
+    except Exception:  # noqa: BLE001
+        pass
     return "Hafizaya kaydedildi."
 
 
@@ -76,6 +81,11 @@ def forget(about: str = "", **_) -> str:
         removed = len(items) - len(keep)
         if removed:
             _save(keep)
+    try:
+        import bellek
+        removed += bellek.forget_about(about)
+    except Exception:  # noqa: BLE001
+        pass
     return f"{removed} bilgi silindi." if removed else "Bununla ilgili kayitli bir bilgi bulamadim."
 
 

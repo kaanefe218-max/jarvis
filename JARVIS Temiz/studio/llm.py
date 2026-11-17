@@ -35,7 +35,7 @@ def _strip_think(text: str) -> str:
     return re.sub(r"^.*?</think>", "", text, flags=re.S).strip()
 
 
-def gemini(prompt: str, temperature: float = 0.5, timeout_ms: int = 60_000) -> str:
+def gemini(prompt: str, temperature: float = 0.5, timeout_ms: int = 60_000, models: Optional[list] = None) -> str:
     key = _KEY or os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
         raise RuntimeError("Gemini anahtarı yok.")
@@ -48,7 +48,7 @@ def gemini(prompt: str, temperature: float = 0.5, timeout_ms: int = 60_000) -> s
         opts = types.HttpOptions(timeout=timeout_ms)
     client = genai.Client(api_key=key, http_options=opts)
     errors = []
-    for model in GEMINI_MODELS:
+    for model in (models or GEMINI_MODELS):
         t0 = time.time()
         try:
             resp = client.models.generate_content(
@@ -159,15 +159,19 @@ def extract_json(text: str):
     return None
 
 
-def ask_json(prompt: str, mode: str = "auto", schema: Optional[dict] = None):
+def ask_json(prompt: str, mode: str = "auto", schema: Optional[dict] = None, fast: bool = False):
     """(sonuc, kullanilan_model) dondurur. mode: auto (Gemini->Ollama), local (Ollama), off.
-    schema: Ollama icin yapilandirilmis cikti semasi (kok nesne olmali)."""
+    schema: Ollama icin yapilandirilmis cikti semasi (kok nesne olmali).
+    fast: arka plan gorevleri icin kisa zaman asimi ve az model denemesi (kotayi/sureyi boguma)."""
     if mode == "off":
         return None, "yok"
     order = ["ollama"] if mode == "local" else ["gemini", "ollama"]
     for name in order:
         try:
-            text = gemini(prompt) if name == "gemini" else ollama(prompt, schema=schema)
+            if name == "gemini":
+                text = gemini(prompt, 0.3, 25_000, GEMINI_MODELS[:2]) if fast else gemini(prompt)
+            else:
+                text = ollama(prompt, schema=schema, timeout=120 if fast else 240)
             obj = extract_json(text)
             if obj is not None:
                 return obj, name

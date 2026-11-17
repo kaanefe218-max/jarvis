@@ -23,6 +23,7 @@ import hafiza
 import reels
 import shorts
 from studio import voice as studio_voice   # AI Shorts Studio (sesli komutlar)
+import bellek                              # kalici SQLite hafiza (memory_*, task_manage, project_update)
 
 log = logging.getLogger("jarvis.araclar")
 IS_WIN = sys.platform == "win32"
@@ -341,9 +342,11 @@ DECLARATIONS += hava.DECLARATIONS
 DECLARATIONS += notlar.DECLARATIONS + onay.DECLARATIONS
 DECLARATIONS += shorts.DECLARATIONS
 DECLARATIONS += studio_voice.DECLARATIONS
+DECLARATIONS += bellek.DECLARATIONS
 HANDLERS = {"open_app": open_app, "open_website": open_website, "open_map": open_map,
             **hafiza.HANDLERS, **reels.HANDLERS, **hava.HANDLERS, **notlar.HANDLERS,
-            **sistem.HANDLERS, **shorts.HANDLERS, **studio_voice.HANDLERS, "confirm_action": onay.confirm}
+            **sistem.HANDLERS, **shorts.HANDLERS, **studio_voice.HANDLERS, **bellek.HANDLERS,
+            "confirm_action": onay.confirm}
 
 
 def run(name: str, args: dict) -> str:

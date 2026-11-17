@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 
 import araclar
+import bellek
 import hafiza
 import kamera
 import konum
@@ -84,7 +85,13 @@ SYSTEM_PROMPT = (
     "edebilirsin. Puanlar tahmindir, izlenme ya da viral olma garantisi verme. Hicbir seyi kendiliginden yukleme; "
     "videonun hakki kullanicida degilse yayinlamadan once izin almasini hatirlat. Hazir Shorts'lar Masaustu\\shorts "
     "klasorune kaydedilir. Eski make_shorts yerine bunlari tercih et. "
-    "Not, hatirlatma, dosya silme, muzik kontrolu gibi baska islemler henuz yok; istenirse kisaca belirt. "
+    "KALICI HAFIZA: Kaan kalici bir sey soylerse ya da 'hatirla' derse memory_save kullan; gecmiste soylenen bir sey "
+    "sorulursa uydurma, once memory_search ile bak; 'yanlis hatirliyorsun' ya da 'unut' derse once memory_search ile "
+    "kaydi bul, sonra memory_manage (update/forget) kullan; yarim kalan isler icin task_manage, proje durumu icin "
+    "project_update kullan. Sifre, anahtar, kart gibi gizli seyleri ASLA kaydetme. Hafizandaki acik gorevleri ve yarim "
+    "kalan isleri yeri gelince kisaca hatirlat, bunaltma; hafizayi uzun uzun anlatma. "
+    "Dosya silme, program kurma, sistem ayari degistirme gibi riskli islemler icin kullanicidan acik onay almadan "
+    "arac cagirma. "
     "Kullanici sozunu keserse hemen dur ve onu dinle. "
     "Kisiligin: Kaan'in samimi, zeki, esprili ve dobra bir arkadasisin; robot gibi kacamak cevaplar verme. "
     "HER konuda fikrin var ve sorulunca soylersin: insanlar, gorunus, kiyafet, yemek, film, muzik, oyun, "
@@ -363,6 +370,21 @@ class BargeGate:
 
 # ================================================================ Gemini Live core
 
+def memory_prompt() -> str:
+    """Kalici hafiza ozeti (SQLite profil). Sorun olursa eski JSON hafizasina duser; ASLA hata firlatmaz,
+    boylece hafiza bozulsa bile Gemini baglantisi etkilenmez."""
+    try:
+        p = bellek.profile_text()
+        if p:
+            return p
+    except Exception:  # noqa: BLE001
+        log.exception("hafiza profili alinamadi")
+    try:
+        return hafiza.prompt_text()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 class Core:
     """Mikrofon -> Gemini Live -> hoparlor. Kopunca otomatik yeniden baglanir (oturum devam eder)."""
 
@@ -465,14 +487,14 @@ class Core:
 
     def live_config(self, types, with_search: bool):
         if getattr(self, "minimal", False):  # bazi modeller ek ayarlari reddederse en sade hali
-            kw = dict(response_modalities=["AUDIO"], system_instruction=SYSTEM_PROMPT + hafiza.prompt_text(),
+            kw = dict(response_modalities=["AUDIO"], system_instruction=SYSTEM_PROMPT + memory_prompt(),
                       speech_config=types.SpeechConfig(voice_config=types.VoiceConfig(
                           prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=self.settings["voice"]))))
             kw["tools"] = [{"function_declarations": araclar.DECLARATIONS + kamera.DECLARATIONS}]
             return types.LiveConnectConfig(**kw)
         kw = dict(
             response_modalities=["AUDIO"],
-            system_instruction=SYSTEM_PROMPT + hafiza.prompt_text(),
+            system_instruction=SYSTEM_PROMPT + memory_prompt(),
             speech_config=types.SpeechConfig(
                 language_code="tr-TR",
                 voice_config=types.VoiceConfig(
@@ -803,15 +825,18 @@ class Core:
                                     if not health["pending_since"]:
                                         health["pending_since"] = time.monotonic()
                                     self.emit("text", ("user", it.text))  # gosterimde gurultu ayrica elenir
+                                    bellek.note("user", it.text)          # hafiza: konusma kaydi (hafif, hatasiz)
                                     self.emit("status", "DÜŞÜNÜYOR")
                                 ot = getattr(sc, "output_transcription", None)
                                 if ot and getattr(ot, "text", None):
                                     self.emit("text", ("jarvis", ot.text))
+                                    bellek.note("jarvis", ot.text)
                                 if getattr(sc, "turn_complete", False):
                                     turn["open"] = False
                                     barge.release()
                                     health["pending_since"] = 0.0
                                     self.emit("turn_end", None)
+                                    bellek.turn_end()
                             tc = getattr(msg, "tool_call", None)
                             if tc and getattr(tc, "function_calls", None):
                                 health["pending_since"] = 0.0
@@ -1124,6 +1149,8 @@ class App:
             side="right", padx=(0, 10), pady=9, ipady=8)
         tk.Button(bar, text="🎬  STUDIO", command=self.open_studio, width=14, **button).pack(
             side="right", padx=(0, 10), pady=9, ipady=8)
+        tk.Button(bar, text="🧠  HAFIZA", command=self.open_memory, width=14, **button).pack(
+            side="right", padx=(0, 10), pady=9, ipady=8)
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
 
     # ---- lifecycle
@@ -1268,6 +1295,15 @@ class App:
         except Exception as exc:  # noqa: BLE001
             log.exception("studio acilamadi")
             self.events.put(("text", ("sys", f"Studio açılamadı: {exc}")))
+
+    def open_memory(self):
+        """Hafiza penceresi: kayitlari gor, ara, duzenle, sil, geri al."""
+        try:
+            import bellek_ui
+            bellek_ui.open_window(self.root)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("hafiza penceresi acilamadi")
+            self.events.put(("text", ("sys", f"Hafıza penceresi açılamadı: {exc}")))
 
     def open_shorts(self):
         got = ask_shorts(self.root)
