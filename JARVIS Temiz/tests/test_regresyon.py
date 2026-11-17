@@ -1,0 +1,145 @@
+"""Regresyon testleri: mevcut JARVIS'in (Gemini konusma, ses akisi, araclar) bozulmadigini denetler.
+
+Calistirma:  python -m unittest discover -s tests -v      (ya da TEST_CALISTIR.bat)
+Gercek mikrofon, ekran, Gemini agi ya da masaustu etkilesimi GEREKTIRMEZ.
+"""
+import ast
+import os
+import re
+import subprocess
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+os.environ.setdefault("JARVIS_SHORTS_NO_OPEN", "1")
+
+ALLOWED_TYPES = {"OBJECT", "STRING", "INTEGER", "NUMBER", "BOOLEAN", "ARRAY"}
+# Core icinde ozel islenen (HANDLERS'ta olmayan) araclar
+CORE_SPECIAL = {"where_am_i", "crypto_lookup", "center_map", "zoom_map", "camera_on", "camera_off"}
+
+
+def src(name: str) -> str:
+    with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+        return f.read()
+
+
+class GeminiKonusmaKorundu(unittest.TestCase):
+    """Gemini Live konusma altyapisinin kritik parcalari yerinde mi?"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.j = src("jarvis.py")
+
+    def test_dosyalar_derlenir(self):
+        for fn in os.listdir(ROOT):
+            if fn.endswith(".py"):
+                ast.parse(src(fn), fn)
+
+    def test_canli_baglanti_ve_ses_kodu(self):
+        for marker in ("client.aio.live.connect", "send_realtime_input", "LiveConnectConfig",
+                       "input_audio_transcription", "output_audio_transcription",
+                       "context_window_compression", "session_resumption", "send_tool_response",
+                       "class Core", "class App", "class Speaker", "class BargeGate", "class BargeDetector",
+                       "def reopen_mic", "class MicStall"):
+            self.assertIn(marker, self.j, f"jarvis.py'de beklenen parca yok: {marker}")
+
+    def test_varsayilan_ayarlar(self):
+        import jarvis
+        d = jarvis.DEFAULTS
+        self.assertEqual(d["api_version"], "v1alpha")
+        self.assertEqual(d["voice"], "Charon")
+        self.assertFalse(d["local_barge"])
+        self.assertTrue(d["aec"])
+
+    def test_arac_sonucu_gemini_e_donuyor(self):
+        # Tum arac cagrilari araclar.run uzerinden gider (hata yakalamali)
+        self.assertIn("araclar.run, fc.name, args", self.j)
+        a = src("araclar.py")
+        self.assertRegex(a, r"def run\(name: str, args: dict\) -> str:")
+        self.assertIn("except Exception", a)
+
+    def test_kisilik_ve_ozel_araclar(self):
+        import jarvis
+        p = jarvis.SYSTEM_PROMPT
+        for s in ("Sen JARVIS'sin", "MAKARA", "kanka", "where_am_i", "zoom_map", "crypto_lookup", "AI Shorts Studio"):
+            self.assertIn(s, p)
+        for name in CORE_SPECIAL:
+            self.assertIn(f'fc.name == "{name}"', self.j, f"Core'da ozel arac kaybolmus: {name}")
+
+
+class AraclarTutarli(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import araclar
+        cls.a = araclar
+
+    def test_isimler_benzersiz(self):
+        names = [d["name"] for d in self.a.DECLARATIONS]
+        dup = {n for n in names if names.count(n) > 1}
+        self.assertFalse(dup, f"Ayni isimli araclar: {dup}")
+
+    def test_semalar_gecerli(self):
+        def walk(node, path):
+            self.assertIn(node.get("type"), ALLOWED_TYPES, f"{path}: gecersiz tip {node.get('type')}")
+            for k, v in (node.get("properties") or {}).items():
+                walk(v, f"{path}.{k}")
+            if node.get("type") == "ARRAY":
+                self.assertIn("items", node, f"{path}: ARRAY icin items gerekli")
+                walk(node["items"], path + "[]")
+        for d in self.a.DECLARATIONS:
+            self.assertTrue(re.fullmatch(r"[a-z][a-z0-9_]*", d["name"]), d["name"])
+            self.assertTrue(d.get("description"), f"{d['name']}: aciklama yok")
+            walk(d["parameters"], d["name"])
+            for r in d["parameters"].get("required", []):
+                self.assertIn(r, d["parameters"].get("properties", {}), f"{d['name']}: required {r} tanimsiz")
+
+    def test_her_arac_isleyici_var(self):
+        eksik = [d["name"] for d in self.a.DECLARATIONS
+                 if d["name"] not in self.a.HANDLERS and d["name"] not in CORE_SPECIAL]
+        self.assertFalse(eksik, f"Isleyicisi olmayan araclar: {eksik}")
+
+    def test_mevcut_araclar_duruyor(self):
+        for n in ("open_app", "open_website", "open_map", "remember", "forget", "make_reels", "get_weather",
+                  "add_note", "set_timer", "set_reminder", "sys_info", "control_media", "confirm_action",
+                  "make_shorts", "studio_make", "studio_analyze"):
+            self.assertIn(n, self.a.HANDLERS, f"mevcut arac kaybolmus: {n}")
+
+    def test_bilinmeyen_arac_cokertmez(self):
+        self.assertIn("yok", self.a.run("olmayan_arac", {}).lower())
+
+    def test_hatali_arac_cokertmez(self):
+        orig = self.a.HANDLERS.get("sys_info")
+        self.a.HANDLERS["__patlayan"] = lambda **k: 1 / 0
+        try:
+            self.assertIn("hata", self.a.run("__patlayan", {}).lower())
+        finally:
+            self.a.HANDLERS.pop("__patlayan", None)
+            assert orig is not None
+
+
+class MevcutOzelliklerCalisir(unittest.TestCase):
+    def test_eski_hafiza_json_calisir(self):
+        import hafiza
+        self.assertTrue(callable(hafiza.prompt_text))
+        self.assertIsInstance(hafiza.prompt_text(), str)
+
+    def test_hava_notlar_sistem_ice_aktarilir(self):
+        import hava, notlar, sistem  # noqa: F401
+        self.assertIn("Sistem durumu", sistem.sys_info())
+
+    def test_studio_ice_aktarilir(self):
+        from studio import pipeline, voice  # noqa: F401
+
+
+class SesAkisiTesti(unittest.TestCase):
+    """Sahte mikrofon + sahte Gemini oturumuyla soz kesme / kuyruk testi (mevcut davranis)."""
+
+    def test_akis(self):
+        p = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "akis_sesi_testi.py")], capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=300)
+        self.assertIn("HEPSI GECTI", p.stdout, p.stdout[-800:] + p.stderr[-400:])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

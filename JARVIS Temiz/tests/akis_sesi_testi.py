@@ -1,0 +1,287 @@
+"""Sahte mikrofon + sahte Gemini oturumu ile soz kesme ve kuyruk testleri."""
+import asyncio
+import queue
+import sys
+import time
+
+import os
+sys.path.insert(0, sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import jarvis  # noqa: E402
+from google.genai import types  # noqa: E402
+
+OLD = b"\x01\x00" * 2400   # 0.1 sn "eski cevap"
+NEW = b"\x02\x00" * 2400   # 0.1 sn "yeni cevap"
+
+
+class FakeStream:
+    def __init__(self):
+        self.written = bytearray()
+
+    def write(self, part):
+        self.written += part
+        time.sleep(len(part) / 2 / jarvis.OUT_RATE)   # gercek zamanli calma
+
+
+class FakePA:
+    def __init__(self):
+        self.stream = FakeStream()
+
+    def open(self, **kw):
+        return self.stream
+
+
+MIC = {"amp": 0}   # mikrofon sesinin genligi (test ayarlanir)
+
+
+class FakeMic:
+    def read(self, n, _overflow):
+        time.sleep(n / jarvis.IN_RATE)
+        import struct
+        return struct.pack("<h", MIC["amp"]) * n
+
+
+class SC:
+    def __init__(self, **kw):
+        self.interrupted = kw.get("interrupted", False)
+        self.turn_complete = kw.get("turn_complete", False)
+        self.input_transcription = None
+        self.output_transcription = None
+
+
+class Msg:
+    def __init__(self, data=None, **kw):
+        self.data = data
+        self.server_content = SC(**kw) if kw else None
+        self.session_resumption_update = None
+        self.go_away = None
+        self.tool_call = None
+
+
+class FakeSession:
+    def __init__(self, script):
+        self.script = script          # [(saniye, Msg)]
+        self.sent = []                # mikrofon parcalarinin gonderilme zamanlari
+        self.t0 = time.monotonic()
+
+    async def send_realtime_input(self, **kw):
+        if "audio" in kw:
+            self.sent.append(time.monotonic() - self.t0)
+
+    async def receive(self):
+        for at, msg in self.script:
+            wait = at - (time.monotonic() - self.t0)
+            if wait > 0:
+                await asyncio.sleep(wait)
+            yield msg
+        await asyncio.sleep(1.5)   # oturum kapanmadan son ses calinsin
+        raise StopAsyncIteration_()
+
+
+class StopAsyncIteration_(Exception):
+    pass
+
+
+class FakeConnect:
+    def __init__(self, session):
+        self.session = session
+
+    async def __aenter__(self):
+        self.session.t0 = time.monotonic()
+        return self.session
+
+    async def __aexit__(self, *a):
+        return False
+
+
+class FakeClient:
+    def __init__(self, session):
+        s = session
+
+        class Live:
+            def connect(self, **kw):
+                return FakeConnect(s)
+
+        class Aio:
+            live = Live()
+
+        self.aio = Aio()
+
+
+def run(script, cut_time):
+    """cut_time: yerel soz kesmenin algilandigi an (sn)."""
+    core = jarvis.Core(queue.Queue(), dict(jarvis.DEFAULTS, aec=False, local_barge=True, barge_rule="detector"))
+    core.aec = None
+    pa = FakePA()
+    speaker = jarvis.Speaker(pa)
+    session = FakeSession(script)
+    fired = {"n": 0}
+
+    def inspect(self, clean, raw, lvl, ready):
+        t = time.monotonic() - session.t0
+        if cut_time <= t < cut_time + 0.2 and not fired["n"]:
+            fired["n"] = 1
+            return True, True
+        return False, False
+
+    jarvis.BargeDetector.inspect = inspect
+    try:
+        asyncio.run(core._session(FakeClient(session), types, "fake", False, FakeMic(), speaker))
+    except StopAsyncIteration_:
+        pass
+    time.sleep(0.5)
+    w = bytes(pa.stream.written)
+    return w.count(b"\x01\x00") / jarvis.OUT_RATE, w.count(b"\x02\x00") / jarvis.OUT_RATE, session.sent
+
+
+fails = []
+
+
+def check(name, ok, detail):
+    print(("OK   " if ok else "HATA ") + name + " -> " + detail)
+    if not ok:
+        fails.append(name)
+
+
+# --- E: yerel kesme kapaliyken (varsayilan) JARVIS kendi sesinde susmaz.
+core_off = jarvis.Core(queue.Queue(), dict(jarvis.DEFAULTS, aec=False, local_barge=False))
+core_off.aec = None
+pa_e = FakePA()
+sp_e = jarvis.Speaker(pa_e)
+sess_e = FakeSession([(0.0 + i * 0.02, Msg(OLD)) for i in range(100)] + [(2.2, Msg(turn_complete=True))])
+cut_calls = {"n": 0}
+orig_inspect = jarvis.BargeDetector.inspect
+
+
+def counting_inspect(self, *a, **k):
+    res = orig_inspect(self, *a, **k)
+    cut_calls["n"] += 1
+    return res
+
+
+jarvis.BargeDetector.inspect = lambda self, clean, raw, lvl, ready: (True, True)  # her kare "kesme"
+try:
+    asyncio.run(core_off._session(FakeClient(sess_e), types, "fake", False, FakeMic(), sp_e))
+except StopAsyncIteration_:
+    pass
+time.sleep(0.5)
+jarvis.BargeDetector.inspect = orig_inspect
+e_old = bytes(pa_e.stream.written).count(b"\x01\x00") / jarvis.OUT_RATE
+check("E yerel kesme kapaliyken eski cevap kesilmedi", e_old > 2.0, f"eski ses {e_old:.2f} sn (2.2 sn'lik cevap)")
+
+
+# --- F: tam cift yonlu. JARVIS konusurken (sunucu ses gonderiyor) mikrofon:
+#   kalan yanki (amp 200) gonderilmemeli; gercek konusma (amp 3000) gonderilmeli.
+def run_duplex(mic_amp, cut_at):
+    core = jarvis.Core(queue.Queue(), dict(jarvis.DEFAULTS, aec=False, local_barge=False, full_duplex=True))
+    core.aec = None
+    pa = FakePA()
+    speaker = jarvis.Speaker(pa)
+    MIC["amp"] = mic_amp
+    end = cut_at if cut_at is not None else 3.0
+    script = [(i * 0.05, Msg(OLD)) for i in range(int(end / 0.05))]   # kesmeye kadar konusma
+    if cut_at is not None:
+        script.append((cut_at, Msg(interrupted=True)))   # sunucu kesmeyi onaylar; eski ses gelmez
+    session = FakeSession(script)
+    try:
+        asyncio.run(core._session(FakeClient(session), types, "fake", False, FakeMic(), speaker))
+    except StopAsyncIteration_:
+        pass
+    time.sleep(0.3)
+    MIC["amp"] = 0
+    return len(session.sent), bytes(pa.stream.written).count(b"\x01\x00") / jarvis.OUT_RATE
+
+
+sent_echo, _ = run_duplex(200, None)
+check("F yanki kalintisi gonderilmedi", sent_echo < 5, f"{sent_echo} parca gonderildi (konusma ~3 sn)")
+sent_user, _ = run_duplex(3000, None)
+check("F gercek konusma gonderildi", sent_user > 60, f"{sent_user} parca gonderildi (konusma ~3 sn, ~100 beklenir)")
+_, played = run_duplex(3000, 1.0)
+check("F sunucu kesmesi eski cevabi durdurdu", played < 1.5, f"eski ses {played:.2f} sn (kesme 1.0 sn'de)")
+
+# --- G: mikrofon takilirsa (read 10 sn bloklanir) MicStall firlatilmali.
+class StallMic(FakeMic):
+    def read(self, n, overflow):
+        time.sleep(10)
+        return b"\x00\x00" * n
+
+
+core_g = jarvis.Core(queue.Queue(), dict(jarvis.DEFAULTS, aec=False))
+core_g.aec = None
+got = {"ex": None}
+try:
+    asyncio.run(core_g._session(FakeClient(FakeSession([(6.0, Msg(OLD))])), types, "fake", False, StallMic(), jarvis.Speaker(FakePA())))
+except jarvis.MicStall as e:
+    got["ex"] = e
+except Exception as e:  # noqa: BLE001
+    got["ex"] = e
+check("G takili mikrofon MicStall tetikler", isinstance(got["ex"], jarvis.MicStall), f"yakalanan: {type(got['ex']).__name__}")
+
+# --- H: V3 kurali. Konusma sirasinda ses 200 (esik alti): kesme yok, mikrofon gonderilmez.
+#        Ses 3000 (esik ustu) 5 parca sonra: kesme olur, eski ses durur.
+def run_v3(mic_amp, cut_speech_at=None):
+    core = jarvis.Core(queue.Queue(), dict(jarvis.DEFAULTS, aec=False, local_barge=True, barge_rule="v3"))
+    core.aec = None
+    pa = FakePA()
+    speaker = jarvis.Speaker(pa)
+    MIC["amp"] = mic_amp
+    script = [(i * 0.05, Msg(OLD)) for i in range(60)]   # 3 sn konusma
+    session = FakeSession(script)
+    try:
+        asyncio.run(core._session(FakeClient(session), types, "fake", False, FakeMic(), speaker))
+    except StopAsyncIteration_:
+        pass
+    time.sleep(0.3)
+    MIC["amp"] = 0
+    return len(session.sent), bytes(pa.stream.written).count(b"\x01\x00") / jarvis.OUT_RATE
+
+
+sent_low, _ = run_v3(200)
+check("H V3 esik alti ses: kesme yok, gonderim yok", sent_low < 5, f"{sent_low} parca gonderildi")
+sent_hi, played_hi = run_v3(3000)
+check("H V3 esik ustu ses: kesme oldu, eski ses durdu", sent_hi > 40 and played_hi < 1.0,
+      f"{sent_hi} parca gonderildi, eski ses {played_hi:.2f} sn")
+
+# --- A: uzun cevap suruyor, kullanici 0.5 sn'de kesiyor; sunucu ONAY VERMIYOR, eski ses 3 sn daha akiyor,
+#        sonra turn_complete ve yeni cevap geliyor.
+script = [(0.0 + i * 0.02, Msg(OLD)) for i in range(60)]            # 6 sn ses, 1.2 sn'de (hizli) geliyor
+script += [(1.3 + i * 0.1, Msg(OLD)) for i in range(30)]            # kesmeden sonra 3 sn daha eski ses
+script += [(4.4, Msg(turn_complete=True))]
+script += [(4.6 + i * 0.02, Msg(NEW)) for i in range(10)]           # 1 sn yeni cevap
+script += [(4.9, Msg(turn_complete=True))]
+old, new, sent = run(script, 0.5)
+check("A eski cevap kesildikten sonra en fazla LIMIT kadar sustu", old < 0.5 + jarvis.BargeGate.LIMIT + 0.2,
+      f"eski ses {old:.2f} sn calindi (0.5 sn kesmeden once, LIMIT {jarvis.BargeGate.LIMIT} sn susturma)")
+check("A yeni cevap tam calindi", abs(new - 1.0) < 0.05, f"yeni ses {new:.2f} sn / 1.00")
+after = [t for t in sent if 0.5 <= t <= 0.5 + jarvis.BargeGate.LIMIT]
+check("A kesmeden sonra susturma suresince mikrofon kesintisiz gitti", len(after) > 70,
+      f"{len(after)} parca (2.5 sn'de ~83 beklenir)")
+
+# --- B: cevap sunucuda bitmis (turn_complete), kuyruk caliyor; kullanici 0.5 sn'de kesiyor,
+#        yeni cevap kesmeden 0.3 sn sonra basliyor. Eski kodda bu yeni cevap yutuluyordu.
+script = [(0.0 + i * 0.01, Msg(OLD)) for i in range(30)]            # 3 sn ses
+script += [(0.35, Msg(turn_complete=True))]
+script += [(0.8 + i * 0.02, Msg(NEW)) for i in range(10)]
+script += [(1.1, Msg(turn_complete=True))]
+old, new, sent = run(script, 0.5)
+check("B eski kuyruk temizlendi", old < 0.9, f"eski ses {old:.2f} sn / 3 sn")
+check("B hemen gelen yeni cevap yutulmadi", abs(new - 1.0) < 0.05, f"yeni ses {new:.2f} sn / 1.00")
+
+# --- C: sunucu kesmeyi onayliyor (normal yol).
+script = [(0.0 + i * 0.02, Msg(OLD)) for i in range(60)]
+script += [(0.9, Msg(interrupted=True)), (0.95, Msg(turn_complete=True))]
+script += [(1.5 + i * 0.02, Msg(NEW)) for i in range(10)]
+script += [(1.8, Msg(turn_complete=True))]
+old, new, sent = run(script, 0.5)
+check("C onayli kesme", old < 0.9 and abs(new - 1.0) < 0.05, f"eski {old:.2f} sn, yeni {new:.2f} sn")
+
+# --- D: 10 saniyelik cevap 1 saniyede geliyor; hic ses atilmamali (eskiden 3 sn siniri vardi).
+pa = FakePA()
+sp = jarvis.Speaker(pa)
+for _ in range(100):
+    sp.play(OLD)
+check("D uzun cevap kuyrukta eksiksiz", sp._queued_bytes >= 99 * len(OLD), f"kuyrukta {sp._queued_bytes / 48000:.1f} sn / 10")
+sp.clear()
+sp.close()
+
+print("SONUC:", "HEPSI GECTI" if not fails else "BASARISIZ: " + ", ".join(fails))
+sys.exit(1 if fails else 0)
