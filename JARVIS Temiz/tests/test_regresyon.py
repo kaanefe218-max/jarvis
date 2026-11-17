@@ -118,6 +118,53 @@ class AraclarTutarli(unittest.TestCase):
             assert orig is not None
 
 
+class HataYalitimi(unittest.TestCase):
+    """Yeni modullerden biri bozulsa bile JARVIS acilmali, diger araclar calismali."""
+
+    CODE = r"""
+import sys, json
+for m in sys.argv[1].split(","):
+    if m: sys.modules[m] = None          # import edilirse ImportError verir (modul bozukmus gibi)
+sys.path.insert(0, sys.argv[2])
+import araclar
+names = [d["name"] for d in araclar.DECLARATIONS]
+out = {"n": len(names), "sys": araclar.run("sys_info", {})[:20], "bilinmeyen": araclar.run("yok_boyle", {})[:20]}
+import jarvis
+out["prompt"] = isinstance(jarvis.memory_prompt(), str)
+print(json.dumps(out, ensure_ascii=False))
+"""
+
+    def _run(self, blocked):
+        p = subprocess.run([sys.executable, "-c", self.CODE, blocked, ROOT], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=120, env={**os.environ, "JARVIS_BELLEK_NO_WORKER": "1"})
+        self.assertEqual(p.returncode, 0, p.stderr[-800:])
+        import json
+        return json.loads(p.stdout.strip().splitlines()[-1])
+
+    def test_tek_tek_ve_hepsi_bozuk(self):
+        full = self._run("")["n"]
+        for blocked, lost in (("bellek", 5), ("pc", 11), ("router", 11), ("studio.voice", 9)):
+            r = self._run(blocked)
+            self.assertEqual(r["n"], full - lost, f"{blocked} bozukken arac sayisi")
+            self.assertIn("Sistem durumu", r["sys"], blocked)
+            self.assertIn("yok", r["bilinmeyen"].lower(), blocked)
+            self.assertTrue(r["prompt"])
+        r = self._run("bellek,pc,router,studio.voice")
+        self.assertEqual(r["n"], full - 25)
+        self.assertIn("Sistem durumu", r["sys"])
+
+
+class SemaGeminiyeUygun(unittest.TestCase):
+    def test_sdk_tum_arac_tanimlarini_kabul_eder(self):
+        from google.genai import types
+        import araclar
+        cfg = types.LiveConnectConfig(response_modalities=["AUDIO"],
+                                      tools=[{"function_declarations": araclar.DECLARATIONS}, {"google_search": {}}])
+        fds = cfg.tools[0].function_declarations
+        self.assertEqual(len(fds), len(araclar.DECLARATIONS))
+        self.assertTrue(all(f.name and f.description for f in fds))
+
+
 class MevcutOzelliklerCalisir(unittest.TestCase):
     def test_eski_hafiza_json_calisir(self):
         import hafiza

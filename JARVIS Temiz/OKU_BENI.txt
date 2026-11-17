@@ -14,6 +14,16 @@ AÇMAK: JARVIS.bat dosyasına çift tıkla.
 - Güncel bilgi (haber, döviz, maç) için Google araması kullanır.
 - Sorun olursa JARVIS_KONSOL.bat ile aç; hata orada görünür.
 
+EK ÖZELLİKLER (alt çubuktaki düğmeler)
+  🧠 HAFIZA : JARVIS senden öğrendiklerini (tercih, proje, görev) kalıcı hatırlar. "Bunu hatırla", "ne demiştim",
+              "yanlış hatırlıyorsun", "bunu unut" de. Pencereden kayıtları görüp düzenleyebilir/silebilirsin.
+              Veri sadece bu bilgisayarda: %APPDATA%\JARVIS Temiz\bellek.db. Şifre/kart gibi şeyleri kaydetmez.
+  🎬 STUDIO : Uzun videodan otomatik Shorts üretir (analiz, kadraj, altyazı).
+  Bilgisayar kontrolü (sesle): "sesi 30 yap", "ekran görüntüsü al", "chrome'u kapat", "yeni sekme aç",
+              "tez dosyasını bul", "cpu durumu"... Silme, zorla kapatma, komut çalıştırma gibi riskli işlerde
+              önce senden "evet" ister. Kapatmak için ayarlar.json'a "pc_control": false yaz.
+  Testler: TEST_CALISTIR.bat. Evde elle denenecekler: tests\EVDE_YAPILACAK_TESTLER.md
+
 Ayarlar: %APPDATA%\JARVIS Temiz\ayarlar.json
   voice: Gemini sesi (Charon, Puck, Kore, Fenrir, Orus...)
   model: boş bırakılırsa anahtarın desteklediği en iyi canlı model seçilir

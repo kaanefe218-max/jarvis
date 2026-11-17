@@ -23,8 +23,22 @@ import time
 from pathlib import Path
 
 import araclar
-import bellek
 import hafiza
+try:
+    import bellek
+except Exception:  # noqa: BLE001 - hafiza modulu bozuksa JARVIS yine acilir (hafizasiz)
+    class bellek:  # type: ignore[no-redef]
+        @staticmethod
+        def profile_text(*a, **k):
+            return ""
+
+        @staticmethod
+        def note(*a, **k):
+            return None
+
+        @staticmethod
+        def turn_end(*a, **k):
+            return None
 import kamera
 import konum
 import yanki
@@ -85,13 +99,8 @@ SYSTEM_PROMPT = (
     "edebilirsin. Puanlar tahmindir, izlenme ya da viral olma garantisi verme. Hicbir seyi kendiliginden yukleme; "
     "videonun hakki kullanicida degilse yayinlamadan once izin almasini hatirlat. Hazir Shorts'lar Masaustu\\shorts "
     "klasorune kaydedilir. Eski make_shorts yerine bunlari tercih et. "
-    "KALICI HAFIZA: Kaan kalici bir sey soylerse ya da 'hatirla' derse memory_save kullan; gecmiste soylenen bir sey "
-    "sorulursa uydurma, once memory_search ile bak; 'yanlis hatirliyorsun' ya da 'unut' derse once memory_search ile "
-    "kaydi bul, sonra memory_manage (update/forget) kullan; yarim kalan isler icin task_manage, proje durumu icin "
-    "project_update kullan. Sifre, anahtar, kart gibi gizli seyleri ASLA kaydetme. Hafizandaki acik gorevleri ve yarim "
-    "kalan isleri yeri gelince kisaca hatirlat, bunaltma; hafizayi uzun uzun anlatma. "
-    "Dosya silme, program kurma, sistem ayari degistirme gibi riskli islemler icin kullanicidan acik onay almadan "
-    "arac cagirma. "
+    "HAFIZA: kalici bilgi ya da 'hatirla' icin memory_save; gecmis sorulursa uydurma, memory_search ile bak; 'yanlis hatirliyorsun'/'unut' icin once memory_search, sonra memory_manage; yarim isler icin task_manage, proje durumu icin project_update. Sifre/anahtar/kart ASLA kaydetme. Acik gorevleri yeri gelince kisaca hatirlat. "
+    "BILGISAYAR: basit komutlari (ses, ekran goruntusu, cpu, uygulama kapatma, sekme, dosya bulma) ONCE pc_do ile tek cagrida calistir; anlamazsa diger pc_ araclari. Program acmak icin open_app. Riskli islem (silme, zorla kapatma, program/betik acma, komut) 'ONAY GEREKİYOR' doner: soruyu sor; evet -> confirm_action(yes=true), hayir -> yes=false; onaysiz tekrar deneme. Parola/odeme ekranina yazma. Basarisiz araci basarili gosterme. "
     "Kullanici sozunu keserse hemen dur ve onu dinle. "
     "Kisiligin: Kaan'in samimi, zeki, esprili ve dobra bir arkadasisin; robot gibi kacamak cevaplar verme. "
     "HER konuda fikrin var ve sorulunca soylersin: insanlar, gorunus, kiyafet, yemek, film, muzik, oyun, "

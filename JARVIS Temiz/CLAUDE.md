@@ -107,6 +107,25 @@ Bilinen noktalar / kararlar:
 - 8 GB kartta başka uygulamalar belleği yiyor; whisper büyük modelden küçüğe düşer, işten sonra GPU belleği bırakılır.
 - Lisanslar: faster-whisper/CTranslate2/Whisper (MIT), OpenCV (Apache-2.0), YuNet (MIT), yt-dlp (Unlicense).
 
+## Kalıcı hafıza, bilgisayar kontrolü, yönlendirici (bağımsız modüller; Gemini konuşma kodu değişmedi)
+Geri dönüş: git etiketi `geri-donus-hafiza-pc-oncesi` + zip `%APPDATA%\JARVIS Temiz\yedek\`.
+| Dosya | Görev |
+|---|---|
+| `bellek.py` | SQLite hafıza (`bellek.db`, FTS5+bm25, Türkçe ek eşleşmesi: kelimeler ASCII'ye çevrilip ön ekle aranır). Türler: fact/preference/project/task/note/episode. Tekrar/yakın kopya birleştirme, gizli bilgi filtresi (şifre/anahtar/kart), çöp kutusu (geri al), 400 kayıt sınırı. `profile_text()` bağlantı anında sistem talimatına eklenir (gecikme yok); konuşma sırasında ağ çağrısı YOK. `note()/turn_end()` Core'dan konuşmayı kaydeder; 2 dk sessizlikte arka planda `extract()` (Gemini kısa zaman aşımı → Ollama) kalıcı bilgileri ve özeti çıkarır. Araçlar: memory_save/search/manage, task_manage, project_update. Eski `remember/forget` (hafiza.py, JSON) aynen çalışır ve DB'ye yansır |
+| `bellek_ui.py` | 🧠 HAFIZA penceresi (ara, filtrele, ekle, düzenle, sil, geri al, görevi bitir) |
+| `pc.py` | Windows kontrolü: pencere/uygulama, ses (tuşlarla), klavye/fare (ctypes), tarayıcı kısayolları, Spotify araması, dosya bulma/açma/Geri Dönüşüm'e silme, CPU/RAM/GPU, ekran görüntüsü, izinli komutlar. `route()` yerel (LLM'siz) cümle ayrıştırıcı → `pc_do` aracı |
+| `router.py` | `dispatch()` her araç çağrısını sarar (hata yalıtımı, süre ölçümü → `performans.jsonl`), `gate()` onay/engel politikası, `pc_log.jsonl` eylem günlüğü (yazılan metin kaydedilmez), hız sınırı |
+`araclar.py` yeni modülleri `_optional()` ile yükler: biri bozuksa yalnızca o özellik kapanır, JARVIS açılır (testli).
+PC güvenliği: riskli her şey `onay.request` → `confirm_action` ister (silme=yalnız Geri Dönüşüm, zorla kapatma, program/betik
+açma, keyfi komut, ağa bağlanan komut, alt+f4/win+r/delete). Her zaman engelli: sistem süreçleri, Claude, terminaller, JARVIS,
+kalıcı silme, kayıt defteri/format/kullanıcı/kapatma komutları, indir-çalıştır, parola/ödeme penceresine yazma.
+Claude ve terminallerin korunması bilinçli: kullanıcı telefondan uzaktan Claude Code'a bağlanıyor. `ayarlar.json` →
+`"pc_control": false` modülü tamamen kapatır.
+Araç sayısı arttıkça Gemini bağlantı bağlamı büyür (≈ +3,7 bin karakter araç tanımı): açıklamaları kısa tut.
+Testler: `TEST_CALISTIR.bat` (`tests/`: regresyon + Gemini kodu korunuyor mu + hafıza + PC; gerçek bilgisayarı etkilemez).
+Gerçek mikrofon/ekran gerektirenler: `tests/EVDE_YAPILACAK_TESTLER.md`. Canlı gecikme: `tests/canli_gecikme_testi.py [klasör]`,
+çevrimdışı maliyet: `tests/performans_olcumu.py [eski klasör]`.
+
 ## Eski projeler (dokunma, sadece referans)
 `..\JARVIS V3 gelistirme` (Alp Ünlü'nün V3'ü + 18 özellik; tkinter, Gemini Live, `actions/` modülleri; bu
 klasör onun `.venv`'ini kullanıyor). `..\OpenJarvis-gelistirilmis` (Stanford OpenJarvis tabanlı web arayüzlü

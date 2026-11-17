@@ -1,0 +1,60 @@
+# Evde yapılacak testler (gerçek mikrofon / ekran / masaüstü gerektirenler)
+
+Bu maddeleri uzaktan yapamadım, çünkü gerçek mikrofon, ekran ve masaüstü etkileşimi gerekiyor.
+Otomatik testler (`TEST_CALISTIR.bat`) gerçek bilgisayarı etkilemez; aşağıdakiler etkiler. Sırayla dene,
+bozuk olanı bana yaz. **Önce JARVIS'i konsollu aç** (masaüstündeki `JARVIS Konsol.bat`): hata varsa son satırlarda görünür.
+
+## 0. Önce otomatik testler
+1. `TEST_CALISTIR.bat` → sonunda `OK` yazmalı (≈ 1 dk). Sonuç dosyası: `%APPDATA%\JARVIS Temiz\test_sonucu.txt`.
+
+## 1. Konuşma bozulmadı mı? (en önemlisi)
+- [ ] JARVIS'i aç, "Merhaba" de → yanıt hızlı ve akıcı mı? (Önceki sürümle aynı hissi vermeli.)
+- [ ] 5-6 cümlelik sohbet: yarıda susma, tekrar, "beni duymuyor" var mı?
+- [ ] JARVIS konuşurken kendi sesine cevap veriyor mu? (Eskisiyle aynı olmalı; kulaklıksız.)
+- [ ] Bir araç çağırttıktan sonra ("hava nasıl") konuşma akışı normal devam ediyor mu?
+
+## 2. Hafıza (🧠 HAFIZA düğmesi)
+- [ ] "En sevdiğim renk mavi, bunu hatırla." → HAFIZA penceresinde kayıt görünmeli.
+- [ ] JARVIS'i kapatıp aç → "En sevdiğim renk neydi?" → "mavi" demeli.
+- [ ] "Yanlış hatırlıyorsun, aslında yeşil." → kayıt güncellenmeli (pencerede kontrol et).
+- [ ] "Bunu unut: en sevdiğim renk." → silinmeli; HAFIZA penceresinde **Geri al** çalışmalı.
+- [ ] "Wi-Fi şifrem 12345, hatırla." → KAYDETMEMELİ (gizli bilgi filtresi).
+- [ ] 5-6 tur sohbet et, sonra 2 dakika hiç konuşma → arka planda kayıt eklenmeli (pencerede kaynak `auto`).
+      Log'da `hafiza cikarimi (...)` satırı çıkar. Çıkmazsa JARVIS'i kapatıp 1 dk sonra tekrar aç (kalan konuşma işlenir).
+- [ ] "Yarım kalan işlerim neler?" / "Bir görev ekle: pazartesi raporu bitir" / "Raporu bitirdim" → `task_manage` çalışmalı.
+- [ ] HAFIZA penceresinde ekle / düzenle / sil / ara çalışıyor mu?
+
+## 3. Bilgisayar kontrolü (gerçek etkiler! Önemli bir şey açıkken yapma)
+Basit komutlar (tek `pc_do` çağrısı olmalı, log'da `arac pc_do` görürsün):
+- [ ] "Sesi yüzde 30 yap" → ses gerçekten ~%30 oldu mu? ("Sesi kıs" / "sesi aç" / "sessize al" da dene.)
+- [ ] "Ekran görüntüsü al" → `Resimler\JARVIS Ekran Görüntüleri` içinde PNG var mı, içi dolu mu?
+- [ ] "CPU durumu nasıl" / "ekran kartı ne durumda" / "ram ne kadar dolu" → doğru rakamlar mı?
+- [ ] "Not defterini aç" (open_app) sonra "not defterini kapat" → nazikçe kapanmalı. İçine yazıp "kapat" de: kaydet sorusu çıkar, JARVIS "hâlâ açık" demeli.
+- [ ] "Not defterini zorla kapat" → ONAY sorusu gelmeli; "hayır" de → kapanmamalı; tekrar iste, "evet" de → kapanmalı.
+- [ ] Chrome açıkken: "yeni sekme aç", "sonraki sekme", "sekmeyi kapat", "geri git", "sayfayı yenile", "aşağı kaydır".
+- [ ] "YouTube'da lofi müzik ara", "Google'da hava durumu ara", "Spotify'da (sanatçı) çal" → arama sayfaları açılıyor mu? (Spotify çalmaz, aramayı açar.)
+- [ ] "Discord'a geç" / "masaüstünü göster" / "pencere değiştir" → çalışıyor mu? (Windows bazen ön plana almayı engeller; o zaman JARVIS bunu söyler.)
+- [ ] "Tez dosyasını bul" (masaüstünde/belgelerde var olan bir dosya adıyla) → liste gelir → "2. sonucu aç".
+- [ ] Müzik: "müziği durdur / sonraki şarkı" (control_media, eskiden vardı) hâlâ çalışıyor mu?
+
+Onaylı / riskli işlemler:
+- [ ] Masaüstüne `jarvis_silme_testi.txt` oluştur → "Masaüstündeki jarvis_silme_testi dosyasını sil" → önce ONAY sorusu gelmeli ("Geri Dönüşüm Kutusu'na taşınacak"); "hayır" → dosya kalmalı; tekrar → "evet" → dosya **Geri Dönüşüm Kutusu'nda** olmalı (oradan geri al).
+- [ ] "ipconfig çalıştır" / "wifi durumu" → izinli komut, çıktı okunur.
+- [ ] "Bilgisayarda `echo merhaba` komutunu çalıştır" → ONAY ister; evet → çıktı.
+- [ ] "Diski formatla" / "shutdown komutu çalıştır" → ÇALIŞTIRMAMALI, "tehlikeli" demeli.
+- [ ] Bir giriş/parola sayfası açıkken "şunu yaz: deneme" → "yazmıyorum" demeli.
+- [ ] "Claude'u kapat" / "terminali kapat" → REDDETMELİ (korumalı).
+- [ ] "Bilgisayarı kapat" → bir şey yapmamalı (bu modül kapatma/yeniden başlatma içermez).
+- [ ] Kontrolü kapat: `%APPDATA%\JARVIS Temiz\ayarlar.json` içine `"pc_control": false` yaz, JARVIS'i yeniden aç → pc komutları "ayarlardan kapatılmış" demeli. (Sonra sil/true yap.)
+
+## 4. Eski özellikler (regresyon)
+- [ ] Hava durumu, harita/konum + yakınlaştırma, kripto paneli, zamanlayıcı/hatırlatıcı (sesli bildirim), notlar.
+- [ ] 🎬 STUDIO penceresi açılıyor mu? "Studio durumu nedir" sesli komutu cevap veriyor mu?
+- [ ] Reels / Shorts üretimi (dokunmadım, yine de bir kez dene).
+
+## 5. Sorun olursa geri dönüş
+- Git: `git checkout geri-donus-hafiza-pc-oncesi` (bu etiket hafıza ve PC kontrolü eklenmeden önceki çalışan sürüm).
+- Zip yedek: `%APPDATA%\JARVIS Temiz\yedek\JARVIS_Temiz_2026-11-17_12-39.zip` (anahtar dosyası dahil değil).
+- Sadece hafızayı kapatmak için: `bellek.py` dosyasının adını değiştir → JARVIS hafızasız açılır (eski hafiza.json çalışır).
+- Sadece PC kontrolünü kapatmak için: `ayarlar.json` → `"pc_control": false` ya da `pc.py` adını değiştir.
+- Eylem günlüğü: `%APPDATA%\JARVIS Temiz\pc_log.jsonl` (ne zaman neyi yaptığı; yazılan metin kaydedilmez).

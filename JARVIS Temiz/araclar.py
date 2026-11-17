@@ -22,10 +22,24 @@ from pathlib import Path
 import hafiza
 import reels
 import shorts
-from studio import voice as studio_voice   # AI Shorts Studio (sesli komutlar)
-import bellek                              # kalici SQLite hafiza (memory_*, task_manage, project_update)
 
 log = logging.getLogger("jarvis.araclar")
+
+
+def _optional(name: str):
+    """Yeni/opsiyonel ozellik modulleri: yuklenemezse JARVIS yine acilir, yalnizca o ozellik devre disi kalir."""
+    import importlib
+    try:
+        return importlib.import_module(name)
+    except Exception:  # noqa: BLE001
+        log.exception("opsiyonel modul yuklenemedi, ozellik devre disi: %s", name)
+        return None
+
+
+studio_voice = _optional("studio.voice")   # AI Shorts Studio (sesli komutlar)
+bellek = _optional("bellek")               # kalici SQLite hafiza (memory_*, task_manage, project_update)
+pc = _optional("pc")                       # Windows bilgisayar kontrolu (pc_*), izin/onay politikali
+router = _optional("router")               # arac yonlendirici: hata yalitimi, performans, izin kapisi
 IS_WIN = sys.platform == "win32"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -341,16 +355,20 @@ DECLARATIONS += sistem.DECLARATIONS
 DECLARATIONS += hava.DECLARATIONS
 DECLARATIONS += notlar.DECLARATIONS + onay.DECLARATIONS
 DECLARATIONS += shorts.DECLARATIONS
-DECLARATIONS += studio_voice.DECLARATIONS
-DECLARATIONS += bellek.DECLARATIONS
 HANDLERS = {"open_app": open_app, "open_website": open_website, "open_map": open_map,
             **hafiza.HANDLERS, **reels.HANDLERS, **hava.HANDLERS, **notlar.HANDLERS,
-            **sistem.HANDLERS, **shorts.HANDLERS, **studio_voice.HANDLERS, **bellek.HANDLERS,
-            "confirm_action": onay.confirm}
+            **sistem.HANDLERS, **shorts.HANDLERS, "confirm_action": onay.confirm}
+for _m in (studio_voice, bellek, pc):      # opsiyonel moduller yuklenebildiyse eklenir
+    if _m is not None:
+        DECLARATIONS += _m.DECLARATIONS
+        HANDLERS.update(_m.HANDLERS)
 
 
 def run(name: str, args: dict) -> str:
-    fn = HANDLERS.get(name)
+    """Tum arac cagrilarinin tek girisi: hatalari yalitir (uygulama cokmez), sureyi olcer (router.dispatch)."""
+    if router is not None:
+        return router.dispatch(name, args or {}, HANDLERS)
+    fn = HANDLERS.get(name)                       # router yuklenemediyse eski, basit davranis
     if fn is None:
         return "Böyle bir araç yok. İşlem yapılmadı."
     try:

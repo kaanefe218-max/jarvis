@@ -139,45 +139,34 @@ def studio_open_folder(**_) -> str:
 
 DECLARATIONS = [
     {"name": "studio_analyze",
-     "description": ("AI Shorts Studio: bir videoyu (yerel dosya, YouTube linki ya da panodaki link) baştan sona "
-                     "analiz edip konuşma, ses tonu ve görüntüye göre en dikkat çekici (komik, heyecanlı, "
-                     "şaşırtıcı, duygusal) anları bulur ve 100 üzerinden puanlar. Shorts üretmez; kullanıcı "
-                     "'en dikkat çekici anları bul', 'en iyi bölümleri seç' dediğinde kullan. 'bu video' denirse "
-                     "source boş bırak. Uzun videolarda birkaç dakika sürer, arka planda çalışır."),
+     "description": ("AI Shorts Studio: videoyu (dosya yolu, YouTube linki ya da 'pano') analiz edip en dikkat çekici "
+                     "anları bulur ve puanlar; Shorts üretmez. 'Bu video' için source boş bırak."),
      "parameters": {"type": "OBJECT", "properties": {
-         "source": {"type": "STRING", "description": "Dosya yolu, YouTube linki ya da 'pano'. Boşsa Studio'daki video."},
-         "count": {"type": "INTEGER", "description": "Kaç an bulunsun (1-10, varsayılan 5)"}}}},
+         "source": {"type": "STRING"}, "count": {"type": "INTEGER"}}}},
     {"name": "studio_make",
      "description": ("AI Shorts Studio: videoyu analiz edip en iyi bölümleri tam otomatik dikey Shorts'a çevirir "
-                     "(yüz takipli kadraj, akıllı zoom, sessizlik kırpma, kelime senkron altyazı, ses dengeleme, "
-                     "başlık/açıklama/hashtag). 'bu videodan 5 tane Shorts hazırla', 'videoları hazırla ve "
-                     "klasöre kaydet' gibi isteklerde kullan. Sonuç Masaüstü\\shorts klasörüne kaydedilir. "
-                     "Hiçbir şey yüklenmez. Sadece kullanıcının hakkı olan videolar için."),
+                     "(altyazı, kadraj, başlık dahil). Masaüstü/shorts'a kaydeder, hiçbir şey yüklemez."),
      "parameters": {"type": "OBJECT", "properties": {
-         "source": {"type": "STRING", "description": "Dosya yolu, YouTube linki ya da 'pano'. Boşsa Studio'daki video."},
-         "count": {"type": "INTEGER", "description": "Kaç Shorts (1-10, varsayılan 5)"}}}},
+         "source": {"type": "STRING"}, "count": {"type": "INTEGER"}}}},
     {"name": "studio_render",
-     "description": ("Daha önce analiz edilmiş videodan seçilen (ya da hepsini) bölümleri Shorts'a çevirir. "
-                     "'şu bölümleri hazırla' gibi isteklerde kullan."),
-     "parameters": {"type": "OBJECT", "properties": {
-         "ids": {"type": "STRING", "description": "Bölüm numaraları, örn. '1,3'. Boşsa hepsi."}}}},
+     "description": "Analiz edilmiş videodan seçilen (ids, örn. '1,3') ya da tüm bölümleri Shorts'a çevirir.",
+     "parameters": {"type": "OBJECT", "properties": {"ids": {"type": "STRING"}}}},
     {"name": "studio_captions",
-     "description": ("Shorts altyazılarını açar/kapatır ya da stilini değiştirir (vurgu, klasik, kutu). "
-                     "Hazır klipler varsa yeni altyazıyla yeniden oluşturur. 'altyazıları ekle' için kullan."),
+     "description": "Shorts altyazısını açar/kapatır ya da stilini değiştirir (vurgu, klasik, kutu).",
      "parameters": {"type": "OBJECT", "properties": {
-         "enable": {"type": "BOOLEAN"}, "style": {"type": "STRING", "description": "vurgu, klasik ya da kutu"}}}},
+         "enable": {"type": "BOOLEAN"}, "style": {"type": "STRING"}}}},
     {"name": "studio_settings",
-     "description": "Studio ayarları: kaç Shorts, Shorts uzunluğu (saniye), dil (tr/en), yapay zekâ modu (auto/local/off).",
+     "description": "Studio ayarı: count, min_sec, max_sec (süre), language (tr/en), llm_mode (auto/local/off).",
      "parameters": {"type": "OBJECT", "properties": {
          "count": {"type": "INTEGER"}, "min_sec": {"type": "NUMBER"}, "max_sec": {"type": "NUMBER"},
          "language": {"type": "STRING"}, "llm_mode": {"type": "STRING"}}}},
-    {"name": "studio_status", "description": "AI Shorts Studio işinin durumunu söyler.",
+    {"name": "studio_status", "description": "Studio işinin durumunu söyler.",
      "parameters": {"type": "OBJECT", "properties": {}}},
     {"name": "studio_cancel", "description": "Çalışan Studio işini iptal eder.",
      "parameters": {"type": "OBJECT", "properties": {}}},
-    {"name": "studio_open", "description": "AI Shorts Studio penceresini açar (video seçme, önizleme, altyazı düzenleme).",
+    {"name": "studio_open", "description": "AI Shorts Studio penceresini açar.",
      "parameters": {"type": "OBJECT", "properties": {}}},
-    {"name": "studio_open_folder", "description": "Hazırlanan Shorts videolarının klasörünü açar.",
+    {"name": "studio_open_folder", "description": "Shorts klasörünü açar.",
      "parameters": {"type": "OBJECT", "properties": {}}},
 ]
 

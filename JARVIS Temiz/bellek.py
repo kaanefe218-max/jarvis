@@ -639,41 +639,31 @@ def project_tool(name: str = "", status: str = "", **_) -> str:
 
 DECLARATIONS = [
     {"name": "memory_save",
-     "description": ("Kalıcı hafızaya bilgi kaydeder. Kaan 'bunu hatırla', 'aklında tut' dediğinde ya da kalıcı bir "
-                    "tercih/bilgi/karar söylediğinde kullan. Geçici şeyleri ve gizli bilgileri (şifre, anahtar, kart) "
-                    "kaydetme."),
+     "description": ("Kalıcı hafızaya bilgi kaydeder ('hatırla', kalıcı tercih/bilgi/karar). Geçici şeyleri ve gizli "
+                    "bilgileri (şifre, anahtar, kart) kaydetme."),
      "parameters": {"type": "OBJECT", "properties": {
          "text": {"type": "STRING", "description": "Tek kısa cümle"},
-         "kind": {"type": "STRING", "description": "fact, preference, project, task ya da note"},
-         "importance": {"type": "INTEGER", "description": "1-5 (varsayılan 3)"}}, "required": ["text"]}},
+         "kind": {"type": "STRING", "description": "fact, preference, project, task, note"},
+         "importance": {"type": "INTEGER"}}, "required": ["text"]}},
     {"name": "memory_search",
-     "description": ("Hafızada arama yapar. Kaan geçmişte söylediği/yaptığı bir şeyi sorarsa ('ne demiştim', "
-                    "'hatırlıyor musun') ya da cevap için eski bilgi gerekiyorsa kullan."),
+     "description": "Hafızada arar ('ne demiştim', 'hatırlıyor musun' ya da eski bilgi gerekince).",
      "parameters": {"type": "OBJECT", "properties": {
-         "query": {"type": "STRING", "description": "Aranacak kelimeler"},
-         "kind": {"type": "STRING", "description": "İsteğe bağlı tür filtresi"}}, "required": ["query"]}},
+         "query": {"type": "STRING"}, "kind": {"type": "STRING"}}, "required": ["query"]}},
     {"name": "memory_manage",
-     "description": ("Hafıza kayıtlarını listeler, düzeltir ya da siler. 'Hafızanda ne var', 'yanlış hatırlıyorsun', "
-                    "'bunu unut' için kullan. Düzeltmek/silmek için önce memory_search ile kaydın id'sini bul. "
-                    "action: list, update, forget, restore (son silineni geri al)."),
+     "description": ("Hafıza kayıtlarını listeler/düzeltir/siler: action = list, update, forget, restore. "
+                    "update/forget için önce memory_search ile id bul."),
      "parameters": {"type": "OBJECT", "properties": {
-         "action": {"type": "STRING", "description": "list, update, forget, restore"},
-         "id": {"type": "INTEGER", "description": "Kayıt numarası"},
-         "text": {"type": "STRING", "description": "update için yeni metin"},
+         "action": {"type": "STRING"}, "id": {"type": "INTEGER"}, "text": {"type": "STRING"},
          "kind": {"type": "STRING"}}, "required": ["action"]}},
     {"name": "task_manage",
-     "description": ("Kalıcı görev listesi: add (görev ekle), list (açık görevleri söyle), done (bitir). 'Bunu not "
-                    "al/görev ekle', 'neler yarım kaldı', 'şunu bitirdim' için kullan."),
+     "description": "Kalıcı görev listesi: action = add, list, done ('neler yarım kaldı', 'şunu bitirdim').",
      "parameters": {"type": "OBJECT", "properties": {
-         "action": {"type": "STRING", "description": "add, list, done"},
-         "text": {"type": "STRING", "description": "Görev metni ya da bitirilecek görevi anlatan kelimeler"},
-         "id": {"type": "INTEGER"}, "due": {"type": "STRING", "description": "İsteğe bağlı son tarih"}},
-         "required": ["action"]}},
+         "action": {"type": "STRING"}, "text": {"type": "STRING"}, "id": {"type": "INTEGER"},
+         "due": {"type": "STRING"}}, "required": ["action"]}},
     {"name": "project_update",
-     "description": "Devam eden bir projenin son durumunu hafızada tutar/günceller ('X projesinde Y yaptım').",
+     "description": "Devam eden projenin son durumunu hafızaya yazar/günceller.",
      "parameters": {"type": "OBJECT", "properties": {
-         "name": {"type": "STRING"}, "status": {"type": "STRING", "description": "Kısa güncel durum"}},
-         "required": ["name"]}},
+         "name": {"type": "STRING"}, "status": {"type": "STRING"}}, "required": ["name"]}},
 ]
 
 HANDLERS = {"memory_save": memory_save, "memory_search": memory_search, "memory_manage": memory_manage,
