@@ -782,6 +782,8 @@ def status_tool(what: str = "all", **_) -> str:
 def screenshot_tool(target: str = "all", open_folder: bool = False, **_) -> str:
     if (m := _guard("pc_screenshot")):
         return m
+    if not router.screen_enabled():
+        return "Ekran erişimi kapalı (panelden ya da ayarlardan açabilirsin)."
     try:
         from PIL import ImageGrab
         d = Path.home() / "Pictures" / "JARVIS Ekran Görüntüleri"

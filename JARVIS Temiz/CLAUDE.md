@@ -131,6 +131,32 @@ Testler: `TEST_CALISTIR.bat` (`tests/`: regresyon + Gemini kodu korunuyor mu + h
 Gerçek mikrofon/ekran gerektirenler: `tests/EVDE_YAPILACAK_TESTLER.md`. Canlı gecikme: `tests/canli_gecikme_testi.py [klasör]`,
 çevrimdışı maliyet: `tests/performans_olcumu.py [eski klasör]`.
 
+## Kontrol Paneli (`panel/` paketi; ana HUD'un üstüne, çekirdeğe dokunmadan)
+Geri dönüş etiketi: `geri-donus-panel-oncesi`. Alt çubukta **☰ PANEL (F2)**; **F11** tam ekran ↔ pencere. Sol menü (13 modül,
+durum noktası) + sağ panel; çekirdek canvas ortada kalır. `jarvis.App.__init__` sonunda `ControlPanel(self)` oluşturulur
+(yüklenemezse JARVIS yine açılır). Teknoloji: tkinter (mevcut arayüzle aynı; yeni bağımlılık yok).
+| Dosya | Görev |
+|---|---|
+| `panel/shell.py` | `ControlPanel`: menü + panel yerleşimi (`metrics()`/`relayout()`: dar ekranda menü ikon olur, çekirdeğe ≥360 px bırakılır), pencere/tam ekran, durum döngüsü (panel kapalıyken CPU harcamaz), kapatılmış modül sayfası |
+| `panel/base.py` | `Module` tabanı: `button()` (düğmeler anahtarla kayıtlı → testler `invoke`), `disabled_button()` ("Henüz kullanılamıyor"), `run()` (arka plan görevi + kilit + hata mesajı), `ask()` (onay) |
+| `panel/tasks.py` | `TASKS`: iş parçacığı görev yöneticisi (ilerleme, **iptal**, hata→`friendly_error`, geri çağrılar UI iş parçacığında `pump()`) |
+| `panel/kit.py`, `theme.py` | ortak bileşenler, onay penceresi (`confirm_dialog`), Türkçe hata çevirisi, renkler |
+| `panel/registry.py` | modül sırası/kimlik; bir modül dosyası yüklenemezse yerine "hata" modülü konur |
+| `panel/m_*.py` | home, chat, memory, pc, screen, research, tasks, shorts, crypto, reminders, system, settings, modules |
+Yeni arka uç: `arastirma.py` (web araması DuckDuckGo→sayfa metni→Gemini, **atıflı**, iptal edilebilir; Google arama dayanağı ücretsiz
+anahtarda kotasız (429) olduğu için kullanılmadı), `kripto_analiz.py` (SMA/EMA/RSI/MACD/volatilite/düşüş; yalnızca betimleyici),
+`ekran.py`, `panel_arac.py` (sesle `panel_open`, `research_start`), `router.setting_get/set`, `screen_enabled()`,
+`notlar.list_all/delete_item/update_reminder`, `Core.new_chat()/stop_speaking()` (watchdog `renew_request`, `silence_until`).
+Ayar anahtarları (`ayarlar.json`): `pc_control`, `screen_access`, `idle_fps` (boşta animasyon, varsayılan 30), `disabled_modules`
+(`panel.<id>` panel modülü; `bellek`/`pc`/`studio.voice` arka uç, yeniden açılışta geçerli).
+Dikkat/öğrenilenler:
+- `panel` modüllerinden `import jarvis` YAPMA: uygulama `__main__` olarak çalışır, ikinci kopya yüklenir. Core'a `self.app.core`, ayarlara `self.app.settings` ile eriş.
+- Otonom görev motoru yok: "Otonom Görevler"de oluştur/başlat/duraklat devre dışı; yalnızca çalışan arka plan işleri izlenir/iptal edilir.
+- tkinter parçalarda gerçek saydamlık yok; "saydam" görünüm koyu/ince kenarlıklarla sağlanır.
+- HUD döngüsü eskiden 8 ms sabitti (boşta ~%40 çekirdek). Şimdi konuşurken ~60, boştayken `idle_fps` (30) kare/sn; simge durumunda çizilmez.
+  Maliyetin asıl kaynağı çekirdeğin her karede ~75 canvas öğesini yeniden oluşturması (ileride öğe yeniden kullanımıyla azaltılabilir).
+- Testler `tests/test_panel.py` (62) pencereleri ekran dışına (+6000) açar; `JARVIS_TEST_GUI=0` ile atlanır (panelin kendi "Testleri çalıştır"ı bunu kullanır).
+
 ## Eski projeler (dokunma, sadece referans)
 `..\JARVIS V3 gelistirme` (Alp Ünlü'nün V3'ü + 18 özellik; tkinter, Gemini Live, `actions/` modülleri; bu
 klasör onun `.venv`'ini kullanıyor). `..\OpenJarvis-gelistirilmis` (Stanford OpenJarvis tabanlı web arayüzlü

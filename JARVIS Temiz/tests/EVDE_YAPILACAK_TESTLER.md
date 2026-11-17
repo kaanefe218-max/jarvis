@@ -53,6 +53,26 @@ Onaylı / riskli işlemler:
 - [ ] Parola/kart numarası görünen bir ekranda: bunları OKUMAMALI ("hassas bilgi var" demeli).
 - [ ] Ekran görüntüsü diske kaydedilmez (Resimler klasörüne yeni dosya düşmemeli; kaydetmek için "ekran görüntüsü al").
 
+## 3c. Kontrol paneli (☰ PANEL / F2) — gerçek ekranda göz ile
+Otomatik testler düğmelerin doğru fonksiyonu çağırdığını doğruladı; aşağıdakiler görsel/gerçek etkileşim:
+- [ ] ☰ PANEL (F2) menüyü açıp kapatıyor mu? Her modüle tıklayınca sağ panel doğru açılıyor mu? Menüdeki durum noktaları mantıklı mı?
+- [ ] **Çekirdek** (ortadaki animasyon) panel açıkken de görünüyor ve konuşmaya tepki veriyor mu? Panel çekirdeği kapatmıyor mu?
+- [ ] F11 pencere ↔ tam ekran; pencereyi küçültüp büyütünce düzen bozulmuyor mu? Dar ekranda menü ikon haline geliyor mu?
+- [ ] Gemini Sohbet: Mikrofon düğmesi gerçekten susturuyor mu? **Konuşmayı durdur** JARVIS konuşurken sesi kesiyor mu?
+      **Yeni sohbet** sonrası JARVIS önceki konuşmayı bilmiyor mu (kalıcı hafıza hariç)? (Oturum ~2 sn'de yenilenir; konuşma bağlantısı koparsa bana yaz.)
+- [ ] Hafıza paneli: ekle/düzenle/sil/geri al, görev bitir. Silerken onay penceresi çıkıyor mu?
+- [ ] Bilgisayar paneli: uygulama aç, açık pencereler (öne getir/küçült/kapat), Spotify tuşları, dosya ara→aç/klasörde göster/Geri Dönüşüm'e gönder (onaylı), ses kaydırıcısı.
+- [ ] Ekran paneli: ekran görüntüsü al, analiz et (JARVIS penceresi görüntüde görünmemeli), "Ekran erişimini kapat" sonrası düğmeler pasifleşiyor ve "ekranıma bak" sesli komutu reddediyor mu?
+- [ ] Araştırma paneli: bir konu yaz → başlat → ilerleme çubuğu → sonuç + kaynaklar; Durdur; Rapor oluştur (Masaüstü\JARVIS Araştırma'da .md); kaynak çift tıkla/“Kaynağı aç”.
+- [ ] Shorts paneli: video seç → analiz → önemli anlar listesi → birkaçını seç → Shorts oluştur → Önizle → Dışa aktar. (Çalışırken diğer panellere geçebilmelisin.)
+- [ ] Kripto paneli: coin ara, piyasayı tara, listeden seçip teknik analiz + grafik + risk raporu (rakamlar CoinGecko'dan; tavsiye içermemeli).
+- [ ] Hatırlatıcı paneli: hatırlatıcı kur (1-2 dk sonrası) → vakti gelince JARVIS sesli söylüyor mu? Takvim, düzenle, sil.
+- [ ] Sistem paneli: CPU/RAM/GPU çubukları canlı mı? Hata kayıtları dolu/boş mantıklı mı?
+- [ ] Ayarlar: ses değiştir + Kaydet → yeni sohbette yeni ses; "Boştayken animasyon" 15/30/60 deneyip akıcılığa bak; ekran/PC erişim anahtarları.
+- [ ] Modül Yöneticisi: bir panel modülünü kapat/aç (hemen etkili); "Testleri çalıştır" (≈1-2 dk) sonunda "HEPSİ GEÇTİ" yazıyor mu?
+- [ ] **JARVIS boştayken CPU**: Görev Yöneticisi'nde pythonw ≈ %20-30 çekirdek civarı olmalı (eski sürüm ≈ %40); 15 kare/sn ile ≈ %20.
+- [ ] Sesli: "hafıza panelini aç", "kripto panelini göster", "paneli kapat", "RTX 4060 hakkında araştırma yap" çalışıyor mu?
+
 ## 4. Eski özellikler (regresyon)
 - [ ] Hava durumu, harita/konum + yakınlaştırma, kripto paneli, zamanlayıcı/hatırlatıcı (sesli bildirim), notlar.
 - [ ] 🎬 STUDIO penceresi açılıyor mu? "Studio durumu nedir" sesli komutu cevap veriyor mu?

@@ -20,7 +20,7 @@ log = logging.getLogger("jarvis.router")
 APP_DIR = Path(os.environ.get("APPDATA") or Path.home()) / "JARVIS Temiz"
 PERF_FILE = Path(os.environ.get("JARVIS_PERF_FILE") or (APP_DIR / "performans.jsonl"))
 PCLOG_FILE = Path(os.environ.get("JARVIS_PCLOG_FILE") or (APP_DIR / "pc_log.jsonl"))
-SETTINGS = APP_DIR / "ayarlar.json"
+SETTINGS = Path(os.environ.get("JARVIS_SETTINGS_FILE") or (APP_DIR / "ayarlar.json"))
 
 SAFE, CONFIRM, BLOCK = "safe", "confirm", "block"
 _lock = threading.Lock()
@@ -36,6 +36,35 @@ def pc_enabled() -> bool:
         return bool(json.loads(SETTINGS.read_text(encoding="utf-8")).get("pc_control", True))
     except Exception:  # noqa: BLE001
         return True
+
+
+def setting_get(key: str, default=None):
+    """ayarlar.json'dan tek ayar okur (dosya yoksa/bozuksa default)."""
+    try:
+        return json.loads(SETTINGS.read_text(encoding="utf-8")).get(key, default)
+    except Exception:  # noqa: BLE001
+        return default
+
+
+def setting_set(key: str, value) -> None:
+    """ayarlar.json'a tek ayar yazar (diger ayarlar korunur, atomik yazim)."""
+    with _lock:
+        try:
+            data = json.loads(SETTINGS.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                data = {}
+        except Exception:  # noqa: BLE001
+            data = {}
+        data[key] = value
+        SETTINGS.parent.mkdir(parents=True, exist_ok=True)
+        tmp = SETTINGS.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, SETTINGS)
+
+
+def screen_enabled() -> bool:
+    """Ekran erisimi (screen_look / panelden ekran analizi). ayarlar.json'da "screen_access": false ise kapali."""
+    return bool(setting_get("screen_access", True)) and pc_enabled()
 
 
 def gate(tool: str, args: dict, level: str, question: str, confirmed: bool = False,

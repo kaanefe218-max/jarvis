@@ -1,0 +1,305 @@
+"""Internet arastirmasi (ucretsiz): web aramasi -> sayfa metinleri -> Gemini ile KAYNAKLARA DAYALI ozet/rapor.
+
+Neden Google arama dayanagi (grounding) degil: ucretsiz anahtarda kotasiz (429). Bu hat anahtarsiz arama
+(DuckDuckGo, yedek: Vikipedi), sayfa metni cekme ve duz Gemini cagrisi kullanir. Cevap yalnizca cekilen kaynaklara
+dayanir ve [1], [2] gibi atif verir. Her adim iptal edilebilir (cancel Event) ve ilerleme bildirir.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import html as _html
+import ipaddress
+import logging
+import os
+import re
+import socket
+import threading
+import time
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Callable, Optional
+
+log = logging.getLogger("jarvis.arastirma")
+
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash"]
+MAX_PAGE_BYTES = 700_000
+PAGE_CHARS = 5000
+
+
+class Cancelled(Exception):
+    pass
+
+
+Progress = Callable[[str, float], None]
+
+
+def _check(cancel: Optional[threading.Event]) -> None:
+    if cancel is not None and cancel.is_set():
+        raise Cancelled()
+
+
+def _cancellable(fn, cancel: Optional[threading.Event], poll: float = 0.15):
+    """fn'i arka planda calistirir; cancel set edilirse Cancelled firlatir (istek arkada biter, sonucu atilir)."""
+    box: dict = {}
+
+    def run():
+        try:
+            box["v"] = fn()
+        except BaseException as exc:  # noqa: BLE001
+            box["e"] = exc
+
+    th = threading.Thread(target=run, daemon=True)
+    th.start()
+    while th.is_alive():
+        th.join(poll)
+        _check(cancel)
+    if "e" in box:
+        raise box["e"]
+    return box.get("v")
+
+
+# ---------------------------------------------------------------- arama
+
+def _clean(s: str) -> str:
+    return _html.unescape(re.sub(r"<[^>]+>", "", s or "")).strip()
+
+
+def ddg_search(query: str, n: int = 8) -> list[dict]:
+    req = urllib.request.Request("https://html.duckduckgo.com/html/?" + urllib.parse.urlencode({"q": query, "kl": "tr-tr"}),
+                                 headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        page = r.read().decode("utf-8", "replace")
+    out = []
+    for m in re.finditer(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', page, re.S):
+        href, title = m.groups()
+        u = re.search(r"uddg=([^&]+)", href)
+        url = urllib.parse.unquote(u.group(1)) if u else href
+        if url.startswith("//"):
+            url = "https:" + url
+        if url.startswith("http") and "duckduckgo.com/y.js" not in url:
+            out.append({"title": _clean(title) or url, "uri": url})
+    return out[:n]
+
+
+def wiki_search(query: str, n: int = 5) -> list[dict]:
+    """Yedek: Vikipedi (tr, sonra en) arama sonuclari."""
+    out = []
+    for lang in ("tr", "en"):
+        url = f"https://{lang}.wikipedia.org/w/api.php?" + urllib.parse.urlencode(
+            {"action": "query", "list": "search", "srsearch": query, "format": "json", "srlimit": n})
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=8) as r:
+                import json
+                for it in json.loads(r.read().decode())["query"]["search"]:
+                    out.append({"title": it["title"] + f" (Vikipedi {lang})",
+                                "uri": f"https://{lang}.wikipedia.org/wiki/" + urllib.parse.quote(it["title"].replace(" ", "_"))})
+        except Exception:  # noqa: BLE001
+            continue
+        if out:
+            break
+    return out[:n]
+
+
+def web_search(query: str, n: int = 8) -> list[dict]:
+    try:
+        res = ddg_search(query, n)
+        if res:
+            return res
+    except Exception as exc:  # noqa: BLE001
+        log.info("ddg basarisiz: %s", exc)
+    return wiki_search(query, n)
+
+
+# ---------------------------------------------------------------- sayfa metni
+
+class _Text(HTMLParser):
+    SKIP = {"script", "style", "noscript", "svg", "nav", "footer", "header", "form", "iframe"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self.skip = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIP:
+            self.skip += 1
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP and self.skip:
+            self.skip -= 1
+
+    def handle_data(self, data):
+        if not self.skip and data.strip():
+            self.parts.append(data.strip())
+
+
+def is_public_url(url: str) -> bool:
+    """Yalnizca genel http(s) adresleri (yerel/ozel ag adresleri cekilmez)."""
+    try:
+        p = urllib.parse.urlparse(url)
+        if p.scheme not in ("http", "https") or not p.hostname:
+            return False
+        for info in socket.getaddrinfo(p.hostname, None):
+            ip = ipaddress.ip_address(info[4][0])
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
+                return False
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def fetch_text(url: str, max_chars: int = PAGE_CHARS) -> str:
+    if not is_public_url(url):
+        return ""
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html,text/plain;q=0.9"})
+    with urllib.request.urlopen(req, timeout=8) as r:
+        ctype = (r.headers.get("Content-Type") or "").lower()
+        if "html" not in ctype and "text" not in ctype:
+            return ""
+        raw = r.read(MAX_PAGE_BYTES)
+        enc = re.search(r"charset=([\w-]+)", ctype)
+    text = raw.decode(enc.group(1) if enc else "utf-8", "replace")
+    p = _Text()
+    try:
+        p.feed(text)
+    except Exception:  # noqa: BLE001
+        pass
+    body = re.sub(r"\s+", " ", " ".join(p.parts))
+    return body[:max_chars]
+
+
+def gather(query: str, cancel: Optional[threading.Event], progress: Optional[Progress], k: int = 4) -> list[dict]:
+    """Arar, ilk k sayfanin metnini paralel ceker. [{'title','uri','text'}] (metni bos olanlar elenir)."""
+    if progress:
+        progress("web'de aranıyor", 8)
+    found = _cancellable(lambda: web_search(query, 8), cancel)
+    if not found:
+        raise RuntimeError("Arama sonucu bulunamadı (internet bağlantısını kontrol et).")
+    _check(cancel)
+    cands = found[: k + 3]
+    out: list[dict] = []
+
+    def one(src: dict) -> Optional[dict]:
+        try:
+            t = fetch_text(src["uri"])
+            return {**src, "text": t} if len(t) > 200 else None
+        except Exception:  # noqa: BLE001
+            return None
+
+    if progress:
+        progress("kaynak sayfalar okunuyor", 25)
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        futs = [ex.submit(one, c) for c in cands]
+        for i, f in enumerate(futs):
+            while not f.done():
+                time.sleep(0.1)
+                _check(cancel)
+            r = f.result()
+            if r and len(out) < k:
+                out.append(r)
+            if progress:
+                progress("kaynak sayfalar okunuyor", 25 + 30 * (i + 1) / len(futs))
+    if not out:                                   # sayfalar okunamadiysa basliklarla devam (uyari ile)
+        out = [{**c, "text": ""} for c in found[:k]]
+    return out
+
+
+# ---------------------------------------------------------------- Gemini
+
+def _generate(prompt: str, cancel: Optional[threading.Event], timeout_ms: int = 60_000) -> tuple[str, str]:
+    from google import genai
+    from google.genai import types
+    from studio import llm
+
+    key = llm._KEY or os.environ.get("GEMINI_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("Gemini anahtarı yok.")
+    try:
+        opts = types.HttpOptions(timeout=timeout_ms, retry_options=types.HttpRetryOptions(attempts=1))
+    except Exception:  # noqa: BLE001
+        opts = types.HttpOptions(timeout=timeout_ms)
+    client = genai.Client(api_key=key, http_options=opts)
+    errors = []
+    for model in MODELS:
+        _check(cancel)
+        try:
+            r = _cancellable(lambda m=model: client.models.generate_content(
+                model=m, contents=prompt,
+                config=types.GenerateContentConfig(
+                    temperature=0.3,
+                    automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))), cancel)
+            text = (getattr(r, "text", "") or "").strip()
+            if text:
+                return text, model
+            errors.append(f"{model}: boş")
+        except Cancelled:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"{model}: {str(exc)[:60]}")
+    raise RuntimeError("Gemini cevap vermedi (kota dolmuş olabilir): " + "; ".join(errors[:2]))
+
+
+def _sources_block(srcs: list[dict]) -> str:
+    return "\n\n".join(f"[{i}] {s['title']} ({s['uri']})\n{s['text'] or '(sayfa metni okunamadı; yalnızca başlık)'}"
+                       for i, s in enumerate(srcs, 1))
+
+
+def search(query: str, cancel: Optional[threading.Event] = None, progress: Optional[Progress] = None) -> dict:
+    """{'answer', 'sources':[{'title','uri'}], 'model'}"""
+    query = (query or "").strip()
+    if len(query) < 3:
+        raise ValueError("Ne araştıracağımı yaz (en az 3 harf).")
+    srcs = gather(query, cancel, progress)
+    if progress:
+        progress("kaynaklar yorumlanıyor", 65)
+    text, model = _generate(
+        "Aşağıdaki KAYNAKLARA dayanarak soruyu Türkçe, net ve en fazla 8 cümlede cevapla. Yalnızca kaynaklarda olan bilgiyi "
+        "kullan; cümle sonlarında [1], [2] gibi atıf ver. Kaynaklarda cevap yoksa 'kaynaklarda bulunamadı' de. Uydurma.\n\n"
+        f"SORU: {query}\n\nKAYNAKLAR:\n{_sources_block(srcs)}", cancel)
+    if progress:
+        progress("tamam", 100)
+    return {"answer": text, "sources": [{"title": s["title"], "uri": s["uri"]} for s in srcs], "model": model}
+
+
+def report_dir() -> Path:
+    home = Path.home()
+    od = os.environ.get("OneDrive")
+    cands = ([Path(od) / "Masaüstü", Path(od) / "Desktop"] if od else []) + [home / "Desktop", home / "Masaüstü"]
+    base = next((p for p in cands if p.is_dir()), home)
+    d = base / "JARVIS Araştırma"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def report(query: str, cancel: Optional[threading.Event] = None, progress: Optional[Progress] = None,
+           save: bool = True) -> dict:
+    """Bolumlu Markdown raporu. {'markdown', 'sources', 'path', 'model'}"""
+    query = (query or "").strip()
+    if len(query) < 3:
+        raise ValueError("Ne araştıracağımı yaz (en az 3 harf).")
+    srcs = gather(query, cancel, progress, k=5)
+    if progress:
+        progress("rapor yazılıyor", 65)
+    text, model = _generate(
+        "Aşağıdaki KAYNAKLARA dayanarak Türkçe bir RAPOR yaz. Markdown kullan. Bölümler: '## Özet' (3-4 cümle), "
+        "'## Ana bulgular' (madde madde, somut bilgi/rakam), '## Farklı görüşler ve belirsizlikler', '## Sonuç'. "
+        "Yalnızca kaynaklardaki bilgiyi kullan, cümle sonlarında [1], [2] gibi atıf ver, uydurma. Kaynak listesini yazma "
+        f"(ayrıca eklenecek).\n\nKONU: {query}\n\nKAYNAKLAR:\n{_sources_block(srcs)}", cancel, timeout_ms=90_000)
+    md = f"# {query}\n\n_Araştırma tarihi: {dt.datetime.now():%d.%m.%Y %H:%M} · JARVIS · model: {model}_\n\n{text}\n"
+    md += "\n## Kaynaklar\n" + "\n".join(f"{i}. [{s['title']}]({s['uri']})" for i, s in enumerate(srcs, 1)) + "\n"
+    md += "\n---\nBu rapor yapay zekâ ile otomatik hazırlandı; önemli kararlardan önce kaynakları kendin doğrula.\n"
+    path = ""
+    if save:
+        name = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", query).strip(" .")[:50] or "arastirma"
+        p = report_dir() / f"{dt.datetime.now():%Y-%m-%d_%H-%M} - {name}.md"
+        p.write_text(md, encoding="utf-8")
+        path = str(p)
+    if progress:
+        progress("tamam", 100)
+    return {"markdown": md, "sources": [{"title": s["title"], "uri": s["uri"]} for s in srcs], "path": path,
+            "model": model}

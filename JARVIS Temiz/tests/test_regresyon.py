@@ -110,7 +110,7 @@ class AraclarTutarli(unittest.TestCase):
     def test_mevcut_araclar_duruyor(self):
         for n in ("open_app", "open_website", "open_map", "remember", "forget", "make_reels", "get_weather",
                   "add_note", "set_timer", "set_reminder", "sys_info", "control_media", "confirm_action",
-                  "make_shorts", "studio_make", "studio_analyze"):
+                  "make_shorts", "studio_make", "studio_analyze", "panel_open", "research_start"):
             self.assertIn(n, self.a.HANDLERS, f"mevcut arac kaybolmus: {n}")
 
     def test_bilinmeyen_arac_cokertmez(self):

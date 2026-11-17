@@ -1,0 +1,124 @@
+"""Ayarlar: ses, yanki, arama, gizlilik anahtarlari, tam ekran/pencere, API anahtari (ayarlar.json)."""
+from __future__ import annotations
+
+import tkinter as tk
+
+from . import kit
+from .base import Module
+from .m_home import tk_row
+from .theme import DIM, PANEL2, WARN
+
+VOICES = ["Charon", "Puck", "Kore", "Fenrir", "Aoede", "Leda", "Orus", "Zephyr", "Callirrhoe", "Autonoe",
+          "Enceladus", "Iapetus", "Umbriel", "Algieba", "Despina", "Erinome", "Gacrux", "Sulafat"]
+FPS_LABEL = {15: "15 kare/sn (en az CPU)", 20: "20 kare/sn", 30: "30 kare/sn (varsayılan)", 60: "60 kare/sn (akıcı)"}
+BOOLS = [("search", "Google araması kullan (güncel bilgi)", True),
+         ("aec", "Yankı engelleme (hoparlörde kendi sesini duymasın)", True),
+         ("local_barge", "Konuşurken söz kesme (kulaklık önerilir)", False),
+         ("pc_control", "Bilgisayar kontrolü açık", True),
+         ("screen_access", "Ekran erişimi açık", True)]
+
+
+class SettingsModule(Module):
+    ID, TITLE, ICON = "settings", "Ayarlar", "🛠"
+    DESC = "JARVIS ayarları. Ses ve yankı ayarları yeni sohbette ya da yeniden açılışta geçerli olur."
+    PY_MODULES = ("router",)
+
+    def status(self):
+        return ("ok", "Hazır")
+
+    def build(self, f):
+        import router
+        self.router = router
+        sc = kit.Scrolled(f)
+        sc.pack(fill="both", expand=True)
+        body = sc.inner
+
+        c = kit.card(body, "Ses")
+        c.pack(fill="x", padx=12, pady=(10, 6))
+        r = tk_row(c)
+        kit.lbl(r, "Gemini sesi:", 9, DIM, bg=PANEL2).pack(side="left")
+        self.voice = tk.StringVar(value=self.app.settings.get("voice", "Charon"))
+        kit.combo(r, self.voice, VOICES, 14).pack(side="left", padx=8)
+
+        c = kit.card(body, "Performans")
+        c.pack(fill="x", padx=12, pady=6)
+        r = tk_row(c)
+        kit.lbl(r, "Boştayken animasyon:", 9, DIM, bg=PANEL2).pack(side="left")
+        self.fps = tk.StringVar(value=FPS_LABEL.get(int(self.app.settings.get("idle_fps", 30)), "30 kare/sn (varsayılan)"))
+        kit.combo(r, self.fps, list(FPS_LABEL.values()), 22).pack(side="left", padx=8)
+        kit.lbl(c, "Düşük değer işlemciyi daha az yorar; JARVIS konuşurken animasyon her zaman akıcıdır.", 8, DIM,
+                bg=PANEL2, wraplength=380, justify="left").pack(anchor="w", padx=12, pady=(0, 8))
+
+        c = kit.card(body, "Özellikler ve gizlilik")
+        c.pack(fill="x", padx=12, pady=6)
+        self.vars: dict[str, tk.BooleanVar] = {}
+        for key, text, default in BOOLS:
+            v = tk.BooleanVar(value=bool(self._get(key, default)))
+            self.vars[key] = v
+            tk.Checkbutton(c, text=text, variable=v, bg=PANEL2, fg="#e9f6f9", selectcolor="#071218",
+                           activebackground=PANEL2, activeforeground="#5dddef", font=("Segoe UI", 9), anchor="w",
+                           wraplength=380, justify="left").pack(fill="x", padx=12, pady=1)
+        kit.lbl(c, "", 2, bg=PANEL2).pack()
+
+        c = kit.card(body, "Pencere")
+        c.pack(fill="x", padx=12, pady=6)
+        r = tk_row(c)
+        self.mode = tk.StringVar(value="Pencere" if self.panel.windowed else "Tam ekran")
+        kit.combo(r, self.mode, ["Tam ekran", "Pencere"], 12).pack(side="left", padx=(0, 8))
+        self.button(r, "apply_mode", "Uygula", self.apply_mode)
+        kit.lbl(c, "Kısayollar: F11 tam ekran/pencere · F2 paneli aç/kapat", 8, DIM, bg=PANEL2).pack(anchor="w", padx=12, pady=(0, 8))
+
+        c = kit.card(body, "Hesap")
+        c.pack(fill="x", padx=12, pady=6)
+        r = tk_row(c)
+        self.button(r, "key", "API anahtarını değiştir…", self.change_key)
+
+        r = tk_row(body)
+        r.configure(bg=body.cget("bg"))
+        self.button(r, "save", "Kaydet", self.save, "primary")
+        self.button(r, "reset", "Varsayılana dön", self.reset, "danger")
+        kit.lbl(body, "", 4, bg=body.cget("bg")).pack(pady=6)
+
+    def _get(self, key, default):
+        v = self.router.setting_get(key, None)
+        if v is None:
+            v = self.app.settings.get(key, default)
+        return default if v is None else v
+
+    # ---- eylemler
+    def save(self):
+        try:
+            self.router.setting_set("voice", self.voice.get())
+            self.app.settings["voice"] = self.voice.get()
+            fps = next((k for k, v in FPS_LABEL.items() if v == self.fps.get()), 30)
+            self.router.setting_set("idle_fps", fps)
+            self.app.settings["idle_fps"] = fps
+            for key, v in self.vars.items():
+                self.router.setting_set(key, bool(v.get()))
+                self.app.settings[key] = bool(v.get())
+        except OSError as exc:
+            self.say("Kaydedilemedi: " + kit.friendly_error(exc), "err")
+            return
+        self.panel.touch()
+        self.say("Kaydedildi. Ses ve yankı ayarları yeni sohbette / yeniden açılışta geçerli olur.", "ok")
+
+    def reset(self):
+        if not self.ask("Varsayılana dön", "Ses, yankı ve gizlilik ayarları varsayılana dönecek. Devam edilsin mi?"):
+            return
+        self.voice.set("Charon")
+        self.fps.set(FPS_LABEL[30])
+        for key, _t, default in BOOLS:
+            self.vars[key].set(default)
+        self.save()
+        self.say("Varsayılan ayarlar yüklendi ve kaydedildi.", "ok")
+
+    def apply_mode(self):
+        self.panel.set_window_mode("window" if self.mode.get() == "Pencere" else "fullscreen")
+        self.say("Pencere modu: " + self.mode.get(), "ok")
+
+    def change_key(self):
+        self.app.change_key()
+
+    def on_show(self):
+        if self.built:
+            self.mode.set("Pencere" if self.panel.windowed else "Tam ekran")

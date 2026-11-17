@@ -61,7 +61,7 @@ PREFERRED_MODELS = [
     "gemini-2.5-flash-native-audio-preview-12-2025",
     "gemini-2.5-flash-native-audio-preview-09-2025",
 ]
-DEFAULTS = {"voice": "Charon", "model": "", "api_version": "v1alpha", "barge_in_level": 1800, "echo_start": 2200, "aec": True, "aec_delay_ms": 100, "search": True,
+DEFAULTS = {"idle_fps": 30, "voice": "Charon", "model": "", "api_version": "v1alpha", "barge_in_level": 1800, "echo_start": 2200, "aec": True, "aec_delay_ms": 100, "search": True,
             "local_barge": False,       # False: JARVIS konusurken mikrofon gonderilmez (hoparlorde kendi sesinde susmaz)
                                         # True: JARVIS konusurken yuksek ses = soz kesme (kulakliksiz yankiyla yanlis kesiyor)
             "barge_rule": "v3",         # "v3": ham mikrofon seviyesi esigi; "detector": eski AEC+VAD yolu
@@ -100,6 +100,7 @@ SYSTEM_PROMPT = (
     "videonun hakki kullanicida degilse yayinlamadan once izin almasini hatirlat. Hazir Shorts'lar Masaustu\\shorts "
     "klasorune kaydedilir. Eski make_shorts yerine bunlari tercih et. "
     "HAFIZA: kalici bilgi ya da 'hatirla' icin memory_save; gecmis sorulursa uydurma, memory_search ile bak; 'yanlis hatirliyorsun'/'unut' icin once memory_search, sonra memory_manage; yarim isler icin task_manage, proje durumu icin project_update. Sifre/anahtar/kart ASLA kaydetme. Acik gorevleri yeri gelince kisaca hatirlat. "
+    "PANEL: kullanici bir paneli acmani isterse (hafiza, bilgisayar, kripto, shorts, ayarlar...) panel_open cagir; 'X hakkinda arastirma yap / rapor hazirla' icin research_start cagir (arka planda calisir, bitince haber verilir). "
     "EKRAN: kullanici ekraninda ne oldugunu sorarsa ('ekranima bak', 'bu ne yaziyor') screen_look cagir (soruyu question "
     "olarak ver) ve donen metni kisaca anlat; ekrani yalnizca kullanici isterse gor, sifre/kisisel bilgi okuma. "
     "BILGISAYAR: basit komutlari (ses, ekran goruntusu, cpu, uygulama kapatma, sekme, dosya bulma) ONCE pc_do ile tek cagrida calistir; anlamazsa diger pc_ araclari. Program acmak icin open_app. Riskli islem (silme, zorla kapatma, program/betik acma, komut) 'ONAY GEREKİYOR' doner: soruyu sor; evet -> confirm_action(yes=true), hayir -> yes=false; onaysiz tekrar deneme. Parola/odeme ekranina yazma. Basarisiz araci basarili gosterme. "
@@ -414,6 +415,8 @@ class Core:
         self.tried: set[str] = set()
         self.session = None      # aktif Gemini oturumu (sesli selamlama icin)
         self._loop = None        # asyncio dongusu (arayuzden oturuma is gondermek icin)
+        self.renew_request = False   # panelden "yeni sohbet": oturum bir sonraki turda temiz acilir
+        self.silence_until = 0.0     # panelden "konusmayi durdur": gelen ses bu ana kadar calinmaz
 
     def emit(self, kind: str, value=None) -> None:
         self.events.put((kind, value))
@@ -448,6 +451,21 @@ class Core:
         return (f"Haritayı {steps} kademe küçülttüm." if sign < 0
                 else f"Haritayı {steps} kademe büyüttüm.")
 
+    def new_chat(self) -> None:
+        """Panel: bir sonraki 2 sn icinde oturum gecmissiz yeniden kurulur (konusma bagi sifirlanir)."""
+        self.renew_request = True
+
+    def stop_speaking(self) -> None:
+        """Panel: JARVIS'in o an konustugu cevabi keser (yerel kuyruk temizlenir, gelen ses 3 sn calinmaz)."""
+        self.silence_until = time.monotonic() + 3.0
+        sp = self.speaker
+        if sp is not None:
+            try:
+                sp.clear()
+            except Exception:  # noqa: BLE001
+                log.exception("konusma durdurulamadi")
+        self.emit("status", "DİNLİYOR")
+
     async def _screen_look(self, question: str = "") -> str:
         """Ekran karesini ayri bir Gemini goruntu cagrisiyla cozer, sonucu METIN olarak dondurur (arac cevabi).
         Canli oturuma tek kare gondermek guvenilir degildi (model icerigi gormeden uyduruyordu), bu yuzden boyle."""
@@ -455,6 +473,8 @@ class Core:
             import router
             if not router.pc_enabled():
                 return "Bilgisayar kontrolü ayarlardan kapatılmış; ekrana bakmıyorum."
+            if not router.screen_enabled():
+                return "Ekran erişimi kapalı (ayarlardan ya da panelden); ekrana bakmıyorum."
         except Exception:  # noqa: BLE001
             pass
         jpeg = await asyncio.to_thread(self.screen_capture)
@@ -923,7 +943,7 @@ class Core:
                                 if not (sc is not None and (getattr(sc, "turn_complete", False)
                                                             or getattr(sc, "interrupted", False))):
                                     turn["open"] = True
-                                if not barge.suppress(time.monotonic()):
+                                if not barge.suppress(time.monotonic()) and time.monotonic() >= self.silence_until:
                                     speaker.play(data)
                                     self.emit("status", "KONUŞUYOR")
                 finally:
@@ -953,6 +973,11 @@ class Core:
             async def watchdog():
                 while not done.is_set() and not self.stop_flag.is_set():
                     await asyncio.sleep(2)
+                    if self.renew_request:           # panel: yeni sohbet -> oturumu temiz (gecmissiz) yeniden ac
+                        self.renew_request = False
+                        self.resume_handle = None
+                        log.info("yeni sohbet istendi; oturum yenileniyor")
+                        return
                     pending = health["pending_since"]
                     if pending and time.monotonic() - pending > 35:
                         raise TimeoutError("Gemini 35 saniyedir yanit vermiyor; oturum yenilenecek")
@@ -1123,6 +1148,7 @@ class App:
         self.core = Core(self.events, self.settings)
         self.status = "BAŞLIYOR"
         self.lines: list[tuple[str, str]] = []
+        self.history: list[tuple[str, str, str]] = []   # kontrol paneli: (saat, kim, metin), son 500
         self.cur = {"user": "", "jarvis": ""}
         self.t0 = time.monotonic()
         self.smooth = 0.0
@@ -1202,13 +1228,24 @@ class App:
             side="right", padx=(0, 10), pady=9, ipady=8)
         tk.Button(bar, text="🧠  HAFIZA", command=self.open_memory, width=14, **button).pack(
             side="right", padx=(0, 10), pady=9, ipady=8)
+        tk.Button(bar, text="☰  PANEL  (F2)", command=self.toggle_panel, width=16, **button).pack(
+            side="right", padx=(0, 10), pady=9, ipady=8)
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
+        # Kontrol paneli (sol modul menusu + sag panel): cekirdek canvas'a dokunmaz; yuklenemezse JARVIS yine calisir
+        self.panel = None
+        try:
+            from panel.shell import ControlPanel
+            self.panel = ControlPanel(self)
+        except Exception:  # noqa: BLE001
+            log.exception("kontrol paneli yuklenemedi")
 
     # ---- lifecycle
     def start(self):
         try:   # sesli komutla Studio penceresini acabilmek icin
             from studio import voice as studio_voice
             studio_voice.UI_OPEN = lambda: self.events.put(("studio_open", None))
+            import panel_arac
+            panel_arac.UI_OPEN = lambda mid: self.events.put(("panel_open", mid))
         except Exception:  # noqa: BLE001
             log.exception("studio sesli komut baglantisi")
         key = load_key()
@@ -1347,6 +1384,13 @@ class App:
             log.exception("studio acilamadi")
             self.events.put(("text", ("sys", f"Studio açılamadı: {exc}")))
 
+    def toggle_panel(self):
+        """Kontrol panelini ac/kapa (F2)."""
+        if self.panel is not None:
+            self.panel.toggle()
+        else:
+            self.events.put(("text", ("sys", "Kontrol paneli yüklenemedi (ayrıntı: jarvis.log).")))
+
     def open_memory(self):
         """Hafiza penceresi: kayitlari gor, ara, duzenle, sil, geri al."""
         try:
@@ -1405,6 +1449,12 @@ class App:
                     self._boot[val] = True
                 elif kind == "studio_open":
                     self.open_studio()
+                elif kind == "panel_open":        # sesli komut: paneli ac/kapat
+                    if self.panel is not None:
+                        if val:
+                            self.panel.show(val)
+                        else:
+                            self.panel.hide_all()
                 elif kind == "ui_alpha":          # ekran karesi alinirken JARVIS penceresi kisaca saydam
                     try:
                         self.root.attributes("-alpha", float(val))
@@ -1446,6 +1496,8 @@ class App:
                     who, txt = val
                     if who == "sys":
                         self.lines.append(("sys", txt))
+                        self.history.append((time.strftime("%H:%M:%S"), "sys", txt))
+                        del self.history[:-500]
                     else:
                         if who == "user" and self.cur["jarvis"]:
                             self._flush("jarvis")
@@ -1480,8 +1532,26 @@ class App:
         self._update_boot()
         self.clock_lbl.config(text=time.strftime("%H:%M"))
         self._update_status_label()
-        self.draw()
-        self.root.after(8, self.tick)
+        try:
+            minimized = self.root.state() == "iconic"
+        except Exception:  # noqa: BLE001
+            minimized = False
+        if not minimized:                       # simge durumundayken hic cizme (CPU harcama)
+            self.draw()
+        self.root.after(250 if minimized else self._frame_delay(), self.tick)
+
+    def _frame_delay(self) -> int:
+        """Kare araligi (ms): JARVIS konusurken/dusunurken ~60 kare/sn, bostayken ~30 kare/sn.
+        Eskiden sabit 8 ms idi (bostayken bile ~%40 cekirdek). Cekirdek animasyonu zamana gore ilerler, etkilenmez."""
+        try:
+            sp = self.core.speaker
+            active = self.status in ("KONUŞUYOR", "DÜŞÜNÜYOR") or (sp is not None and sp.busy())                 or time.monotonic() - self._boot_t0 < 8.0           # acilis animasyonu akici olsun
+            if active:
+                return 16
+            fps = max(5, min(60, int(self.settings.get("idle_fps", 30))))   # Ayarlar > bosta animasyon hizi
+            return max(16, int(1000 / fps))
+        except Exception:  # noqa: BLE001
+            return 16
 
     def _draw_crypto(self, c, w, h) -> None:
         """Ortada kripto paneli: coin basina bir sekme, sonda SITELER sekmesi. Sadece veri, yorum yok."""
@@ -1690,6 +1760,8 @@ class App:
         if txt:
             self.lines.append((who, self.cur[who].strip()))
             self.lines = self.lines[-6:]
+            self.history.append((time.strftime("%H:%M:%S"), who, self.cur[who].strip()))
+            del self.history[:-500]
         self.cur[who] = ""
 
     def _read_system(self):

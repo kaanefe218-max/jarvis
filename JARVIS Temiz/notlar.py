@@ -20,6 +20,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
+from typing import Optional
 
 log = logging.getLogger("jarvis.notlar")
 
@@ -154,23 +155,73 @@ def list_timers(**_) -> str:
         f"{int(max(0, t['due'] - now) // 60)} dakika kaldı" for t in d["timers"])
 
 
+def _parse_when(at: str) -> dt.datetime:
+    """'SS:DD' (bugun, gectiyse yarin) ya da 'GG.AA SS:DD' (bu yil; gectiyse gelecek yil). Hatada ValueError."""
+    s = (at or "").strip()
+    now = dt.datetime.now()
+    if " " in s and "." in s:
+        when = dt.datetime.strptime(f"{s} {now.year}", "%d.%m %H:%M %Y")
+        if when <= now:
+            when = when.replace(year=now.year + 1)
+        return when
+    hh, mm = (int(x) for x in s.split(":"))
+    when = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+    return when + dt.timedelta(days=1) if when <= now else when
+
+
 def set_reminder(text: str = "", at: str = "", **_) -> str:
-    """at: 'HH:MM' (bugun, gectiyse yarin)."""
+    """at: 'SS:DD' (bugun, gectiyse yarin) ya da 'GG.AA SS:DD'."""
     text = (text or "").strip()
     try:
-        hh, mm = (int(x) for x in at.strip().split(":"))
+        due = _parse_when(at)
     except (ValueError, AttributeError):
-        return "Saati anlayamadım; 'SS:DD' biçiminde söyle."
-    now = dt.datetime.now()
-    due = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
-    if due <= now:
-        due += dt.timedelta(days=1)
+        return "Saati anlayamadım; 'SS:DD' ya da 'GG.AA SS:DD' biçiminde söyle."
     with _lock:
         d = _load()
         d["reminders"].append({"id": uuid.uuid4().hex[:8], "text": text, "due": due.timestamp()})
         _save(d)
     _ensure_thread()
     return f"Hatırlatıcı kuruldu: {due.strftime('%d.%m %H:%M')} için."
+
+
+def list_all() -> dict:
+    """Panel icin: not, hatirlatici, zamanlayici ve etkinliklerin hepsi (kimlikleriyle)."""
+    d = _load()
+    return {"notes": list(d["notes"]), "reminders": sorted(d["reminders"], key=lambda x: x.get("due", 0)),
+            "timers": sorted(d["timers"], key=lambda x: x.get("due", 0)),
+            "events": sorted(d["events"], key=lambda x: x.get("start", 0))}
+
+
+def delete_item(kind: str, item_id: str) -> str:
+    """kind: reminder | timer | event | note. Panelde onaydan sonra cagrilir."""
+    key = {"reminder": "reminders", "timer": "timers", "event": "events", "note": "notes"}.get(kind)
+    if key is None:
+        return "Bilinmeyen kayıt türü."
+    with _lock:
+        d = _load()
+        n = len(d[key])
+        d[key] = [x for x in d[key] if x.get("id") != item_id]
+        if len(d[key]) == n:
+            return "Kayıt bulunamadı."
+        _save(d)
+    return "Sildim."
+
+
+def update_reminder(item_id: str, text: Optional[str] = None, at: Optional[str] = None) -> str:
+    with _lock:
+        d = _load()
+        for r in d["reminders"]:
+            if r.get("id") == item_id:
+                if at:
+                    try:
+                        r["due"] = _parse_when(at).timestamp()
+                    except (ValueError, AttributeError):
+                        return "Saati anlayamadım."
+                if text is not None and text.strip():
+                    r["text"] = text.strip()
+                _save(d)
+                return "Hatırlatıcıyı güncelledim."
+    return "Hatırlatıcı bulunamadı."
 
 
 def list_reminders(**_) -> str:
@@ -189,7 +240,7 @@ def add_event(title: str = "", start: str = "", **_) -> str:
     try:
         s = start.strip()
         if " " in s and "." in s:
-            when = dt.datetime.strptime(s, "%d.%m %H:%M").replace(year=dt.datetime.now().year)
+            when = dt.datetime.strptime(f"{s} {dt.datetime.now().year}", "%d.%m %H:%M %Y")
         else:
             hh, mm = (int(x) for x in s.split(":"))
             when = dt.datetime.now().replace(hour=hh, minute=mm, second=0, microsecond=0)

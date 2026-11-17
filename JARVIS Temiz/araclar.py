@@ -29,6 +29,14 @@ log = logging.getLogger("jarvis.araclar")
 def _optional(name: str):
     """Yeni/opsiyonel ozellik modulleri: yuklenemezse JARVIS yine acilir, yalnizca o ozellik devre disi kalir."""
     import importlib
+    try:                                       # kontrol paneli "Modul Yoneticisi": kapatilan moduller yuklenmez
+        cfg = json.loads((Path(os.environ.get("APPDATA") or Path.home()) / "JARVIS Temiz" / "ayarlar.json")
+                         .read_text(encoding="utf-8"))
+        if name in (cfg.get("disabled_modules") or []):
+            log.info("modul kullanici tarafindan kapatilmis: %s", name)
+            return None
+    except Exception:  # noqa: BLE001
+        pass
     try:
         return importlib.import_module(name)
     except Exception:  # noqa: BLE001
@@ -40,6 +48,7 @@ studio_voice = _optional("studio.voice")   # AI Shorts Studio (sesli komutlar)
 bellek = _optional("bellek")               # kalici SQLite hafiza (memory_*, task_manage, project_update)
 pc = _optional("pc")                       # Windows bilgisayar kontrolu (pc_*), izin/onay politikali
 router = _optional("router")               # arac yonlendirici: hata yalitimi, performans, izin kapisi
+panel_arac = _optional("panel_arac")       # sesle panel ac/kapat + internet arastirmasi
 IS_WIN = sys.platform == "win32"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -365,7 +374,7 @@ DECLARATIONS += shorts.DECLARATIONS
 HANDLERS = {"open_app": open_app, "open_website": open_website, "open_map": open_map,
             **hafiza.HANDLERS, **reels.HANDLERS, **hava.HANDLERS, **notlar.HANDLERS,
             **sistem.HANDLERS, **shorts.HANDLERS, "confirm_action": onay.confirm}
-for _m in (studio_voice, bellek, pc):      # opsiyonel moduller yuklenebildiyse eklenir
+for _m in (studio_voice, bellek, pc, panel_arac):      # opsiyonel moduller yuklenebildiyse eklenir
     if _m is not None:
         DECLARATIONS += _m.DECLARATIONS
         HANDLERS.update(_m.HANDLERS)
