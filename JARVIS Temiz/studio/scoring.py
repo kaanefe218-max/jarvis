@@ -363,6 +363,9 @@ def find_moments(asr: dict, sig: dict, duration: float, count: int = 5, min_len:
         c["rank"] = r
         c["score"] = int(round(float(np.clip(c["final"], 0, 100))))
         c["words"] = ctx.slice(c["s"], c["e"])
+        import bisect
+        k = bisect.bisect_right(ctx._starts, c["e"])           # kapanis payi icin sonraki kelimenin baslangici
+        c["next_s"] = ctx._starts[k] if k < len(ctx._starts) else None
     log.info("%d aday, %d degerlendirildi (%s), %d secildi", len(cands), len(rated), used, len(chosen))
     # dikkat egrisi: 10 sn'lik ortalama enerji (arayuzde isi haritasi icin)
     curve = [round(float(ctx.arousal[i:i + 10].mean()), 3) for i in range(0, ctx.n, 10)]

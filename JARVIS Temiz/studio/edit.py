@@ -92,11 +92,17 @@ def decode(ffmpeg: str, video: Path, a: float, dur: float, w: int, h: int, fps: 
 
 # ---------------------------------------------------------------- 1. sessizlik kirpma
 
-def plan_keeps(words: list[dict], s: float, e: float, opts: EditOptions) -> list[tuple[float, float]]:
+TAIL = 0.65     # son kelimeden sonra dogal kapanis payi (sn); sonraki konusmaya tasmaz
+
+
+def plan_keeps(words: list[dict], s: float, e: float, opts: EditOptions, next_s: Optional[float] = None,
+               duration: float = 1e9) -> list[tuple[float, float]]:
     if not words:
         return [(s, e)]
     first = max(s, words[0]["s"] - 0.2)
-    last = min(e, words[-1]["e"] + 0.3)
+    cap = min(duration, (next_s - 0.08) if next_s else duration)       # sonraki cumlenin ilk hecesine tasma
+    last = max(min(words[-1]["e"] + TAIL, cap), min(e, cap))
+    last = max(last, words[-1]["e"] + 0.15)
     if not opts.remove_silence:
         return [(first, last)]
     keeps: list[tuple[float, float]] = []
@@ -205,8 +211,9 @@ def render_audio(ffmpeg: str, video: Path, keeps: list[tuple[float, float]], out
     for i, (a, b) in enumerate(keeps):
         d = b - a
         f = min(0.02, d / 4)
+        fo = min(0.45, d / 3) if i == len(keeps) - 1 else f      # klibin sonu: yumusak ses solmasi
         parts.append(f"[0:a]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS,"
-                     f"afade=t=in:d={f:.3f},afade=t=out:st={d - f:.3f}:d={f:.3f}[a{i}]")
+                     f"afade=t=in:d={f:.3f},afade=t=out:st={d - fo:.3f}:d={fo:.3f}[a{i}]")
         labels.append(f"[a{i}]")
     chain = ";".join(parts) + ";" + "".join(labels) + f"concat=n={len(keeps)}:v=0:a=1[c]"
     post = ("[c]highpass=f=70,acompressor=threshold=-20dB:ratio=3:attack=5:release=100,"
@@ -275,7 +282,7 @@ def render_moment(video: Path, info: dict, moment: dict, out: Path, opts: EditOp
     ff = common.find_ffmpeg()
     W0, H0 = info["width"], info["height"]
     words = moment["words"]
-    keeps = plan_keeps(words, moment["s"], moment["e"], opts)
+    keeps = plan_keeps(words, moment["s"], moment["e"], opts, moment.get("next_s"), info.get("duration", 1e9))
     lens = [b - a for a, b in keeps]
     offs = np.concatenate([[0.0], np.cumsum(lens)])
     total = float(offs[-1])
@@ -366,6 +373,7 @@ def render_moment(video: Path, info: dict, moment: dict, out: Path, opts: EditOp
                     break
                 canvas, face_box = _compose(cv2, fr, fi, layout, path, zf, z_base, W0, H0)
                 _overlays(canvas, fi / FPS, face_box, track, title, cap_y)
+                canvas = _fade(canvas, fi, n_out)
                 enc.stdin.write(canvas.tobytes())  # type: ignore[union-attr]
                 last = fr
                 got += 1
@@ -377,6 +385,7 @@ def render_moment(video: Path, info: dict, moment: dict, out: Path, opts: EditOp
             while got < want and last is not None:      # eksik kare: sonuncuyu tekrarla
                 canvas, face_box = _compose(cv2, last, fi, layout, path, zf, z_base, W0, H0)
                 _overlays(canvas, fi / FPS, face_box, track, title, cap_y)
+                canvas = _fade(canvas, fi, n_out)
                 enc.stdin.write(canvas.tobytes())  # type: ignore[union-attr]
                 got += 1
                 fi += 1
@@ -448,6 +457,18 @@ def _compose(cv2, fr: np.ndarray, i: int, layout: str, path: Optional[dict], zf:
         canvas[top:top + FG_H] = fg
         return canvas, face_box
     return fg, face_box
+
+
+FADE_N = 9      # son 0,3 sn: goruntu karariyor (sert kesilme hissini yumusatir)
+
+
+def _fade(canvas: np.ndarray, fi: int, n_out: int) -> np.ndarray:
+    left = n_out - fi
+    if left > FADE_N:
+        return canvas
+    import cv2
+
+    return cv2.convertScaleAbs(canvas, alpha=max(0.0, left / FADE_N))
 
 
 def _bg(cv2, fr: np.ndarray) -> np.ndarray:
