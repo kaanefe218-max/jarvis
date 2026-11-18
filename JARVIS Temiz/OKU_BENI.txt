@@ -27,6 +27,8 @@ EK ÖZELLİKLER (alt çubuktaki düğmeler)
   Bilgisayar kontrolü (sesle): "sesi 30 yap", "ekran görüntüsü al", "chrome'u kapat", "yeni sekme aç",
               "tez dosyasını bul", "cpu durumu"... Silme, zorla kapatma, komut çalıştırma gibi riskli işlerde
               önce senden "evet" ister. Kapatmak için ayarlar.json'a "pc_control": false yaz.
+  Yedek    : Hafıza, notlar ve ayarlar her gün otomatik yedeklenir (son 7 gün): %APPDATA%\JARVIS Temiz\yedek\otomatik\.
+              Ayarlar panelinde "Şimdi yedek al". API anahtarı yedeklenmez. Geri yüklemek için dosyaları bir üst klasöre kopyala.
   Testler: TEST_CALISTIR.bat. Evde elle denenecekler: tests\EVDE_YAPILACAK_TESTLER.md
 
 Ayarlar: %APPDATA%\JARVIS Temiz\ayarlar.json

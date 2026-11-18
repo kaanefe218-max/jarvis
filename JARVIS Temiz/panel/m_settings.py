@@ -15,7 +15,8 @@ BOOLS = [("search", "Google araması kullan (güncel bilgi)", True),
          ("aec", "Yankı engelleme (hoparlörde kendi sesini duymasın)", True),
          ("local_barge", "Konuşurken söz kesme (kulaklık önerilir)", False),
          ("pc_control", "Bilgisayar kontrolü açık", True),
-         ("screen_access", "Ekran erişimi açık", True)]
+         ("screen_access", "Ekran erişimi açık", True),
+         ("core_hud", "Çekirdekte film JARVIS HUD katmanı (kadran, yaylar)", True)]
 
 
 class SettingsModule(Module):
@@ -68,6 +69,17 @@ class SettingsModule(Module):
         self.button(r, "apply_mode", "Uygula", self.apply_mode)
         kit.lbl(c, "Kısayollar: F11 tam ekran/pencere · F2 paneli aç/kapat", 8, DIM, bg=PANEL2).pack(anchor="w", padx=12, pady=(0, 8))
 
+        c = kit.card(body, "Yedek")
+        c.pack(fill="x", padx=12, pady=6)
+        self.backup_info = kit.lbl(c, "", 8, DIM, bg=PANEL2, wraplength=380, justify="left")
+        self.backup_info.pack(anchor="w", padx=12, pady=(6, 2))
+        r = tk_row(c)
+        self.button(r, "backup", "Şimdi yedek al", self.backup_now)
+        self.button(r, "backup_open", "Yedek klasörünü aç", self.backup_open)
+        kit.lbl(c, "Hafıza, notlar ve ayarlar her gün otomatik yedeklenir (son 7 gün). API anahtarı yedeklenmez.", 8, DIM,
+                bg=PANEL2, wraplength=380, justify="left").pack(anchor="w", padx=12, pady=(0, 8))
+        self._refresh_backup_info()
+
         c = kit.card(body, "Hesap")
         c.pack(fill="x", padx=12, pady=6)
         r = tk_row(c)
@@ -115,6 +127,28 @@ class SettingsModule(Module):
     def apply_mode(self):
         self.panel.set_window_mode("window" if self.mode.get() == "Pencere" else "fullscreen")
         self.say("Pencere modu: " + self.mode.get(), "ok")
+
+    def _refresh_backup_info(self):
+        try:
+            import yedek
+            last = yedek.list_backups()
+            txt = f"Son yedek: {last[0].name} ({len(last)} yedek saklanıyor)" if last else "Henüz yedek alınmadı."
+        except Exception:  # noqa: BLE001
+            txt = "Yedek modülü kullanılamıyor."
+        self.backup_info.configure(text=txt)
+
+    def backup_now(self):
+        import yedek
+        self.run("backup", "Yedek alınıyor", lambda task: yedek.backup(force=True),
+                 on_ok=lambda res: (self._refresh_backup_info(), self.say(f"Yedek alındı: {res}", "ok")))
+
+    def backup_open(self):
+        import os
+        import yedek
+        d = yedek.root_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        os.startfile(str(d))  # type: ignore[attr-defined]
+        self.say("Yedek klasörü açıldı.", "ok")
 
     def change_key(self):
         self.app.change_key()

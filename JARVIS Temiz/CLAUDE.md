@@ -159,6 +159,14 @@ Dikkat/öğrenilenler:
   iç ses çubukları, merkez nokta; `ayarlar.json` → `"core_hud": false` kapatır). Geri dönüş etiketi `geri-donus-cekirdek-oncesi`.
   Katman 2x çizilip küçültülür, saniyede ~20 kez yenilenir (maliyet ≈ +2,5 ms/kare). Değerlendirilen alternatif: cam küre
   (fresnel/mercek/şerit dalgaları, önizleme hazırdı) — kullanıcı HUD'lu parçacık halkasını seçti.
+- **Otomatik yedek** (`yedek.py`): açılışta arka planda günde bir kez; `bellek.db` (SQLite backup API + bütünlük denetimi), hafiza.json,
+  ayarlar.json, notlar.json, panel_durumu.json → `%APPDATA%\JARVIS Temiz\yedek\otomatik\<tarih>\`, son 7 gün. **API anahtarı yedeklenmez.**
+  Ayarlar panelinde "Şimdi yedek al" / "Yedek klasörünü aç". Test ortamı: `JARVIS_YEDEK_DIR`. Geri yüklemek için dosyaları bir üst klasöre kopyala.
+- Reels bitince/hata verince artık sesli de haber verilir (`Core.reels_notify`).
+- Kayıt dosyası: `jarvis.LOG_FILE` `JARVIS_LOG_FILE` ortam değişkenini dikkate alır; tüm testler geçici kayda yazar (eskiden test hataları
+  gerçek `jarvis.log`'a ve Sistem panelindeki hata listesine karışıyordu).
+- Çekirdek CPU: taban (arka plan+ızgara+hale) önbellekte, parçacık maskesi `paste` ile, HUD RGB/toplamsal (RGBA `reduce` pahalıydı), boşta
+  24 Hz yeniden hesap (konuşurken 48). Ölçüm (yalnız çekirdek çizimi, boşta 30 kare/sn): ≈%23 çekirdek HUD açıkken; 15 kare/sn ≈%14.
 - Testler `tests/test_panel.py` (62) pencereleri ekran dışına (+6000) açar; `JARVIS_TEST_GUI=0` ile atlanır (panelin kendi "Testleri çalıştır"ı bunu kullanır).
 
 ## Eski projeler (dokunma, sadece referans)

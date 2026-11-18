@@ -965,6 +965,20 @@ class Ayarlar(PanelTestBase):
         m.invoke("key")
         self.assertEqual(self.app.calls[-1], "key")
 
+    def test_yedek_karti_simdi_yedekle_ve_klasoru_ac(self):
+        import yedek
+        m = self.mod("settings")
+        with mock.patch.object(yedek, "backup", return_value=Path(_TD) / "2026-11-18") as bk, \
+                mock.patch.object(yedek, "list_backups", return_value=[Path("2026-11-18")]):
+            m.invoke("backup")
+            TASKS.wait_idle(10)
+            self.root.update()
+            bk.assert_called_once_with(force=True)
+        with mock.patch("os.startfile", create=True) as sf, mock.patch.object(yedek, "root_dir", return_value=Path(_TD) / "yk"):
+            m.invoke("backup_open")
+            sf.assert_called_once()
+        self.assertIn("core_hud", m.vars)                          # cekirdek HUD anahtari ayarlarda
+
     def test_sifirlama_onay_reddedilirse_degismez(self):
         m = self.mod("settings")
         router.setting_set("voice", "Kore")
@@ -1154,12 +1168,12 @@ class GercekApp(unittest.TestCase):
         self.assertEqual([m.ID for m in self.app.panel.modules], [m for m, _ in EXPECTED])
 
     def test_cekirdek_hud_katmani(self):
-        """Cekirdek HUD katmani (kadran, yaylar, ses cubuklari) her durumda dogru boyutta RGBA doner."""
+        """Cekirdek HUD katmani (kadran, yaylar, ses cubuklari) her durumda dogru boyutta RGB (toplamsal) doner."""
         for mode in ("idle", "thinking", "speaking"):
             for t in (1.0, 1.01, 2.0):                      # ayni ve farkli onbellek anahtarlari
                 lay = self.app._core_hud(486, mode, t, 0.02)
-                self.assertEqual((lay.size, lay.mode), ((486, 486), "RGBA"))
-        self.assertGreater(lay.getchannel("A").getbbox()[2], 400)   # dis kadran gercekten cizilmis
+                self.assertEqual((lay.size, lay.mode), ((486, 486), "RGB"))
+        self.assertGreater(lay.getbbox()[2], 400)                    # dis kadran gercekten cizilmis
 
     def test_toggle_ve_gecmis(self):
         self.app.panel.hide_all()

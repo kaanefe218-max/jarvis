@@ -608,6 +608,11 @@ class Core:
         asyncio.run_coroutine_threadsafe(
             sess.send_client_content(turns=content, turn_complete=True), loop)
 
+    def reels_notify(self, msg: str) -> None:
+        """Reels bitince (ya da hata verince) ekrana yazar VE sesli haber verir."""
+        self.emit("text", ("sys", "🎬 " + msg))
+        self.say_text(msg)
+
     def request_greeting(self) -> None:
         """Tum sistemler hazir olunca JARVIS'e sesli 'Sistemler hazir' dedirir."""
         sess, loop = self.session, self._loop
@@ -625,7 +630,12 @@ class Core:
         araclar.warm_up()
         import notlar
         notlar.set_notifier(self.say_text)   # zamanlayici/hatirlaticilar sesli soylensin
-        araclar.reels.configure(key, notify=lambda m: self.emit("text", ("sys", "🎬 " + m)))
+        araclar.reels.configure(key, notify=self.reels_notify)
+        try:
+            import yedek
+            yedek.run_async()                        # gunluk otomatik yedek (arka planda, bir kez/gun)
+        except Exception:  # noqa: BLE001
+            log.exception("yedek baslatilamadi")
         try:    # AI Shorts Studio: Gemini anahtari + bitis bildirimi (ekrana yaz, sesli soyle)
             from studio import llm as studio_llm
             from studio.pipeline import STUDIO
@@ -1803,9 +1813,9 @@ class App:
         if rot is None:
             rot = self._hud_rot = [0.0, 0.0, 0.0, 0.0]
         base = {"idle": 0.35, "thinking": 2.2, "speaking": 0.9}[mode]
-        # donme acilari her karede ilerler, katman ise saniyede ~20 kez yeniden cizilir (CPU tasarrufu)
+        # donme acilari her karede ilerler, katman bosta saniyede 20, dusunurken/konusurken 40 kez yeniden cizilir (CPU tasarrufu)
         rot[0] += dt * 0.05
-        hkey = (size, mode, int(t * 20), int(self._voice_level * 12))
+        hkey = (size, mode, int(t * {"idle": 20, "thinking": 40, "speaking": 40}[mode]), int(self._voice_level * 12))
         cached = getattr(self, "_hud_cache", None)
         if cached is not None and cached[0] == hkey:
             rot[1] += dt * base * 0.9
@@ -1819,29 +1829,34 @@ class App:
         s = size * k
         u = s / 320.0                          # tasarim 320 px'e gore
         m = s / 2
-        lay = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+        lay = Image.new("RGB", (s, s), (0, 0, 0))          # koyu zemin uzerine toplamsal: alfa/donusum maliyeti yok
         d = ImageDraw.Draw(lay)
         cy_ = (44, 207, 219)
+
+        def pm(col, a):                        # 'alfa'yi renge katar (siyah zemin uzerine toplanacak)
+            return tuple(int(v * a / 255) for v in col)
         # dis kadran
         r0 = s * 0.47
         for i in range(60):
             a = i / 60 * math.tau + rot[0]
             long_ = i % 5 == 0
             ln = (9 if long_ else 4) * u
-            col = cy_ + (140 if long_ else 64,)
+            col = pm(cy_, 140 if long_ else 64)
             ca, sa = math.cos(a), math.sin(a)
             d.line((m + r0 * ca, m + r0 * sa, m + (r0 - ln) * ca, m + (r0 - ln) * sa), fill=col, width=max(1, int(u * (1.4 if long_ else 1))))
         # donen yaylar: (yaricap, yon, sayi, kalinlik, yay_orani)
         for idx, (rr, direction, cnt, wid) in enumerate(((0.43, -1, 2, 1.5), (0.28, 1, 3, 1.0), (0.235, -1, 1, 1.0))):
             R = s * rr
-            col = (120, 230, 240, 128 - idx * 26)
+            col = pm((120, 230, 240), 128 - idx * 26)
             for sidx in range(cnt):
                 a0 = direction * rot[idx + 1] + sidx * math.tau / cnt
-                d.arc((m - R, m - R, m + R, m + R), math.degrees(a0), math.degrees(a0 + math.tau / cnt * 0.55),
-                      fill=col, width=max(1, int(wid * u * 1.4)))
+                span = math.tau / cnt * 0.55                  # yay = kisa dogru parcalari (PIL arc kalin cizgide yavas)
+                steps = max(4, int(math.degrees(span) / 2.5))
+                pts = [(m + R * math.cos(a0 + span * j / steps), m + R * math.sin(a0 + span * j / steps)) for j in range(steps + 1)]
+                d.line(pts, fill=col, width=max(1, int(wid * u * 1.4)), joint="curve")
         # ince ic halka
         R = s * 0.19
-        d.ellipse((m - R, m - R, m + R, m + R), outline=cy_ + (46,), width=max(1, int(u)))
+        d.ellipse((m - R, m - R, m + R, m + R), outline=pm(cy_, 46), width=max(1, int(u)))
         # ic ses cubuklari
         lvl = self._voice_level
         ri = s * 0.17
@@ -1859,17 +1874,17 @@ class App:
                 al = 100
             h = max(1.5, h) * u
             ca, sa = math.cos(a), math.sin(a)
-            d.line((m + ri * ca, m + ri * sa, m + (ri - h) * ca, m + (ri - h) * sa), fill=cy_ + (al,), width=max(1, int(u * 1.6)))
+            d.line((m + ri * ca, m + ri * sa, m + (ri - h) * ca, m + (ri - h) * sa), fill=pm(cy_, al), width=max(1, int(u * 1.6)))
         # merkez nokta
         pr = (3 + (1.2 * math.sin(t * 2) if mode == "idle" else 0) + lvl * 4) * u
-        d.ellipse((m - pr, m - pr, m + pr, m + pr), fill=(180, 245, 250, 230))
+        d.ellipse((m - pr, m - pr, m + pr, m + pr), fill=pm((180, 245, 250), 230))
         out = lay.reduce(k)
         self._hud_cache = (hkey, out)
         return out
 
     def _draw_film_core(self, c, cx, cy, r, t):
         """Ortasi bos, sese gore dalgalanan doner parcacik halkasi."""
-        from PIL import Image, ImageDraw, ImageFilter, ImageTk
+        from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageTk
         import numpy as np
 
         mode = "speaking" if self.status == "KONUŞUYOR" else (
@@ -1882,7 +1897,8 @@ class App:
         level = min(1.0, speaker.level / 2600) if speaker is not None and mode == "speaking" else 0
         self._voice_level += (level - self._voice_level) * (0.32 if level > self._voice_level else 0.13)
         size = max(300, int(r * 2.55))
-        frame = int(t * {"idle": 48, "thinking": 36, "speaking": 48}[mode])
+        # bosta/dusunurken halka cok yavas doner: 24 Hz yeter (CPU yarisina iner); konusurken dalga icin 48 Hz
+        frame = int(t * {"idle": 24, "thinking": 24, "speaking": 48}[mode])
         key = (size, mode, frame, int(self._voice_level * 12))
         if key != self._particle_key:
             if self._particle_data is None:
@@ -1926,12 +1942,7 @@ class App:
             alpha = np.zeros((size, size), dtype=np.uint8)
             np.maximum.at(alpha, (py[valid], px[valid]),
                           np.clip(brightness[valid], 0, 255).astype(np.uint8))
-            rgba = np.zeros((size, size, 4), dtype=np.uint8)
-            rgba[:, :, 0] = 44
-            rgba[:, :, 1] = 207
-            rgba[:, :, 2] = 219
-            rgba[:, :, 3] = alpha
-            particles = Image.fromarray(rgba, "RGBA")
+            particles = Image.fromarray(alpha, "L")          # sabit renk (44,207,219) + bu maske = eski RGBA katmanin aynisi
             halo_key = (size, mode)
             if halo_key not in self._particle_halos:
                 halo = Image.new("RGBA", (size, size), (0, 0, 0, 0))
@@ -1945,23 +1956,29 @@ class App:
                     ImageFilter.GaussianBlur(size * 0.02))
             left = int(cx - size / 2)
             top = int(cy - size / 2)
-            base = self._background_image.crop((left, top, left + size, top + size)).convert("RGBA")
-            grid = ImageDraw.Draw(base)
-            for world_x in range(0, self._background_size[0], 120):
-                if left <= world_x < left + size:
-                    grid.line((world_x - left, 0, world_x - left, size), fill="#08151a")
-            for world_y in range(0, self._background_size[1], 120):
-                if top <= world_y < top + size:
-                    grid.line((0, world_y - top, size, world_y - top), fill="#08151a")
-            result = Image.alpha_composite(base, self._particle_halos[halo_key])
+            bkey = (left, top, size, halo_key, self._background_size)     # arka plan + izgara + hale sabit: bir kez hazirla
+            cached_base = getattr(self, "_core_base_cache", None)
+            if cached_base is not None and cached_base[0] == bkey:
+                result = cached_base[1].copy()
+            else:
+                base = self._background_image.crop((left, top, left + size, top + size)).convert("RGBA")
+                grid = ImageDraw.Draw(base)
+                for world_x in range(0, self._background_size[0], 120):
+                    if left <= world_x < left + size:
+                        grid.line((world_x - left, 0, world_x - left, size), fill="#08151a")
+                for world_y in range(0, self._background_size[1], 120):
+                    if top <= world_y < top + size:
+                        grid.line((0, world_y - top, size, world_y - top), fill="#08151a")
+                result = Image.alpha_composite(base, self._particle_halos[halo_key]).convert("RGB")
+                self._core_base_cache = (bkey, result.copy())
             if self.settings.get("core_hud", True):          # film JARVIS havasi: kadran, donen yaylar, ic ses cubuklari
                 try:
-                    result = Image.alpha_composite(result, self._core_hud(size, mode, t, dt))
+                    result = ImageChops.add(result, self._core_hud(size, mode, t, dt))
                 except Exception:  # noqa: BLE001
                     log.exception("cekirdek HUD katmani cizilemedi; kapatiliyor")
                     self.settings["core_hud"] = False
-            result = Image.alpha_composite(result, particles)
-            self._particle_photo = ImageTk.PhotoImage(result.convert("RGB"))
+            result.paste((44, 207, 219), mask=particles)
+            self._particle_photo = ImageTk.PhotoImage(result)
             self._particle_key = key
         c.create_image(cx, cy, image=self._particle_photo)
 

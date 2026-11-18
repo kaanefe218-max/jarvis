@@ -73,6 +73,14 @@ Otomatik testler düğmelerin doğru fonksiyonu çağırdığını doğruladı; 
 - [ ] **JARVIS boştayken CPU**: Görev Yöneticisi'nde pythonw ≈ %20-30 çekirdek civarı olmalı (eski sürüm ≈ %40); 15 kare/sn ile ≈ %20.
 - [ ] Sesli: "hafıza panelini aç", "kripto panelini göster", "paneli kapat", "RTX 4060 hakkında araştırma yap" çalışıyor mu?
 
+## 3d. Yedek, Reels sesi, çekirdek (yeni)
+- [ ] JARVIS'i aç-kapat → `%APPDATA%\JARVIS Temiz\yedek\otomatik\<bugün>\` içinde bellek.db, hafiza.json... var mı? (anahtar.dpapi OLMAMALI)
+- [ ] Ayarlar → Yedek → "Şimdi yedek al" ve "Yedek klasörünü aç" çalışıyor mu?
+- [ ] "Bir Reels hazırla: ..." de → video bitince JARVIS **sesli** haber veriyor mu? (hata olursa o da sesli söylenir)
+- [ ] Çekirdek: beklemede kadran/yaylar yavaş dönüyor, düşünürken hızlanıyor, konuşurken ses çubukları oynuyor mu? Akıcı mı?
+- [ ] Ayarlar → "Çekirdekte film JARVIS HUD katmanı" kapatılınca eski halka dönüyor mu? (Kaydet'e bas)
+- [ ] Boştaki CPU (Görev Yöneticisi, pythonw): ≈%20-30 çekirdek; Ayarlar'dan 15 kare/sn ile ≈%15-20.
+
 ## 4. Eski özellikler (regresyon)
 - [ ] Hava durumu, harita/konum + yakınlaştırma, kripto paneli, zamanlayıcı/hatırlatıcı (sesli bildirim), notlar.
 - [ ] 🎬 STUDIO penceresi açılıyor mu? "Studio durumu nedir" sesli komutu cevap veriyor mu?
