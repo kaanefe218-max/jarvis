@@ -1795,6 +1795,78 @@ class App:
         self._background_image = small.resize(size, Image.Resampling.BICUBIC)
         self._background_photo = ImageTk.PhotoImage(self._background_image)
 
+    def _core_hud(self, size, mode, t, dt):
+        """Parcacik halkasinin etrafina/icine HUD katmani (RGBA, size x size). 2x cizilip kucultulur (kenar yumusatma).
+        Dis kadran yavas doner; uc yay grubu ters yonlerde doner (dusunurken hizlanir); icte ses cubuklari ve merkez nokta."""
+        from PIL import Image, ImageDraw
+        rot = getattr(self, "_hud_rot", None)
+        if rot is None:
+            rot = self._hud_rot = [0.0, 0.0, 0.0, 0.0]
+        base = {"idle": 0.35, "thinking": 2.2, "speaking": 0.9}[mode]
+        # donme acilari her karede ilerler, katman ise saniyede ~20 kez yeniden cizilir (CPU tasarrufu)
+        rot[0] += dt * 0.05
+        hkey = (size, mode, int(t * 20), int(self._voice_level * 12))
+        cached = getattr(self, "_hud_cache", None)
+        if cached is not None and cached[0] == hkey:
+            rot[1] += dt * base * 0.9
+            rot[2] += dt * base * 1.2
+            rot[3] += dt * base * 0.7
+            return cached[1]
+        rot[1] += dt * base * 0.9
+        rot[2] += dt * base * 1.2
+        rot[3] += dt * base * 0.7
+        k = 2                                  # ust ornekleme
+        s = size * k
+        u = s / 320.0                          # tasarim 320 px'e gore
+        m = s / 2
+        lay = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+        d = ImageDraw.Draw(lay)
+        cy_ = (44, 207, 219)
+        # dis kadran
+        r0 = s * 0.47
+        for i in range(60):
+            a = i / 60 * math.tau + rot[0]
+            long_ = i % 5 == 0
+            ln = (9 if long_ else 4) * u
+            col = cy_ + (140 if long_ else 64,)
+            ca, sa = math.cos(a), math.sin(a)
+            d.line((m + r0 * ca, m + r0 * sa, m + (r0 - ln) * ca, m + (r0 - ln) * sa), fill=col, width=max(1, int(u * (1.4 if long_ else 1))))
+        # donen yaylar: (yaricap, yon, sayi, kalinlik, yay_orani)
+        for idx, (rr, direction, cnt, wid) in enumerate(((0.43, -1, 2, 1.5), (0.28, 1, 3, 1.0), (0.235, -1, 1, 1.0))):
+            R = s * rr
+            col = (120, 230, 240, 128 - idx * 26)
+            for sidx in range(cnt):
+                a0 = direction * rot[idx + 1] + sidx * math.tau / cnt
+                d.arc((m - R, m - R, m + R, m + R), math.degrees(a0), math.degrees(a0 + math.tau / cnt * 0.55),
+                      fill=col, width=max(1, int(wid * u * 1.4)))
+        # ince ic halka
+        R = s * 0.19
+        d.ellipse((m - R, m - R, m + R, m + R), outline=cy_ + (46,), width=max(1, int(u)))
+        # ic ses cubuklari
+        lvl = self._voice_level
+        ri = s * 0.17
+        bars = 48
+        for i in range(bars):
+            a = i / bars * math.tau
+            if mode == "speaking":
+                h = 3 + lvl * 320 * 0.07 * (0.5 + 0.5 * math.sin(i * 1.7 + t * 9) + 0.3 * math.sin(i * 0.6 - t * 5))
+                al = 205
+            elif mode == "thinking":
+                h = 2 + 1.5 * math.sin(i * 0.5 + t * 3)
+                al = 100
+            else:
+                h = 1.5
+                al = 100
+            h = max(1.5, h) * u
+            ca, sa = math.cos(a), math.sin(a)
+            d.line((m + ri * ca, m + ri * sa, m + (ri - h) * ca, m + (ri - h) * sa), fill=cy_ + (al,), width=max(1, int(u * 1.6)))
+        # merkez nokta
+        pr = (3 + (1.2 * math.sin(t * 2) if mode == "idle" else 0) + lvl * 4) * u
+        d.ellipse((m - pr, m - pr, m + pr, m + pr), fill=(180, 245, 250, 230))
+        out = lay.reduce(k)
+        self._hud_cache = (hkey, out)
+        return out
+
     def _draw_film_core(self, c, cx, cy, r, t):
         """Ortasi bos, sese gore dalgalanan doner parcacik halkasi."""
         from PIL import Image, ImageDraw, ImageFilter, ImageTk
@@ -1882,6 +1954,12 @@ class App:
                 if top <= world_y < top + size:
                     grid.line((0, world_y - top, size, world_y - top), fill="#08151a")
             result = Image.alpha_composite(base, self._particle_halos[halo_key])
+            if self.settings.get("core_hud", True):          # film JARVIS havasi: kadran, donen yaylar, ic ses cubuklari
+                try:
+                    result = Image.alpha_composite(result, self._core_hud(size, mode, t, dt))
+                except Exception:  # noqa: BLE001
+                    log.exception("cekirdek HUD katmani cizilemedi; kapatiliyor")
+                    self.settings["core_hud"] = False
             result = Image.alpha_composite(result, particles)
             self._particle_photo = ImageTk.PhotoImage(result.convert("RGB"))
             self._particle_key = key

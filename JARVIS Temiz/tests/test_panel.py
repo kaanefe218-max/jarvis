@@ -1153,6 +1153,14 @@ class GercekApp(unittest.TestCase):
         self.assertIsNotNone(self.app.panel)
         self.assertEqual([m.ID for m in self.app.panel.modules], [m for m, _ in EXPECTED])
 
+    def test_cekirdek_hud_katmani(self):
+        """Cekirdek HUD katmani (kadran, yaylar, ses cubuklari) her durumda dogru boyutta RGBA doner."""
+        for mode in ("idle", "thinking", "speaking"):
+            for t in (1.0, 1.01, 2.0):                      # ayni ve farkli onbellek anahtarlari
+                lay = self.app._core_hud(486, mode, t, 0.02)
+                self.assertEqual((lay.size, lay.mode), ((486, 486), "RGBA"))
+        self.assertGreater(lay.getchannel("A").getbbox()[2], 400)   # dis kadran gercekten cizilmis
+
     def test_toggle_ve_gecmis(self):
         self.app.panel.hide_all()
         self.assertFalse(self.app.panel.sidebar_visible)

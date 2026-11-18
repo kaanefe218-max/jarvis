@@ -155,6 +155,10 @@ Dikkat/öğrenilenler:
 - tkinter parçalarda gerçek saydamlık yok; "saydam" görünüm koyu/ince kenarlıklarla sağlanır.
 - HUD döngüsü eskiden 8 ms sabitti (boşta ~%40 çekirdek). Şimdi konuşurken ~60, boştayken `idle_fps` (30) kare/sn; simge durumunda çizilmez.
   Maliyetin asıl kaynağı çekirdeğin her karede ~75 canvas öğesini yeniden oluşturması (ileride öğe yeniden kullanımıyla azaltılabilir).
+- Çekirdek: parçacık halkasına film-JARVIS HUD katmanı eklendi (`jarvis.App._core_hud`: dış çentikli kadran, ters dönen yaylar,
+  iç ses çubukları, merkez nokta; `ayarlar.json` → `"core_hud": false` kapatır). Geri dönüş etiketi `geri-donus-cekirdek-oncesi`.
+  Katman 2x çizilip küçültülür, saniyede ~20 kez yenilenir (maliyet ≈ +2,5 ms/kare). Değerlendirilen alternatif: cam küre
+  (fresnel/mercek/şerit dalgaları, önizleme hazırdı) — kullanıcı HUD'lu parçacık halkasını seçti.
 - Testler `tests/test_panel.py` (62) pencereleri ekran dışına (+6000) açar; `JARVIS_TEST_GUI=0` ile atlanır (panelin kendi "Testleri çalıştır"ı bunu kullanır).
 
 ## Eski projeler (dokunma, sadece referans)
