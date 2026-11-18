@@ -43,6 +43,13 @@ Kullanıcıyla Türkçe konuş, adımları basit tut, her seferinde **tek özell
   (`araclar.WEB_DECLARATION`, `arastirma.lookup`: DuckDuckGo + ilk sayfalar paralel, ≤4 sn, ek Gemini çağrısı yok) araç listesine eklenir.
   Gerçek kota dolarsa `_next_live` zinciri (3.8 → 3.1 → 2.5 native audio) eskisi gibi çalışır; 2.5'te `google_search` + thinking sürer.
   `gemini-3.8-live-extended-thinking` düşünme seviyesi ister (1007), kullanılmıyor.
+- **Canlı model ölçümü (2026-11-18, gerçek zamanlı TTS sesiyle, `tests/canli_sesli_olcum.py`)**: konuşma bitişinden ilk sese gecikme —
+  basit soru: 3.8-live ≈2,7 sn, 3.1-flash-live ≈2,7 sn, 2.5-native-audio ≈4,4 sn; akıl yürütme (problem) soruları 3.8/3.1 ≈6-7 sn, 2.5 yanlış cevap.
+  `thinking_level`/`thinking_budget` 3.8-live'da desteklenmez (1007); transkripsiyon/araç listesi/sistem talimatı gecikmeyi değiştirmedi
+  (taban modelde, metin turunda 0,7 sn ama ses turunda ≈2 sn + sessizlik penceresi). **Sonuç: 3.8-live + otomatik VAD + `END_SENSITIVITY_LOW` +
+  `silence_duration_ms=800` en iyi hız/zeka dengesi (4/4 doğru).** `silence` 500-650 ms ya da `END_SENSITIVITY_HIGH` cümleyi ortasında bölüp
+  model yarım soruya cevap veriyor (2/4 doğru); 3.1 bölünmemek için ≥1400 ms ister (daha yavaş); 2.5 en kötüsü. İstemci tarafı manuel
+  `activity_start/end` yalnızca ≈0,6 sn kazandırır, yankı/söz kesme mantığını karıştırdığı için yapılmadı.
 - Bu modelde bilinen Google tarafı sorun: konuşma ortasında **1007 "CONTENT_TYPE_AUDIO is not supported"**
   ile kapanma ve uzun oturumda gecikme artışı. Çözüm kodda var: aynı modelle yeniden bağlan (resumption handle ile),
   90 sn içinde tekrar ederse geçmişi sıfırla. **Bu hatayı "model desteklemiyor" diye yorumlayıp model değiştirme.**
