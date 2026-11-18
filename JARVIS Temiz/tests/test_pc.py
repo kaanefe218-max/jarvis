@@ -18,6 +18,7 @@ _TMP = tempfile.mkdtemp(prefix="jarvis_pc_test_")
 os.environ["JARVIS_PCLOG_FILE"] = os.path.join(_TMP, "pc_log.jsonl")
 os.environ["JARVIS_PERF_FILE"] = os.path.join(_TMP, "perf.jsonl")
 os.environ.setdefault("JARVIS_BELLEK_DB", os.path.join(_TMP, "b.db"))
+os.environ.setdefault("JARVIS_LOG_FILE", os.path.join(_TMP, "j.log"))
 os.environ.setdefault("JARVIS_BELLEK_NO_WORKER", "1")
 
 import araclar  # noqa: E402

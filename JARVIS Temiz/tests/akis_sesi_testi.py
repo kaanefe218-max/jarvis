@@ -6,6 +6,8 @@ import time
 
 import os
 sys.path.insert(0, sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import tempfile  # noqa: E402
+os.environ.setdefault("JARVIS_LOG_FILE", os.path.join(tempfile.mkdtemp(prefix="jarvis_akis_"), "j.log"))
 import jarvis  # noqa: E402
 from google.genai import types  # noqa: E402
 

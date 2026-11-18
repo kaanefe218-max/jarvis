@@ -15,6 +15,7 @@ import time
 ROOT = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _d = tempfile.mkdtemp()
 os.environ["JARVIS_BELLEK_DB"] = os.path.join(_d, "t.db")
+os.environ.setdefault("JARVIS_LOG_FILE", os.path.join(_d, "j.log"))
 os.environ["JARVIS_BELLEK_NO_WORKER"] = "1"
 os.environ["JARVIS_PCLOG_FILE"] = os.path.join(_d, "pc.jsonl")
 sys.path.insert(0, ROOT)

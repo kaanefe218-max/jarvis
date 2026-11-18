@@ -18,6 +18,7 @@ _TD = tempfile.mkdtemp(prefix="jarvis_backend_test_")
 for k, v in (("JARVIS_BELLEK_DB", "b.db"), ("JARVIS_PERF_FILE", "p.jsonl"), ("JARVIS_PCLOG_FILE", "l.jsonl"),
              ("JARVIS_SETTINGS_FILE", "ayar.json")):
     os.environ.setdefault(k, os.path.join(_TD, v))
+os.environ.setdefault("JARVIS_LOG_FILE", os.path.join(_TD, "j.log"))
 os.environ.setdefault("JARVIS_BELLEK_NO_WORKER", "1")
 
 import arastirma  # noqa: E402

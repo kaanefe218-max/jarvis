@@ -15,6 +15,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OLD = sys.argv[1] if len(sys.argv) > 1 else None
 _d = tempfile.mkdtemp()
 os.environ["JARVIS_BELLEK_DB"] = os.path.join(_d, "b.db")
+os.environ.setdefault("JARVIS_LOG_FILE", os.path.join(_d, "j.log"))
 os.environ["JARVIS_BELLEK_NO_WORKER"] = "1"
 os.environ["JARVIS_PERF_FILE"] = os.path.join(_d, "p.jsonl")
 os.environ["JARVIS_PCLOG_FILE"] = os.path.join(_d, "l.jsonl")

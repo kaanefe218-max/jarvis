@@ -47,7 +47,7 @@ APP_DIR = Path(os.environ.get("APPDATA") or Path.home()) / "JARVIS Temiz"
 APP_DIR.mkdir(parents=True, exist_ok=True)
 KEY_FILE = APP_DIR / "anahtar.dpapi"
 SETTINGS_FILE = APP_DIR / "ayarlar.json"
-LOG_FILE = APP_DIR / "jarvis.log"
+LOG_FILE = Path(os.environ.get("JARVIS_LOG_FILE") or (APP_DIR / "jarvis.log"))   # testler gercek kaydi kirletmesin
 
 logging.basicConfig(filename=LOG_FILE, level=logging.INFO, encoding="utf-8",
                     format="%(asctime)s %(levelname)s %(message)s")

@@ -10,6 +10,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 _TMP = tempfile.mkdtemp(prefix="jarvis_bellek_test_")
 os.environ["JARVIS_BELLEK_DB"] = os.path.join(_TMP, "t.db")
+os.environ.setdefault("JARVIS_LOG_FILE", os.path.join(_TMP, "j.log"))
 os.environ["JARVIS_BELLEK_PENDING"] = os.path.join(_TMP, "pending.json")
 os.environ["JARVIS_BELLEK_NO_WORKER"] = "1"
 
