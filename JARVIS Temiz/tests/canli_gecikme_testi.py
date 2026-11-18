@@ -60,8 +60,8 @@ async def main():
     core.key = jarvis.load_key()
     client = genai.Client(api_key=core.key, http_options={"api_version": "v1alpha"})
     model = core.pick_model(client)
-    cfg = core.live_config(types, True)
     for _ in range(6):
+        cfg = core.live_config(types, True, model)
         try:
             t0 = time.perf_counter()
             async with client.aio.live.connect(model=model, config=cfg) as session:

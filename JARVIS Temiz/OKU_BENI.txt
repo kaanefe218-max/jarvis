@@ -11,7 +11,7 @@ AÇMAK: JARVIS.bat dosyasına çift tıkla.
   Kulaklıkla en iyi sonuç alınır; hoparlörde kendi sesini duyup susarsa
   %APPDATA%\JARVIS Temiz\ayarlar.json içindeki "barge_in_level" değerini yükselt (varsayılan 1200; ör. 2500).
 - "Mikrofon açık" düğmesi mikrofonu kapatıp açar.
-- Güncel bilgi (haber, döviz, maç) için Google araması kullanır.
+- Güncel bilgi (haber, döviz, maç) için internette arar (yeni Gemini 3.8 modelinde kendi web aracıyla, eskisinde Google araması).
 - Sorun olursa JARVIS_KONSOL.bat ile aç; hata orada görünür.
 
 KONTROL PANELİ: alt çubuktaki ☰ PANEL (F2) düğmesi (ya da "paneli aç" de). Solda 13 modül (Ana Sayfa, Sohbet, Hafıza,

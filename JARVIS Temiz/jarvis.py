@@ -554,12 +554,20 @@ class Core:
                 raise
         return PREFERRED_MODELS[0]
 
-    def live_config(self, types, with_search: bool):
+    def live_config(self, types, with_search: bool, model: str = ""):
+        # Gemini 3.x canli modeller (en iyi ucretsiz): yerlesik google_search ucretsiz anahtarda kota (1011) verir ve
+        # thinking_budget'i reddeder (1007). Bu modellerde ikisi de kullanilmaz; internet icin web_lookup araci eklenir.
+        modern = model.startswith("gemini-3")
+        extra_tools = []
+        if modern:
+            if with_search:
+                extra_tools = [araclar.WEB_DECLARATION]
+            with_search = False
         if getattr(self, "minimal", False):  # bazi modeller ek ayarlari reddederse en sade hali
             kw = dict(response_modalities=["AUDIO"], system_instruction=SYSTEM_PROMPT + memory_prompt(),
                       speech_config=types.SpeechConfig(voice_config=types.VoiceConfig(
                           prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=self.settings["voice"]))))
-            kw["tools"] = [{"function_declarations": araclar.DECLARATIONS + kamera.DECLARATIONS}]
+            kw["tools"] = [{"function_declarations": araclar.DECLARATIONS + kamera.DECLARATIONS + extra_tools}]
             return types.LiveConnectConfig(**kw)
         kw = dict(
             response_modalities=["AUDIO"],
@@ -578,7 +586,7 @@ class Core:
             session_resumption=types.SessionResumptionConfig(handle=self.resume_handle),
         )
         tb = self.settings.get("thinking_budget", 0)
-        if tb is not None:
+        if tb is not None and not modern:
             try:  # sesli sohbette "dusunme" adimi cevabi geciktirir; kapali (0) daha hizli
                 kw["thinking_config"] = types.ThinkingConfig(thinking_budget=int(tb))
             except Exception:  # noqa: BLE001
@@ -591,7 +599,7 @@ class Core:
                     prefix_padding_ms=300, silence_duration_ms=800))
         except Exception:  # noqa: BLE001 - eski SDK
             pass
-        kw["tools"] = [{"function_declarations": araclar.DECLARATIONS + kamera.DECLARATIONS}]
+        kw["tools"] = [{"function_declarations": araclar.DECLARATIONS + kamera.DECLARATIONS + extra_tools}]
         if with_search:
             kw["tools"].append({"google_search": {}})
         return types.LiveConnectConfig(**kw)
@@ -631,6 +639,11 @@ class Core:
         import notlar
         notlar.set_notifier(self.say_text)   # zamanlayici/hatirlaticilar sesli soylensin
         araclar.reels.configure(key, notify=self.reels_notify)
+        try:
+            import modeller
+            modeller.warm(key)                       # en iyi metin modellerini yokla; calismayani atla (ilk cagri beklemesin)
+        except Exception:  # noqa: BLE001
+            log.exception("model yoklama baslatilamadi")
         try:
             import yedek
             yedek.run_async()                        # gunluk otomatik yedek (arka planda, bir kez/gun)
@@ -762,7 +775,7 @@ class Core:
             pa.terminate()
 
     async def _session(self, client, types, model, search, mic, speaker) -> None:
-        cfg = self.live_config(types, search)
+        cfg = self.live_config(types, search, model)
         async with client.aio.live.connect(model=model, config=cfg) as session:
             self.session = session
             log.info("baglandi: %s arama=%s devam=%s", model, search, bool(self.resume_handle))

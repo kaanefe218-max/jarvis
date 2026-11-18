@@ -25,7 +25,6 @@ from typing import Callable, Optional
 log = logging.getLogger("jarvis.arastirma")
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
-MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash"]
 MAX_PAGE_BYTES = 700_000
 PAGE_CHARS = 5000
 
@@ -225,9 +224,11 @@ def _generate(prompt: str, cancel: Optional[threading.Event], timeout_ms: int = 
         opts = types.HttpOptions(timeout=timeout_ms)
     client = genai.Client(api_key=key, http_options=opts)
     errors = []
-    for model in MODELS:
+    import modeller
+    for model in modeller.text_models():
         _check(cancel)
         try:
+            client = genai.Client(api_key=key, http_options=llm._opts(types, modeller.attempt_timeout(model, timeout_ms)))
             r = _cancellable(lambda m=model: client.models.generate_content(
                 model=m, contents=prompt,
                 config=types.GenerateContentConfig(
@@ -235,13 +236,52 @@ def _generate(prompt: str, cancel: Optional[threading.Event], timeout_ms: int = 
                     automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))), cancel)
             text = (getattr(r, "text", "") or "").strip()
             if text:
+                modeller.mark_ok(model)
                 return text, model
             errors.append(f"{model}: boş")
         except Cancelled:
             raise
         except Exception as exc:  # noqa: BLE001
+            modeller.mark_failed(model, exc)
             errors.append(f"{model}: {str(exc)[:60]}")
     raise RuntimeError("Gemini cevap vermedi (kota dolmuş olabilir): " + "; ".join(errors[:2]))
+
+
+def lookup(query: str, k: int = 3) -> str:
+    """Canli sesli oturum icin hizli web bilgisi (ek Gemini cagrisi yok): ilk sayfalardan kisa alintilar dondurur.
+    Yeni Gemini canli modelleri ucretsiz anahtarda yerlesik Google aramasini (kota) kullanamadigi icin onun yerine kullanilir."""
+    query = (query or "").strip()
+    if len(query) < 2:
+        return "Ne aranacağını söyle."
+    try:
+        found = web_search(query, 6)
+    except Exception as exc:  # noqa: BLE001
+        log.info("web_lookup basarisiz: %s", exc)
+        return "İnternete şu an ulaşamadım."
+    if not found:
+        return "Bu konuda web'de bir sonuç bulamadım."
+    # Sesli sohbette bekleme kisa olmali: ilk sayfalar paralel cekilir, en fazla ~4 sn beklenir, yetisenler kullanilir.
+    ex = ThreadPoolExecutor(max_workers=4)
+    futs = {ex.submit(fetch_text, f["uri"], 1200): f for f in found[:4]}
+    from concurrent.futures import wait
+    done, _ = wait(futs, timeout=4.0)
+    ex.shutdown(wait=False, cancel_futures=True)
+    srcs = []
+    for fu in futs:                                      # arama sirasini koru
+        if fu in done:
+            try:
+                t = fu.result()
+            except Exception:  # noqa: BLE001
+                continue
+            if len(t) > 200:
+                srcs.append({**futs[fu], "text": t})
+    if not srcs:                                         # sayfalar okunamadiysa basliklarla dur
+        srcs = [{**f, "text": ""} for f in found[:k]]
+    parts = []
+    for s in srcs[:k]:
+        host = urllib.parse.urlparse(s["uri"]).netloc.removeprefix("www.")
+        parts.append(f"[{host}] {s['title']}: {(s.get('text') or '')[:900]}")
+    return ("Web sonuçları (kısaca özetle, kaynağı söyle, bilgi yoksa uydurma):\n" + "\n".join(parts))[:3200]
 
 
 def _sources_block(srcs: list[dict]) -> str:

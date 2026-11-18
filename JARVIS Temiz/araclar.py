@@ -380,6 +380,20 @@ for _m in (studio_voice, bellek, pc, panel_arac):      # opsiyonel moduller yukl
         HANDLERS.update(_m.HANDLERS)
 
 
+def web_lookup(query: str = "", **_) -> str:
+    import arastirma
+    return arastirma.lookup(query)
+
+
+HANDLERS["web_lookup"] = web_lookup
+# Canli modelde yerlesik Google aramasi (kota) yoksa jarvis.live_config bu bildirimi arac listesine ekler.
+WEB_DECLARATION = {"name": "web_lookup",
+                   "description": ("İnternetten güncel bilgi getirir (haber, skor, fiyat, hava dışı gerçekler). Güncel/bilmediğin bir şey "
+                                   "sorulunca çağır; dönen kaynak alıntılarından kısaca cevapla."),
+                   "parameters": {"type": "OBJECT", "properties": {
+                       "query": {"type": "STRING", "description": "Arama sorgusu"}}, "required": ["query"]}}
+
+
 def run(name: str, args: dict) -> str:
     """Tum arac cagrilarinin tek girisi: hatalari yalitir (uygulama cokmez), sureyi olcer (router.dispatch)."""
     if router is not None:

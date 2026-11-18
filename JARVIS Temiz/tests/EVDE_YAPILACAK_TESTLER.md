@@ -81,6 +81,13 @@ Otomatik testler düğmelerin doğru fonksiyonu çağırdığını doğruladı; 
 - [ ] Ayarlar → "Çekirdekte film JARVIS HUD katmanı" kapatılınca eski halka dönüyor mu? (Kaydet'e bas)
 - [ ] Boştaki CPU (Görev Yöneticisi, pythonw): ≈%20-30 çekirdek; Ayarlar'dan 15 kare/sn ile ≈%15-20.
 
+## 3e. En iyi ücretsiz Gemini (gemini-3.8-live)
+- [ ] JARVIS'i konsollu aç (JARVIS_KONSOL.bat) → log/ekranda `model gemini-3.8-live` yazmalı (`jarvis.log`: "canli modeller" satırı).
+- [ ] Sohbet: yanıt hızlı ve doğal mı? Önceki (2.5 native audio) ile karşılaştır; konuşma ortasında kopma/tekrar var mı?
+- [ ] "Bugün dolar kaç?" / "Dün Galatasaray kaç kaç bitti?" → JARVIS `web_lookup` çağırıp (≈2-5 sn) kaynaklı cevap veriyor mu?
+- [ ] Araçlar (ses 30, panel aç, hafıza, ekrana bak) 3.8'de de doğru çalışıyor mu?
+- [ ] Uzun sohbette (10+ dk) "kota doldu" ya da sık bağlantı yenileme olursa JARVIS 3.1 → 2.5'e düşer; log'da "kota doldu ... modeline geciliyor" satırı çıkar.
+
 ## 4. Eski özellikler (regresyon)
 - [ ] Hava durumu, harita/konum + yakınlaştırma, kripto paneli, zamanlayıcı/hatırlatıcı (sesli bildirim), notlar.
 - [ ] 🎬 STUDIO penceresi açılıyor mu? "Studio durumu nedir" sesli komutu cevap veriyor mu?

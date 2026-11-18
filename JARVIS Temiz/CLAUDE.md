@@ -36,9 +36,13 @@ Kullanıcıyla Türkçe konuş, adımları basit tut, her seferinde **tek özell
 - Canlı ses için client **`http_options={"api_version": "v1alpha"}`** olmalı; düz `v1`'de canlı modeller 404 verir.
   (Reels metni için düz client kullanılıyor; orada sorun yok.)
 - Model seçimi: `client.models.list()` ile `bidiGenerateContent` destekleyenler bulunur, `PREFERRED_MODELS`
-  sırasıyla denenir. Kaan'ın **ücretsiz** anahtarında `gemini-3.8-live` ve `gemini-3.1-flash-live-preview`
-  **kota hatası (429/1011 quota)** veriyor → otomatik olarak **`gemini-2.5-flash-native-audio-latest`**'e düşüyor;
-  fiilen kullanılan model bu. Faturalandırma açılırsa yeni modeller kod değişmeden devreye girer.
+  sırasıyla denenir. **Kullanılan model: `gemini-3.8-live` (ücretsiz anahtarda çalışıyor, ilk yanıt ≈0,7-0,9 sn, 58 araçla araç
+  çağrısı doğru).** Eskiden "ücretsiz anahtarda 3.8/3.1 kota hatası (1011)" sanılıyordu; asıl sebep **yerleşik `google_search` aracı**
+  (ücretsiz anahtarda kotasız → 1011) ve 3.8'in `thinking_budget`'i reddetmesiydi (1007). Çözüm (`jarvis.live_config(types, search, model)`):
+  `gemini-3*` canlı modellerde `google_search` ve `thinking_config` hiç gönderilmez; internet için kendi aracımız **`web_lookup`**
+  (`araclar.WEB_DECLARATION`, `arastirma.lookup`: DuckDuckGo + ilk sayfalar paralel, ≤4 sn, ek Gemini çağrısı yok) araç listesine eklenir.
+  Gerçek kota dolarsa `_next_live` zinciri (3.8 → 3.1 → 2.5 native audio) eskisi gibi çalışır; 2.5'te `google_search` + thinking sürer.
+  `gemini-3.8-live-extended-thinking` düşünme seviyesi ister (1007), kullanılmıyor.
 - Bu modelde bilinen Google tarafı sorun: konuşma ortasında **1007 "CONTENT_TYPE_AUDIO is not supported"**
   ile kapanma ve uzun oturumda gecikme artışı. Çözüm kodda var: aynı modelle yeniden bağlan (resumption handle ile),
   90 sn içinde tekrar ederse geçmişi sıfırla. **Bu hatayı "model desteklemiyor" diye yorumlayıp model değiştirme.**
@@ -80,6 +84,13 @@ Gerçek davranış için her zaman `jarvis.log`'a bak.
 - Kullanıcının istediği ama henüz yapılmamış olabilecekler: not/hatırlatma, müzik kontrolü (geç/durdur/ses),
   Reels'i otomatik yükleme (Instagram/YouTube; hesap girişi gerektirir, onaysız yapma).
 - Ücretsiz kota dolarsa JARVIS 60 sn bekleyip tekrar dener.
+- **Metin/görsel Gemini görevleri (`modeller.py`)**: hafıza çıkarımı, Studio puanı, araştırma, ekran okuma, Reels metni "en iyi ücretsiz" sırasıyla:
+  BEST = 3.8/3.7/3.6/3.5-flash (çağrı başına en fazla 2 tanesi, 12 sn sınır), sonra LITE = 3.5-flash-lite, 3.1-flash-lite, 2.5-flash-lite.
+  Hata veren model (503/504/429) 20 dk, 404 veren 6 saat atlanır; açılışta ve her ~15 dk arka planda yoklanır (`modeller.warm`), toparlanan
+  model otomatik öne geçer. Bu anahtarda (2026-11-18) flash modeller çoğunlukla 503/504 (yoğun) → pratikte flash-lite (≈1 sn) kullanılıyor.
+  `ayarlar.json` → `"text_model": "gemini-..."` bir modeli en başa koyar. `gemini-4-hydrogen` çalışıyor ama ~27 sn: kullanılmıyor.
+  2.5 ailesi bu anahtarda 404. `client` nesnesini değişkende tut: `genai.Client(...).models.generate_content(...)` tek satırda istemci GC'lenip
+  "client has been closed" verir.
 
 ## AI Shorts Studio (`studio/` paketi, bağımsız modül)
 Uzun videodan (dosya ya da YouTube linki) otomatik, akıllı Shorts üretir. Girişler: alt çubuktaki **🎬 STUDIO**

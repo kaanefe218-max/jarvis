@@ -17,7 +17,7 @@ from . import common
 log = logging.getLogger("jarvis.studio.llm")
 
 _KEY = ""
-GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash-lite"]
+# Model siralamasi modeller.py'de: en iyi ucretsiz Flash once, hata veren model bir sure atlanir, hizli yedekler sonda.
 
 
 def set_key(key: str) -> None:
@@ -25,9 +25,21 @@ def set_key(key: str) -> None:
     _KEY = key or ""
 
 
+def _modeller():
+    import modeller
+    return modeller
+
+
 def _strip_think(text: str) -> str:
     text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
     return re.sub(r"^.*?</think>", "", text, flags=re.S).strip()
+
+
+def _opts(types, timeout_ms: int):
+    try:
+        return types.HttpOptions(timeout=timeout_ms, retry_options=types.HttpRetryOptions(attempts=1))
+    except Exception:  # noqa: BLE001
+        return types.HttpOptions(timeout=timeout_ms)
 
 
 def gemini(prompt: str, temperature: float = 0.5, timeout_ms: int = 60_000, models: Optional[list] = None) -> str:
@@ -37,15 +49,12 @@ def gemini(prompt: str, temperature: float = 0.5, timeout_ms: int = 60_000, mode
     from google import genai
     from google.genai import types
 
-    try:
-        opts = types.HttpOptions(timeout=timeout_ms, retry_options=types.HttpRetryOptions(attempts=1))
-    except Exception:  # noqa: BLE001
-        opts = types.HttpOptions(timeout=timeout_ms)
-    client = genai.Client(api_key=key, http_options=opts)
     errors = []
-    for model in (models or GEMINI_MODELS):
+    import modeller
+    for model in (models or modeller.text_models()):
         t0 = time.time()
         try:
+            client = genai.Client(api_key=key, http_options=_opts(types, modeller.attempt_timeout(model, timeout_ms)))
             resp = client.models.generate_content(
                 model=model, contents=prompt,
                 config=types.GenerateContentConfig(
@@ -53,10 +62,12 @@ def gemini(prompt: str, temperature: float = 0.5, timeout_ms: int = 60_000, mode
                     automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True)))
             text = _strip_think(str(getattr(resp, "text", "") or ""))
             if text:
+                modeller.mark_ok(model)
                 log.info("gemini: %s (%.1f sn)", model, time.time() - t0)
                 return text
             errors.append(f"{model}: bos")
         except Exception as exc:  # noqa: BLE001
+            modeller.mark_failed(model, exc)
             errors.append(f"{model}: {str(exc)[:70]}")
             log.info("gemini %s olmadi: %s", model, str(exc)[:120])
     raise RuntimeError("Gemini cevap vermedi: " + "; ".join(errors[:2]))
@@ -104,7 +115,7 @@ def ask_json(prompt: str, mode: str = "auto", schema: Optional[dict] = None, fas
     if mode == "off":
         return None, "yok"
     try:
-        text = gemini(prompt, 0.3, 25_000, GEMINI_MODELS[:2]) if fast else gemini(prompt)
+        text = gemini(prompt, 0.3, 25_000, _modeller().text_models(limit=3)) if fast else gemini(prompt)
         obj = extract_json(text)
         if obj is not None:
             return obj, "gemini"

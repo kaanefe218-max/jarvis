@@ -36,9 +36,11 @@ def describe(jpeg: bytes, question: str = "", models: list | None = None, timeou
         soru = f"Kullanicinin sorusu: {question.strip()}" if question and question.strip() else ""
         parts = [types.Part.from_bytes(data=jpeg, mime_type="image/jpeg"), PROMPT.format(soru=soru)]
         errors = []
-        for model in (models or llm.GEMINI_MODELS):
+        import modeller
+        for model in (models or modeller.text_models()):
             t0 = time.time()
             try:
+                client = genai.Client(api_key=key, http_options=llm._opts(types, modeller.attempt_timeout(model, timeout_ms)))
                 r = client.models.generate_content(
                     model=model, contents=parts,
                     config=types.GenerateContentConfig(
@@ -46,10 +48,12 @@ def describe(jpeg: bytes, question: str = "", models: list | None = None, timeou
                         automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True)))
                 text = (getattr(r, "text", "") or "").strip()
                 if text:
+                    modeller.mark_ok(model)
                     log.info("ekran cozumlendi: %s (%.1f sn)", model, time.time() - t0)
                     return text
                 errors.append(f"{model}: bos")
             except Exception as exc:  # noqa: BLE001
+                modeller.mark_failed(model, exc)
                 errors.append(f"{model}: {str(exc)[:60]}")
         log.warning("ekran cozumlenemedi: %s", errors)
         return "Ekranı şu an çözümleyemedim (Gemini görüntü kotası dolmuş olabilir)."

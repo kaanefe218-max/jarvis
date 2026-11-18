@@ -141,9 +141,8 @@ def llm(prompt: str, temperature: float = 0.9) -> str:
         opts = types.HttpOptions(timeout=40_000)
     client = genai.Client(api_key=key, http_options=opts)
     errors = []
-    models = [m for m in (os.environ.get("JARVIS_REELS_MODEL", ""), "gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
-                          "gemini-3.8-flash", "gemini-2.5-flash-lite") if m]
-    for model in models:
+    import modeller
+    for model in modeller.text_models(extra_first=os.environ.get("JARVIS_REELS_MODEL", "")):
         t0 = time.time()
         try:
             resp = client.models.generate_content(
@@ -153,10 +152,12 @@ def llm(prompt: str, temperature: float = 0.9) -> str:
                     automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True)))
             text = _strip_think(str(getattr(resp, "text", "") or ""))
             if text:
+                modeller.mark_ok(model)
                 log.info("metin yazildi: %s (%.1f sn)", model, time.time() - t0)
                 return text
             errors.append(f"{model}: bos cevap")
         except Exception as exc:  # noqa: BLE001 - siradaki modeli dene
+            modeller.mark_failed(model, exc)
             log.info("metin modeli olmadi: %s (%.1f sn) %s", model, time.time() - t0, str(exc)[:150])
             errors.append(f"{model}: {str(exc)[:80]}")
     log.warning("metin yazilamadi: %s", errors)
