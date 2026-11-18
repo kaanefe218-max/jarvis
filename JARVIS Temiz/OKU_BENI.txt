@@ -14,12 +14,12 @@ AÇMAK: JARVIS.bat dosyasına çift tıkla.
 - Güncel bilgi (haber, döviz, maç) için internette arar (yeni Gemini 3.8 modelinde kendi web aracıyla, eskisinde Google araması).
 - Sorun olursa JARVIS_KONSOL.bat ile aç; hata orada görünür.
 
-KONTROL PANELİ: alt çubuktaki ☰ PANEL (F2) düğmesi (ya da "paneli aç" de). Solda 13 modül (Ana Sayfa, Sohbet, Hafıza,
-  Bilgisayar, Ekran, Araştırma, Görevler, Shorts, Kripto, Hatırlatıcılar, Sistem, Ayarlar, Modül Yöneticisi), sağda seçilenin
-  paneli. Tüm düğmeler gerçek işlevlere bağlı; silme gibi riskli işlerde onay penceresi çıkar. F11: tam ekran ↔ pencere.
+KONTROL PANELİ: alt çubuktaki ⚙ AYARLAR (F2) düğmesi (ya da "paneli aç" de) bir menü açar: 13 modül (Ana Sayfa, Sohbet, Hafıza,
+  Bilgisayar, Ekran, Araştırma, Görevler, Shorts, Kripto, Hatırlatıcılar, Sistem, Ayarlar, Modül Yöneticisi) + Studio, Hafıza
+  penceresi, API anahtarı. Menü ekranda yer kaplamaz; seçince sağda paneli açılır. Solda CPU/RAM/DİSK/PİL yuvarlak göstergeler. Tüm düğmeler gerçek işlevlere bağlı; silme gibi riskli işlerde onay penceresi çıkar. F11: tam ekran ↔ pencere.
   Sesle: "hafıza panelini aç", "X hakkında araştırma yap", "paneli kapat".
 
-EK ÖZELLİKLER (alt çubuktaki düğmeler)
+EK ÖZELLİKLER (⚙ AYARLAR menüsünde)
   🧠 HAFIZA : JARVIS senden öğrendiklerini (tercih, proje, görev) kalıcı hatırlar. "Bunu hatırla", "ne demiştim",
               "yanlış hatırlıyorsun", "bunu unut" de. Pencereden kayıtları görüp düzenleyebilir/silebilirsin.
               Veri sadece bu bilgisayarda: %APPDATA%\JARVIS Temiz\bellek.db. Şifre/kart gibi şeyleri kaydetmez.

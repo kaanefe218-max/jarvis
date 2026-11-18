@@ -150,8 +150,13 @@ Gerçek mikrofon/ekran gerektirenler: `tests/EVDE_YAPILACAK_TESTLER.md`. Canlı 
 çevrimdışı maliyet: `tests/performans_olcumu.py [eski klasör]`.
 
 ## Kontrol Paneli (`panel/` paketi; ana HUD'un üstüne, çekirdeğe dokunmadan)
-Geri dönüş etiketi: `geri-donus-panel-oncesi`. Alt çubukta **☰ PANEL (F2)**; **F11** tam ekran ↔ pencere. Sol menü (13 modül,
-durum noktası) + sağ panel; çekirdek canvas ortada kalır. `jarvis.App.__init__` sonunda `ControlPanel(self)` oluşturulur
+Geri dönüş etiketi: `geri-donus-panel-oncesi`. **Arayüz düzeni (2026-11-19):** alt çubukta yalnızca MİKROFON, KAMERA, **⚙ AYARLAR (F2)**
+ve KAPAT var. AYARLAR düğmesi (`panel.settings_btn`) bir **açılır menü** açar: 13 modül (durum noktalı) + Shorts Stüdyosu penceresi,
+Hafıza penceresi, API anahtarı (`ControlPanel._make_action_row`, App'teki `open_studio/open_memory/change_key` çağrılır) + Pencere/Kapat.
+Menü varsayılan kapalı (ekranda yer kaplamaz), modül seçilince/dışarı tıklanınca/F2 ile kapanır; seçilen modül **sağ panelde** açılır.
+**F11** tam ekran ↔ pencere. Sol HUD panelinde (jarvis.py `draw`) CPU/RAM/DİSK/PİL **yuvarlak göstergeler** (`App._draw_ring`;
+değerler `_sys_pct`, 2 sn'de bir okunur, `_ring_vals` ile yumuşak akar; ≥75 % sarı, ≥90 % kırmızı, pil <20 % kırmızı / şarjda yeşil ⚡,
+masaüstünde "MASAÜSTÜ"). Çekirdek canvas ortada kalır. `jarvis.App.__init__` sonunda `ControlPanel(self)` oluşturulur
 (yüklenemezse JARVIS yine açılır). Teknoloji: tkinter (mevcut arayüzle aynı; yeni bağımlılık yok).
 | Dosya | Görev |
 |---|---|

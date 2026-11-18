@@ -1206,6 +1206,9 @@ class App:
         self._pending_turn_end = False
         self._system_at = 0.0
         self._system = ("--", "--", "--", "--")
+        self._sys_pct = [None, None, None, None]     # CPU, RAM, DISK, PIL (0-100 ya da None); yuvarlak gostergeler
+        self._sys_plugged = False
+        self._ring_vals = [0.0, 0.0, 0.0, 0.0]       # ekranda gorunen (yumusatilmis) degerler
 
         top = tk.Frame(self.root, bg=BG, height=74)
         top.pack(fill="x", padx=44, pady=(18, 0))
@@ -1261,20 +1264,16 @@ class App:
         self.canvas.bind("<Button-1>", self._on_canvas_click)
         tk.Button(bar, text="KAPAT", command=self.quit, width=12, **button).pack(
             side="right", pady=9, ipady=8)
-        tk.Button(bar, text="API ANAHTARI", command=self.change_key, width=16, **button).pack(
-            side="right", padx=(0, 10), pady=9, ipady=8)
-        tk.Button(bar, text="🎬  STUDIO", command=self.open_studio, width=14, **button).pack(
-            side="right", padx=(0, 10), pady=9, ipady=8)
-        tk.Button(bar, text="🧠  HAFIZA", command=self.open_memory, width=14, **button).pack(
-            side="right", padx=(0, 10), pady=9, ipady=8)
-        tk.Button(bar, text="☰  PANEL  (F2)", command=self.toggle_panel, width=16, **button).pack(
-            side="right", padx=(0, 10), pady=9, ipady=8)
+        # Tum paneller, Studio, Hafiza penceresi ve API anahtari bu tek dugmenin acilir menusunde (yer kaplamaz)
+        self.settings_btn = tk.Button(bar, text="⚙  AYARLAR  (F2)", command=self.toggle_panel, width=18, **button)
+        self.settings_btn.pack(side="right", padx=(0, 10), pady=9, ipady=8)
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
         # Kontrol paneli (sol modul menusu + sag panel): cekirdek canvas'a dokunmaz; yuklenemezse JARVIS yine calisir
         self.panel = None
         try:
             from panel.shell import ControlPanel
             self.panel = ControlPanel(self)
+            self.panel.settings_btn = self.settings_btn
         except Exception:  # noqa: BLE001
             log.exception("kontrol paneli yuklenemedi")
 
@@ -1443,8 +1442,18 @@ class App:
         """Kontrol panelini ac/kapa (F2)."""
         if self.panel is not None:
             self.panel.toggle()
-        else:
-            self.events.put(("text", ("sys", "Kontrol paneli yüklenemedi (ayrıntı: jarvis.log).")))
+            return
+        # Panel yuklenemediyse en azindan temel araclar kucuk bir menuyle acilsin
+        self.events.put(("text", ("sys", "Kontrol paneli yüklenemedi (ayrıntı: jarvis.log).")))
+        try:
+            m = self.tk.Menu(self.root, tearoff=0)
+            m.add_command(label="🎬  Shorts Stüdyosu", command=self.open_studio)
+            m.add_command(label="🧠  Hafıza", command=self.open_memory)
+            m.add_command(label="🔑  API anahtarı", command=self.change_key)
+            b = self.settings_btn
+            m.tk_popup(b.winfo_rootx(), b.winfo_rooty() - 90)
+        except Exception:  # noqa: BLE001
+            log.exception("yedek ayarlar menusu")
 
     def open_memory(self):
         """Hafiza penceresi: kayitlari gor, ara, duzenle, sil, geri al."""
@@ -1854,8 +1863,12 @@ class App:
             battery = psutil.sensors_battery()
             power = f"%{battery.percent:.0f}" if battery else "MASAÜSTÜ"
             self._system = (cpu, ram, disk, power)
+            self._sys_pct = [float(psutil.cpu_percent()), float(psutil.virtual_memory().percent),
+                             float(psutil.disk_usage('C:\\').percent), float(battery.percent) if battery else None]
+            self._sys_plugged = bool(battery and battery.power_plugged)
         except Exception:
             self._system = ("--", "--", "--", "--")
+            self._sys_pct = [None, None, None, None]
 
     def _make_background(self, w, h):
         from PIL import Image, ImageTk
@@ -2050,6 +2063,37 @@ class App:
             self._particle_key = key
         c.create_image(cx, cy, image=self._particle_photo)
 
+    def _draw_ring(self, c, cx, cy, r, i, name):
+        """Yuvarlak sistem gostergesi: ince iz + degere gore dolan yay + ortada yuzde + altta ad. Degerler yumusakca akar."""
+        target = self._sys_pct[i]
+        shown = self._ring_vals[i]
+        if target is not None:
+            shown += (target - shown) * 0.18
+            self._ring_vals[i] = shown
+        track, thin = "#0d2a32", "#12303a"
+        if target is None:
+            col = "#35545c"
+        elif i == 3:                                          # pil: dusukse kirmizi, sarjdaysa yesil
+            col = "#ff6b7a" if (target < 20 and not self._sys_plugged) else ("#4be3a0" if self._sys_plugged else "#68ddeb")
+        else:
+            col = "#ff6b7a" if shown >= 90 else ("#ffc400" if shown >= 75 else "#68ddeb")
+        w = max(5, r // 6)
+        c.create_oval(cx - r, cy - r, cx + r, cy + r, outline=track, width=w)
+        c.create_oval(cx - r + w + 4, cy - r + w + 4, cx + r - w - 4, cy + r - w - 4, outline=thin, width=1)
+        if target is not None and shown >= 0.8:
+            c.create_arc(cx - r, cy - r, cx + r, cy + r, start=90, extent=-min(359.9, 3.6 * shown),
+                         style="arc", outline=col, width=w)
+        if target is None:
+            txt = "AC" if i == 3 else "--"
+        else:
+            txt = f"{shown:.0f}%"
+        c.create_text(cx, cy - (4 if i == 3 and self._sys_plugged else 0), text=txt, fill="#edf8fa",
+                      font=("Consolas", 13 if r >= 34 else 11, "bold"))
+        if i == 3 and self._sys_plugged and target is not None:
+            c.create_text(cx, cy + r * 0.38, text="⚡", fill="#4be3a0", font=("Segoe UI Symbol", 9))
+        c.create_text(cx, cy + r + 14, text=name if not (i == 3 and target is None) else "MASAÜSTÜ",
+                      fill="#648390", font=("Consolas", 9))
+
     def draw(self):
         c = self.canvas
         c.delete("all")
@@ -2075,7 +2119,12 @@ class App:
                                fill="#061116", outline="#173943", width=1)
             c.create_line(x1 + 1, y1 + 1, x2 - 1, y1 + 1, fill="#28515b", width=1)
 
-        panel(left, 130, left + 273, 451)
+        # Sol panel: saat + 4 yuvarlak sistem gostergesi (CPU, RAM, DISK, PIL) + ses baglantisi
+        rr = 38 if h >= 640 else 28
+        ring_y1 = 168 + rr
+        ring_pitch = 2 * rr + 34
+        ring_end = ring_y1 + ring_pitch + rr + 28
+        panel(left, 130, left + 273, ring_end + 105)
         panel(right - 14, 28, w - 51, min(h - 151, 535))
         # Hafif teknik izgara, sabit ve kusursuz duz cizgiler.
         for x in range(0, w, 120):
@@ -2096,18 +2145,17 @@ class App:
         c.create_line(left + 8, 123, left + 265, 123, fill=line)
         c.create_text(left + 8, 145, text="S İ S T E M", anchor="w",
                       fill=cyan, font=("Consolas", 11, "bold"))
-        for i, (name, value) in enumerate(zip(("CPU", "RAM", "DİSK", "PİL"), self._system)):
-            y = 190 + i * 36
-            c.create_text(left + 8, y, text=name, anchor="w", fill=cyan,
-                          font=("Consolas", 11))
-            c.create_text(left + 160, y, text=value, anchor="w", fill="#b0c5ca",
-                          font=("Consolas", 11))
-        c.create_line(left + 8, 338, left + 265, 338, fill=line)
-        c.create_text(left + 8, 360, text="S E S   B A Ğ L A N T I S I", anchor="w",
+        for i, name in enumerate(("CPU", "RAM", "DİSK", "PİL")):
+            cx_r = left + (69 if i % 2 == 0 else 205)
+            cy_r = ring_y1 + (i // 2) * ring_pitch
+            self._draw_ring(c, cx_r, cy_r, rr, i, name)
+        sep = ring_end + 6
+        c.create_line(left + 8, sep, left + 265, sep, fill=line)
+        c.create_text(left + 8, sep + 22, text="S E S   B A Ğ L A N T I S I", anchor="w",
                       fill=cyan, font=("Consolas", 10, "bold"))
-        c.create_text(left + 8, 392, text="GEMINI LIVE", anchor="w",
+        c.create_text(left + 8, sep + 54, text="GEMINI LIVE", anchor="w",
                       fill="#bdcdd2", font=("Consolas", 10))
-        c.create_text(left + 8, 419, text=self.status, anchor="w",
+        c.create_text(left + 8, sep + 81, text=self.status, anchor="w",
                       fill=cyan if self.status in ("DİNLİYOR", "KONUŞUYOR") else muted,
                       font=("Consolas", 10))
 

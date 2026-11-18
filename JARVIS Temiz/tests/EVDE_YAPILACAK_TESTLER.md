@@ -55,9 +55,10 @@ Onaylı / riskli işlemler:
 
 ## 3c. Kontrol paneli (☰ PANEL / F2) — gerçek ekranda göz ile
 Otomatik testler düğmelerin doğru fonksiyonu çağırdığını doğruladı; aşağıdakiler görsel/gerçek etkileşim:
-- [ ] ☰ PANEL (F2) menüyü açıp kapatıyor mu? Her modüle tıklayınca sağ panel doğru açılıyor mu? Menüdeki durum noktaları mantıklı mı?
+- [ ] ⚙ AYARLAR (F2) menüyü açıp kapatıyor mu (dışarı tıklayınca da kapanmalı)? Her modüle tıklayınca menü kapanıp sağ panel doğru açılıyor mu? Menüdeki durum noktaları mantıklı mı? Menüdeki Studio / Hafıza penceresi / API anahtarı satırları çalışıyor mu?
+- [ ] Solda CPU / RAM / DİSK / PİL yuvarlak göstergeleri Görev Yöneticisi ile uyumlu mu, akıcı doluyor mu? Laptopta şarj olunca yeşil ⚡ çıkıyor mu?
 - [ ] **Çekirdek** (ortadaki animasyon) panel açıkken de görünüyor ve konuşmaya tepki veriyor mu? Panel çekirdeği kapatmıyor mu?
-- [ ] F11 pencere ↔ tam ekran; pencereyi küçültüp büyütünce düzen bozulmuyor mu? Dar ekranda menü ikon haline geliyor mu?
+- [ ] F11 pencere ↔ tam ekran; pencereyi küçültüp büyütünce düzen bozulmuyor mu? Küçük pencerede AYARLAR menüsü ekrana sığıyor mu?
 - [ ] Gemini Sohbet: Mikrofon düğmesi gerçekten susturuyor mu? **Konuşmayı durdur** JARVIS konuşurken sesi kesiyor mu?
       **Yeni sohbet** sonrası JARVIS önceki konuşmayı bilmiyor mu (kalıcı hafıza hariç)? (Oturum ~2 sn'de yenilenir; konuşma bağlantısı koparsa bana yaz.)
 - [ ] Hafıza paneli: ekle/düzenle/sil/geri al, görev bitir. Silerken onay penceresi çıkıyor mu?

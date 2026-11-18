@@ -184,10 +184,36 @@ class Yapi(PanelTestBase):
         self.assertEqual(r["dot"].itemcget(r["oval"], "fill"), STATUS_COLORS["off"])
 
     def test_menu_tiklama_paneli_acar(self):
+        self.panel.set_sidebar_visible(True)
         self.root.update()
         self.panel.rows["research"]["title"].event_generate("<Button-1>", x=2, y=2)
         self.root.update()
         self.assertIs(self.panel.current, self.panel.by_id["research"])
+        self.assertFalse(self.panel.sidebar_visible)             # modul secilince ayarlar menusu kapanir (yer kaplamaz)
+
+    def test_ayarlar_menusu_varsayilan_kapali_ve_eylemleri_var(self):
+        self.assertFalse(self.panel.sidebar_visible)
+        self.assertFalse(self.panel.side.winfo_ismapped())
+        self.panel.set_sidebar_visible(True)
+        self.root.update()
+        self.assertTrue(self.panel.side.winfo_ismapped())
+        self.assertEqual(set(self.panel.extra_rows), {"studio", "memory_win", "api_key"})
+        self.panel.extra_rows["api_key"]["title"].event_generate("<Button-1>", x=2, y=2)
+        self.root.update()
+        self.assertIn("key", self.app.calls)                     # API anahtari eylemi menuden calisir
+        self.assertFalse(self.panel.sidebar_visible)
+
+    def test_menu_disina_tiklayinca_kapanir(self):
+        btn = tk.Button(self.root, text="AYARLAR")
+        self.panel.settings_btn = btn
+        self.panel.set_sidebar_visible(True)
+        self.root.update()
+        e = types.SimpleNamespace(widget=btn)
+        self.panel._outside_click(e)                             # AYARLAR dugmesinin kendisi: kapatmaz (dugme kendi toggle'ini yapar)
+        self.assertTrue(self.panel.sidebar_visible)
+        self.panel._outside_click(types.SimpleNamespace(widget=self.root))
+        self.assertFalse(self.panel.sidebar_visible)
+        btn.destroy()
 
     def test_f2_ile_ac_kapa(self):
         self.panel.set_sidebar_visible(True)
@@ -256,37 +282,33 @@ class Yerlesim(PanelTestBase):
         return self.panel.metrics()
 
     def test_boyut_degisince_duzen_korunur(self):
+        from panel.shell import LEFT_HUD
         self.panel.show("memory")
+        self.panel.set_sidebar_visible(True)
         for w, h in ((1920, 1080), (1600, 900), (1366, 768), (1100, 700), (900, 640), (800, 600)):
             m = self._geo(w, h)
             sp, hp = self.panel.side.place_info(), self.panel.host.place_info()
-            sx, sw = int(sp["x"]), int(sp["width"])
+            sx, sw, sy, sh = int(sp["x"]), int(sp["width"]), int(sp["y"]), int(sp["height"])
             hx, hw = int(hp["x"]), int(hp["width"])
             self.assertGreaterEqual(sx, 0, (w, h))
+            self.assertLessEqual(sx + sw, m["W"], (w, h))        # ayarlar menusu ekranin icinde
+            self.assertGreaterEqual(sy, 0, (w, h))
+            self.assertLessEqual(sy + sh, m["H"], (w, h))
             self.assertLessEqual(hx + hw, m["W"], (w, h))
-            self.assertGreaterEqual(hx, sx + sw - 1, f"menu ile panel cakisiyor {(w, h)}")
-            self.assertGreater(int(sp["height"]), 150)
-            if w >= 1100:                                     # ortada cekirdege yer kalmali
-                self.assertGreaterEqual(hx - (sx + sw), 340, f"cekirdek alani cok dar {(w, h)}")
-            self.assertEqual(m["collapsed"], w < 1280, (w, h))
-
-    def test_menu_daraltma(self):
-        self._geo(1920, 1080)
-        self.assertEqual(self.panel.metrics()["side_w"], 232)
-        self.panel.toggle_collapsed()
-        self.assertEqual(self.panel.metrics()["side_w"], 58)
-        self.panel.toggle_collapsed()
-        self.assertEqual(self.panel.metrics()["side_w"], 232)
+            self.assertGreater(sh, 150)
+            if w >= 1100:                                     # sol sistem paneli ile sag panel arasinda cekirdege yer kalmali
+                self.assertGreaterEqual(hx - LEFT_HUD, 340, f"cekirdek alani cok dar {(w, h)}")
 
     def test_panel_acilip_kapaninca_yer_birakir(self):
         self._geo(1600, 900)
+        self.assertFalse(self.panel.side.winfo_ismapped())       # menu kapaliyken ekranda yer kaplamaz
         self.panel.show("home")
         self.root.update()
         self.assertTrue(self.panel.host.winfo_ismapped())
+        self.assertFalse(self.panel.side.winfo_ismapped())       # panel acilinca menu kendiliginden acilmaz
         self.panel.hide_host()
         self.root.update()
         self.assertFalse(self.panel.host.winfo_ismapped())
-        self.assertTrue(self.panel.side.winfo_ismapped())
 
     def test_pencere_ve_tam_ekran_modu(self):
         calls = []
@@ -1189,6 +1211,49 @@ class GercekApp(unittest.TestCase):
         self.app.panel.show("chat")
         self.app.panel.current.tick()
         self.assertIn("merhaba jarvis", self.app.panel.current.t_hist.get("1.0", "end"))
+
+    def test_sol_yuvarlak_sistem_gostergeleri(self):
+        """CPU/RAM/DISK/PIL yuvarlak gostergeleri: normal, uyari, tehlike, masaustu (pil yok) ve olcum yok durumlarinda cizilir."""
+        app = self.app
+        c = app.canvas
+        old = (list(app._sys_pct), app._sys_plugged, list(app._ring_vals))
+        try:
+            for pct, plug in (([10.0, 50.0, 70.0, 80.0], False), ([80.0, 95.0, 99.0, 10.0], False),
+                              ([0.0, 0.0, 0.0, 100.0], True), ([30.0, 40.0, 50.0, None], False),
+                              ([None, None, None, None], False)):
+                app._sys_pct, app._sys_plugged = list(pct), plug
+                app._ring_vals = [p or 0.0 for p in pct]
+                app._system_at = time.monotonic() + 999          # gercek olcum degerleri ezmesin
+                c.delete("all")
+                for i, name in enumerate(("CPU", "RAM", "DİSK", "PİL")):
+                    app._draw_ring(c, 100 + 130 * (i % 2), 100 + 110 * (i // 2), 32, i, name)
+                txt = [c.itemcget(i, "text") for i in c.find_all() if c.type(i) == "text"]
+                if pct[0] is not None:
+                    self.assertIn(f"{pct[0]:.0f}%", txt)
+                self.assertIn("MASAÜSTÜ" if pct[3] is None else "PİL", txt)
+                arcs = [i for i in c.find_all() if c.type(i) == "arc"]
+                self.assertLessEqual(len(arcs), 4)
+            app.draw()                                            # tam cizim yeni sol panelle hatasiz
+        finally:
+            app._sys_pct, app._sys_plugged, app._ring_vals = old[0], old[1], old[2]
+            app._system_at = 0.0
+
+    def test_alt_cubukta_tek_ayarlar_dugmesi(self):
+        """Eski PANEL/STUDIO/HAFIZA/API ANAHTARI dugmeleri kalkti; hepsi AYARLAR menusunde, alt cubuk sade."""
+        texts = []
+
+        def walk(w):
+            for ch in w.winfo_children():
+                if isinstance(ch, self.app.tk.Button):
+                    texts.append(ch.cget("text"))
+                walk(ch)
+        walk(self.app.root)
+        self.assertTrue(any("AYARLAR" in t for t in texts), texts)
+        self.assertIn("KAPAT", texts)
+        for gone in ("STUDIO", "HAFIZA", "API ANAHTARI", "PANEL"):
+            self.assertFalse(any(gone in t for t in texts), (gone, texts))
+        self.assertIs(self.app.panel.settings_btn, self.app.settings_btn)
+        self.assertEqual(set(self.app.panel.extra_rows), {"studio", "memory_win", "api_key"})
 
     def test_cekirdek_canvas_korunur(self):
         self.assertTrue(self.app.canvas.winfo_exists())

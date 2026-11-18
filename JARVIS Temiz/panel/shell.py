@@ -1,8 +1,8 @@
 """Kontrol paneli kabugu: sol modul menusu + sag kontrol paneli, JARVIS HUD'unun (canvas cekirdegi) uzerine yerlestirilir.
 
-* Cekirdek canvas'a DOKUNULMAZ; paneller kenarlarda `place` ile durur, ortadaki alan cekirdege kalir.
-* Ekran genisligine gore uyum: dar ekranda menu yalnizca ikon olur, panel genisligi kisitlanir.
-* F2: paneli ac/kapa, F11: tam ekran <-> pencere. Gereksiz CPU yok: panel kapaliyken zamanlayici calismaz.
+* Cekirdek canvas'a DOKUNULMAZ. Tum moduller alt cubuktaki tek AYARLAR dugmesinin acilir menusunde toplanir
+  (ekranda surekli yer kaplamaz); bir modul secilince menu kapanir, modul sagdaki panelde acilir.
+* F2: ayarlar menusunu ac/kapa, F11: tam ekran <-> pencere. Gereksiz CPU yok: kapaliyken zamanlayici calismaz.
 """
 from __future__ import annotations
 
@@ -24,6 +24,8 @@ log = logging.getLogger("jarvis.panel")
 APP_DIR = Path(os.environ.get("APPDATA") or Path.home()) / "JARVIS Temiz"
 TOP = 96        # ust durum seridinin altindan basla
 BOTTOM = 92     # alt dugme cubugunun ustunde bit
+MENU_W = 252
+LEFT_HUD = 335  # ana ekrandaki sol sistem paneli (canvas) genisligi
 MSG_COLORS = {"info": WHITE, "ok": GOOD, "warn": WARN, "err": BAD}
 
 
@@ -33,7 +35,7 @@ class ControlPanel:
         self.app = app
         self.root = app.root
         self.state_file = Path(state_file or os.environ.get("JARVIS_PANEL_STATE") or (APP_DIR / "panel_durumu.json"))
-        self.state = {"visible": False, "sidebar": True, "module": "home", "collapsed": False, "mode": "fullscreen"}
+        self.state = {"visible": False, "sidebar": False, "module": "home", "mode": "fullscreen"}
         self._load_state()
         apply_ttk(self.root)
 
@@ -45,7 +47,8 @@ class ControlPanel:
         self.last_msg: dict[str, tuple[str, str]] = {}
         self.rows: dict[str, dict] = {}
         self.statuses: dict[str, tuple[str, str]] = {}
-        self._sidebar_visible = bool(self.state.get("sidebar", True))
+        self._sidebar_visible = False                # ayarlar menusu her acilista kapali
+        self.settings_btn = None                     # alt cubuktaki AYARLAR dugmesi (disina tiklayinca menu kapanir)
         self._host_visible = False
         self._windowed = False
         self._after: dict[str, str] = {}
@@ -57,6 +60,7 @@ class ControlPanel:
         self.root.bind("<F2>", lambda _e: self.toggle())
         self.root.bind("<F11>", lambda _e: self.toggle_window_mode())
         self._cfg_bind = self.root.bind("<Configure>", self._on_configure, add="+")
+        self._click_bind = self.root.bind("<Button-1>", self._outside_click, add="+")
         self._last_size = (0, 0)
         if autostart:
             self.root.after(300, self._start)
@@ -81,7 +85,7 @@ class ControlPanel:
     def _build_sidebar(self) -> None:
         head = tk.Frame(self.side, bg=SIDE)
         head.pack(fill="x", padx=10, pady=(10, 4))
-        self.side_title = kit.lbl(head, "MODÜLLER", 8, CYAN_D, True, bg=SIDE)
+        self.side_title = kit.lbl(head, "⚙  AYARLAR", 10, CYAN, True, bg=SIDE)
         self.side_title.pack(side="left")
         self.running_lbl = kit.lbl(head, "", 8, CYAN, True, bg=SIDE)
         self.running_lbl.pack(side="right")
@@ -89,13 +93,54 @@ class ControlPanel:
         self.list_frame.pack(fill="both", expand=True, padx=6)
         for m in self.modules:
             self._make_row(m)
+        # pencereli araclar (eskiden alt cubukta ayri dugmelerdi)
+        tk.Frame(self.list_frame, bg=LINE, height=1).pack(fill="x", padx=6, pady=(6, 4))
+        self.extra_rows: dict[str, dict] = {}
+        for key, icon, text, attr in (("studio", "🎬", "Shorts Stüdyosu (pencere)", "open_studio"),
+                                      ("memory_win", "🧠", "Hafıza penceresi", "open_memory"),
+                                      ("api_key", "🔑", "API anahtarı", "change_key")):
+            self._make_action_row(key, icon, text, attr)
         self.foot = tk.Frame(self.side, bg=SIDE)
         self.foot.pack(fill="x", padx=6, pady=6, side="bottom")
         self.btn_mode = kit.btn(self.foot, "⛶ Pencere", self.toggle_window_mode, "ghost")
-        self.btn_collapse = kit.btn(self.foot, "◀ Daralt", self.toggle_collapsed, "ghost")
-        self.btn_close = kit.btn(self.foot, "✕ Gizle", self.hide_all, "ghost")
-        for b in (self.btn_mode, self.btn_collapse, self.btn_close):
+        self.btn_close = kit.btn(self.foot, "✕ Kapat", self.hide_all, "ghost")
+        for i, b in enumerate((self.btn_mode, self.btn_close)):
             b.configure(font=fnt(8), padx=4, pady=3)
+            b.grid(row=0, column=i, sticky="ew", padx=1)
+            self.foot.grid_columnconfigure(i, weight=1)
+
+    def _make_action_row(self, key: str, icon: str, text: str, attr: str) -> None:
+        row = tk.Frame(self.list_frame, bg=SIDE, cursor="hand2")
+        row.pack(fill="x", pady=1)
+        ic = kit.lbl(row, icon, 11, WHITE, bg=SIDE, width=2)
+        ic.pack(side="left", padx=(6, 2), pady=2)
+        tt = kit.lbl(row, text, 9, WHITE, bg=SIDE, anchor="w")
+        tt.pack(side="left", fill="x", expand=True)
+        self.extra_rows[key] = {"row": row, "icon": ic, "title": tt, "attr": attr}
+        for w in (row, ic, tt):
+            w.bind("<Button-1>", lambda _e, a=attr: self._run_action(a))
+
+    def _run_action(self, attr: str) -> None:
+        self.set_sidebar_visible(False)
+        fn = getattr(self.app, attr, None)
+        if callable(fn):
+            try:
+                fn()
+            except Exception:  # noqa: BLE001
+                log.exception("ayarlar menusu eylemi: %s", attr)
+
+    def _pick(self, module_id: str) -> None:
+        """Menuden modul sec: menu kapanir, modul sagdaki panelde acilir."""
+        self.set_sidebar_visible(False)
+        self.show(module_id)
+
+    def _outside_click(self, e) -> None:
+        if not self._sidebar_visible:
+            return
+        w = e.widget
+        if w is self.settings_btn or str(w).startswith(str(self.side)):
+            return
+        self.set_sidebar_visible(False)
 
     def _make_row(self, m: Module) -> None:
         row = tk.Frame(self.list_frame, bg=SIDE, cursor="hand2")
@@ -110,7 +155,7 @@ class ControlPanel:
         title = kit.lbl(row, m.SHORT or m.TITLE, 9, WHITE, bg=SIDE, anchor="w")
         title.pack(side="left", fill="x", expand=True)
         for w in (row, bar, dot, icon, title):
-            w.bind("<Button-1>", lambda _e, mid=m.ID: self.show(mid))
+            w.bind("<Button-1>", lambda _e, mid=m.ID: self._pick(mid))
         self.rows[m.ID] = {"row": row, "bar": bar, "dot": dot, "oval": oval, "icon": icon, "title": title}
 
     def _build_host(self) -> None:
@@ -145,39 +190,26 @@ class ControlPanel:
         """Ekran boyutuna gore panel olculeri (testlerde de kullanilir)."""
         W = max(self.root.winfo_width(), 400)
         H = max(self.root.winfo_height(), 300)
-        collapsed = bool(self.state.get("collapsed")) or W < 1280
-        side_w = 58 if collapsed else 232
+        side_w = min(MENU_W, W - 28)
         avail_h = max(220, H - TOP - BOTTOM)
         host_w = int(min(560, max(380, W * 0.30)))
-        free = W - side_w - host_w - 60
+        free = W - LEFT_HUD - host_w - 40
         if free < 360:                                   # cekirdege en az 360 px birak
-            host_w = max(320, W - side_w - 60 - 360)
+            host_w = max(320, W - LEFT_HUD - 40 - 360)
         if W < 900:
-            host_w = max(300, W - side_w - 40)
-        return {"W": W, "H": H, "side_w": side_w, "host_w": host_w, "avail_h": avail_h, "collapsed": collapsed}
+            host_w = max(300, W - 40)
+        return {"W": W, "H": H, "side_w": side_w, "host_w": host_w, "avail_h": avail_h}
 
     def relayout(self) -> None:
         m = self.metrics()
         if self._sidebar_visible:
-            self.side.place(x=14, y=TOP, width=m["side_w"], height=m["avail_h"])
+            self.btn_mode.configure(text="⛶ Tam ekran" if self._windowed else "⛶ Pencere")
+            self.side.update_idletasks()
+            h = min(self.side.winfo_reqheight(), m["H"] - 40)
+            # alt cubuktaki AYARLAR dugmesinin hemen ustunde, sag kenara yaslanir
+            self.side.place(x=m["W"] - m["side_w"] - 14, y=max(20, m["H"] - BOTTOM + 6 - h),
+                            width=m["side_w"], height=h)
             self.side.lift()
-            for mid, r in self.rows.items():
-                if m["collapsed"]:
-                    r["title"].pack_forget()
-                elif not r["title"].winfo_ismapped():
-                    r["title"].pack(side="left", fill="x", expand=True)
-            self.side_title.configure(text="" if m["collapsed"] else "MODÜLLER")
-            self.btn_mode.configure(text="⛶" if m["collapsed"] else ("⛶ Tam ekran" if self._windowed else "⛶ Pencere"))
-            self.btn_collapse.configure(text="▶" if m["collapsed"] else "◀ Daralt")
-            self.btn_close.configure(text="✕" if m["collapsed"] else "✕ Gizle")
-            for i, b in enumerate((self.btn_mode, self.btn_collapse, self.btn_close)):
-                b.grid_forget()
-                if m["collapsed"]:
-                    b.grid(row=i, column=0, sticky="ew", pady=1)
-                else:
-                    b.grid(row=0, column=i, sticky="ew", padx=1)
-            for c in range(3):
-                self.foot.grid_columnconfigure(c, weight=0 if m["collapsed"] else 1)
         else:
             self.side.place_forget()
         if self._host_visible:
@@ -226,8 +258,6 @@ class ControlPanel:
         m = self.by_id.get(module_id)
         if m is None:
             return
-        if not self._sidebar_visible:
-            self._sidebar_visible = True
         if self.current is not None and self.current is not m:
             self._hide_current()
         self.current = m
@@ -290,17 +320,12 @@ class ControlPanel:
         self.set_sidebar_visible(False)
 
     def toggle(self) -> None:
-        """F2: kapaliysa menuyu ac; aciksa her seyi gizle."""
+        """F2 / AYARLAR dugmesi: kapaliysa ayarlar menusunu ac; aciksa (menu ya da panel) her seyi gizle."""
         if self._sidebar_visible or self._host_visible:
             self.hide_all()
         else:
             self.set_sidebar_visible(True)
             self.refresh_status()
-
-    def toggle_collapsed(self) -> None:
-        self.state["collapsed"] = not bool(self.state.get("collapsed"))
-        self.relayout()
-        self._save_state()
 
     @property
     def host_visible(self) -> bool:
@@ -427,6 +452,7 @@ class ControlPanel:
     def destroy(self) -> None:
         try:
             self.root.unbind("<Configure>", self._cfg_bind)
+            self.root.unbind("<Button-1>", self._click_bind)
         except Exception:  # noqa: BLE001
             pass
         for k, a in list(self._after.items()):
