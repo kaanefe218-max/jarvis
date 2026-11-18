@@ -3,7 +3,7 @@
 1. Konusma cumlelere bolunur; adaylar cumle sinirlarindan baslayip biter (cumle ortasinda kesilmez).
 2. Her aday sezgisel olarak 0-100 puanlanir: acilis gucu, enerji/ton, tepki (kahkaha/alkis benzeri),
    metin (soru, sayi, guclu kelime), konusma yogunlugu, gorsel hareket/yuz, butunluk, anlasilirlik.
-3. En iyi adaylar dil modeline (Gemini -> yerel Ollama) verilir; model komik/saskinlik/duygu/merak puani,
+3. En iyi adaylar dil modeline (Gemini) verilir; model komik/saskinlik/duygu/merak puani,
    baslik, aciklama, hashtag verir. Nihai puan iki puanin birlesimidir. Model yoksa sezgisel puan kullanilir.
 Puan izlenme garantisi degildir; yalnizca ayni videodaki bolumleri birbiriyle karsilastirir.
 """
@@ -284,7 +284,7 @@ def rate_with_llm(cands: list[dict], language: str, mode: str, progress: Optiona
     """Adaylara 'llm' alani ve ust veri ekler. Kullanilan modeli dondurur."""
     dil = {"tr": "Türkçe", "en": "İngilizce"}.get(language, "videonun dili")
     used = "yok"
-    batch = 24 if mode != "local" else 6
+    batch = 24
     for b0 in range(0, len(cands), batch):
         if progress:
             progress.set("aday bölümler yapay zekâ ile değerlendiriliyor",
@@ -352,7 +352,7 @@ def find_moments(asr: dict, sig: dict, duration: float, count: int = 5, min_len:
     if llm_mode != "off":
         used = rate_with_llm(top, asr.get("language", ""), llm_mode, progress)
     rated = [c for c in top if "llm" in c]
-    wl = 0.55 if used == "gemini" else 0.35      # kucuk yerel modele daha az guven
+    wl = 0.55 if used == "gemini" else 0.35      # LLM yoksa zaten "llm" alani olmaz; yalniz guvenlik
     for c in top:
         if "llm" in c:
             c["final"] = wl * c["llm"] + (1 - wl) * c["heur"]

@@ -5,11 +5,11 @@ Turler: fact (bilgi) | preference (tercih) | project (devam eden proje) | task (
 
 Gecikme: konusma sirasinda hicbir ag/model cagrisi yapilmaz. Hafiza, baglanti kurulurken kisa bir "profil"
 olarak sistem talimatina eklenir (profile_text); gerekirse Gemini memory_search aracini cagirir (yerel, ms).
-Otomatik cikarim konusma bittikten SONRA arka planda calisir (Gemini -> yerel Ollama), gecikme eklemez.
+Otomatik cikarim konusma bittikten SONRA arka planda calisir (yalniz Gemini), gecikme eklemez.
 
 Arama: FTS5 + bm25. Turkce ekler icin kelimeler ASCII'ye cevrilir ve on ek ile aranir (fenerbahceli ~ fenerbahce).
 Anlamsal (embedding) arama bilincli olarak eklenmedi: agir bagimlilik gerektirir; FTS5 bu olcekte (yuzlerce kayit)
-yeterli. Ihtiyac olursa Ollama gomme modeliyle ayri bir katman eklenebilir.
+yeterli. Gerekirse ayri bir gomme katmani eklenebilir.
 """
 from __future__ import annotations
 
@@ -548,7 +548,7 @@ def extract(turns: list[dict]) -> dict:
         return {"saved": 0, "rejected": 0, "summary": False}
     _busy = True
     try:
-        from studio import llm      # Gemini (kisa zaman asimi) -> yerel Ollama
+        from studio import llm      # yalniz Gemini (kisa zaman asimi)
         dialog = "\n".join(("Kaan: " if t["r"] == "user" else "JARVIS: ") + t["t"] for t in turns[-40:])
         obj, used = llm.ask_json(_EXTRACT_PROMPT + dialog, "auto", _SCHEMA, fast=True)
         if not isinstance(obj, dict):

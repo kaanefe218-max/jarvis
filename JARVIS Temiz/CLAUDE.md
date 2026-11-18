@@ -92,8 +92,8 @@ Eski `shorts.py` (make_shorts*) basit sürüm olarak duruyor; Studio varken Gemi
 | `asr.py` | faster-whisper (large-v3-turbo, GPU int8_float16; yoksa CPU). Kelime zamanlı. PyAV 19 ile kendi ses okuyucusu uyumsuz → WAV'ı biz okuyoruz |
 | `signals.py` | saniye başı ses (rms, ton, kahkaha/alkış benzeri geniş bant, merkez) + görüntü (hareket, yüz, sahne kesimi; ffmpeg 2 kare/sn, `-hwaccel cuda`) |
 | `vision.py` | OpenCV YuNet yüz tespiti (model `%APPDATA%\JARVIS Temiz\models\`, yoksa indirir; Haar yedeği) |
-| `scoring.py` | cümle sınırlı aday üretimi → sezgisel puan (açılış, enerji, tepki, metin, yoğunluk, görsel, bütünlük, anlaşılırlık, tekrar cezası) → LLM puanı (Gemini → yerel Ollama → yok) → birleşik puan |
-| `llm.py` | Gemini + Ollama (qwen3.5:4b tercihli, yapılandırılmış JSON şeması). Ollama `format:json` tek nesne döndürür; şema kullanılmalı |
+| `scoring.py` | cümle sınırlı aday üretimi → sezgisel puan (açılış, enerji, tepki, metin, yoğunluk, görsel, bütünlük, anlaşılırlık, tekrar cezası) → LLM puanı (yalnız Gemini; yoksa sezgisel) → birleşik puan |
+| `llm.py` | **Yalnız Gemini** (kullanıcı kararı: beyin sadece Gemini; Ollama/yerel model koddan tamamen çıkarıldı, `tests/test_gemini_only.py` geri gelmesini engeller) |
 | `meta.py` | başlık/açıklama/hashtag (başlık konuşmayla uyuşmuyorsa reddedilip konuşmadan türetilir), anlaşılmayan bölüm, kalite/öneri raporu |
 | `edit.py` | sessizlik kırpma, konuşan kişi takibi (yüz + ağız hareketi), sanal kamera, akıllı zoom, 4:5-üstü-bulanık kadraj (`face`/`fit`/`fill`), loudnorm (-14 LUFS), NVENC |
 | `captions.py` | kelime senkron altyazı (3 stil), düzenlenen metni zamanlara geri eşleme (`apply_text_edit`) |
@@ -111,7 +111,7 @@ Bilinen noktalar / kararlar:
 Geri dönüş: git etiketi `geri-donus-hafiza-pc-oncesi` + zip `%APPDATA%\JARVIS Temiz\yedek\`.
 | Dosya | Görev |
 |---|---|
-| `bellek.py` | SQLite hafıza (`bellek.db`, FTS5+bm25, Türkçe ek eşleşmesi: kelimeler ASCII'ye çevrilip ön ekle aranır). Türler: fact/preference/project/task/note/episode. Tekrar/yakın kopya birleştirme, gizli bilgi filtresi (şifre/anahtar/kart), çöp kutusu (geri al), 400 kayıt sınırı. `profile_text()` bağlantı anında sistem talimatına eklenir (gecikme yok); konuşma sırasında ağ çağrısı YOK. `note()/turn_end()` Core'dan konuşmayı kaydeder; 2 dk sessizlikte arka planda `extract()` (Gemini kısa zaman aşımı → Ollama) kalıcı bilgileri ve özeti çıkarır. Araçlar: memory_save/search/manage, task_manage, project_update. Eski `remember/forget` (hafiza.py, JSON) aynen çalışır ve DB'ye yansır |
+| `bellek.py` | SQLite hafıza (`bellek.db`, FTS5+bm25, Türkçe ek eşleşmesi: kelimeler ASCII'ye çevrilip ön ekle aranır). Türler: fact/preference/project/task/note/episode. Tekrar/yakın kopya birleştirme, gizli bilgi filtresi (şifre/anahtar/kart), çöp kutusu (geri al), 400 kayıt sınırı. `profile_text()` bağlantı anında sistem talimatına eklenir (gecikme yok); konuşma sırasında ağ çağrısı YOK. `note()/turn_end()` Core'dan konuşmayı kaydeder; 2 dk sessizlikte arka planda `extract()` (yalnız Gemini, kısa zaman aşımı) kalıcı bilgileri ve özeti çıkarır. Araçlar: memory_save/search/manage, task_manage, project_update. Eski `remember/forget` (hafiza.py, JSON) aynen çalışır ve DB'ye yansır |
 | `bellek_ui.py` | 🧠 HAFIZA penceresi (ara, filtrele, ekle, düzenle, sil, geri al, görevi bitir) |
 | `pc.py` | Windows kontrolü: pencere/uygulama, ses (tuşlarla), klavye/fare (ctypes), tarayıcı kısayolları, Spotify araması, dosya bulma/açma/Geri Dönüşüm'e silme, CPU/RAM/GPU, ekran görüntüsü, izinli komutlar. `route()` yerel (LLM'siz) cümle ayrıştırıcı → `pc_do` aracı |
 | `router.py` | `dispatch()` her araç çağrısını sarar (hata yalıtımı, süre ölçümü → `performans.jsonl`), `gate()` onay/engel politikası, `pc_log.jsonl` eylem günlüğü (yazılan metin kaydedilmez), hız sınırı |

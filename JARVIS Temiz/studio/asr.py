@@ -54,7 +54,7 @@ def get_model():
 
 
 def release_model() -> None:
-    """GPU bellegini birakir (sonraki asamalarda Ollama/Gemini icin yer acar)."""
+    """GPU bellegini birakir (sonraki asamalar icin yer acar)."""
     global _model, _model_name
     _model, _model_name = None, ""
     try:

@@ -30,7 +30,7 @@ class Settings:
     count: int = 5
     min_len: float = 25.0
     max_len: float = 55.0
-    llm_mode: str = "auto"          # auto | local | off
+    llm_mode: str = "auto"          # auto (Gemini) | off
     layout: str = "auto"
     caption_style: str = "vurgu"
     captions: bool = True

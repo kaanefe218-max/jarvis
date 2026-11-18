@@ -27,7 +27,7 @@ PW, PH = 180, 320          # onizleme boyutu (9:16)
 LAYOUTS = {"Otomatik": "auto", "Yüz takipli": "face", "Tam kare": "fit"}
 STYLES = {"Vurgu (sarı kelime)": "vurgu", "Klasik": "klasik", "Kutu": "kutu"}
 LANGS = {"Otomatik": "", "Türkçe": "tr", "English": "en"}
-LLMS = {"Otomatik (Gemini → Yerel)": "auto", "Yalnız yerel (Ollama)": "local", "Kapalı (sadece sezgisel)": "off"}
+LLMS = {"Gemini (otomatik)": "auto", "Kapalı (sadece sezgisel)": "off"}
 
 
 def fmt_t(s: float) -> str:

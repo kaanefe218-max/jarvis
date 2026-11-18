@@ -108,7 +108,7 @@ def studio_settings(count: int = 0, min_sec: float = 0, max_sec: float = 0, lang
         s.language = language
         changed.append("dil " + language)
     if llm_mode in ("auto", "local", "off"):
-        s.llm_mode = llm_mode
+        s.llm_mode = "off" if llm_mode == "off" else "auto"      # yerel model yok: "local" da Gemini demek
         changed.append("yapay zekâ: " + llm_mode)
     return ("Ayarladım: " + ", ".join(changed) + ".") if changed else "Hangi ayarı değiştireyim?"
 
@@ -156,7 +156,7 @@ DECLARATIONS = [
      "parameters": {"type": "OBJECT", "properties": {
          "enable": {"type": "BOOLEAN"}, "style": {"type": "STRING"}}}},
     {"name": "studio_settings",
-     "description": "Studio ayarı: count, min_sec, max_sec (süre), language (tr/en), llm_mode (auto/local/off).",
+     "description": "Studio ayarı: count, min_sec, max_sec (süre), language (tr/en), llm_mode (auto=Gemini / off).",
      "parameters": {"type": "OBJECT", "properties": {
          "count": {"type": "INTEGER"}, "min_sec": {"type": "NUMBER"}, "max_sec": {"type": "NUMBER"},
          "language": {"type": "STRING"}, "llm_mode": {"type": "STRING"}}}},
