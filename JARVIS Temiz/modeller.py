@@ -86,8 +86,17 @@ def probe_all(key: str, join_s: float = 15) -> None:
         t.join(join_s)
 
 
+_warm_started = False
+
+
 def warm(key: str) -> None:
-    """Acilista ve sonra her ~15 dk arka planda yoklar; boylece ilk gercek cagri bekleme yasamaz, toparlanan model one gecer."""
+    """Acilista ve sonra her ~15 dk arka planda yoklar; boylece ilk gercek cagri bekleme yasamaz, toparlanan model one gecer.
+    Birden cok kez cagrilsa (cekirdek yeniden baslayinca) tek dongu calisir."""
+    global _warm_started
+    if _warm_started:
+        return
+    _warm_started = True
+
     def loop() -> None:
         while True:
             try:

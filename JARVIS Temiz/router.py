@@ -35,31 +35,25 @@ def pc_enabled() -> bool:
     try:
         return bool(json.loads(SETTINGS.read_text(encoding="utf-8")).get("pc_control", True))
     except Exception:  # noqa: BLE001
-        return True
+        return True                                   # dosya yok/bozuk: varsayilan (acik)
 
 
 def setting_get(key: str, default=None):
-    """ayarlar.json'dan tek ayar okur (dosya yoksa/bozuksa default)."""
-    try:
-        return json.loads(SETTINGS.read_text(encoding="utf-8")).get(key, default)
-    except Exception:  # noqa: BLE001
-        return default
+    """ayarlar.json'dan tek ayar okur (dosya yoksa/bozuksa default; bozuk dosya karantinaya alinip yedekten geri yuklenir)."""
+    import saglamlik
+    data = saglamlik.oku_json(SETTINGS, {})
+    return data.get(key, default) if isinstance(data, dict) else default
 
 
 def setting_set(key: str, value) -> None:
     """ayarlar.json'a tek ayar yazar (diger ayarlar korunur, atomik yazim)."""
     with _lock:
-        try:
-            data = json.loads(SETTINGS.read_text(encoding="utf-8"))
-            if not isinstance(data, dict):
-                data = {}
-        except Exception:  # noqa: BLE001
+        import saglamlik
+        data = saglamlik.oku_json(SETTINGS, {})
+        if not isinstance(data, dict):
             data = {}
         data[key] = value
-        SETTINGS.parent.mkdir(parents=True, exist_ok=True)
-        tmp = SETTINGS.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, SETTINGS)
+        saglamlik.yaz_json(SETTINGS, data)
 
 
 def screen_enabled() -> bool:

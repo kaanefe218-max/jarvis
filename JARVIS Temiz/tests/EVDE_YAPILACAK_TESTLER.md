@@ -88,6 +88,16 @@ Otomatik testler düğmelerin doğru fonksiyonu çağırdığını doğruladı; 
 - [ ] Araçlar (ses 30, panel aç, hafıza, ekrana bak) 3.8'de de doğru çalışıyor mu?
 - [ ] Uzun sohbette (10+ dk) "kota doldu" ya da sık bağlantı yenileme olursa JARVIS 3.1 → 2.5'e düşer; log'da "kota doldu ... modeline geciliyor" satırı çıkar.
 
+## 3f. Kararlılık (iPhone gibi)
+- [ ] JARVIS.bat'a **iki kez** çift tıkla → ikinci seferde "JARVIS zaten açık" demeli, ikinci pencere açılmamalı.
+- [ ] Çalışırken Görev Yöneticisi'nden `pythonw.exe` (jarvis) sonlandır → ≈2-3 sn içinde JARVIS **kendiliğinden yeniden açılmalı**.
+      Esc / KAPAT ile kapatınca **açılmamalı**. (Kayıt: %APPDATA%\JARVIS Temiz\baslatici.log)
+- [ ] Mikrofonu çıkar (USB/Bluetooth) → "MİKROFON YOK" yazıp beklemeli, çökmemeli; takınca otomatik konuşmaya devam etmeli.
+- [ ] İnterneti kapat → JARVIS "bağlantı koptu" demeli, açınca kendiliğinden bağlanmalı (uygulamayı yeniden açmadan).
+- [ ] `ayarlar.json` dosyasını Not Defteri ile bozup kaydet (ör. sonuna `{{{` ekle) → JARVIS'i aç: açılmalı; bozuk dosya
+      `ayarlar.json.bozuk-...` adıyla yanında durmalı, ayarlar son yedekten/varsayılandan gelmeli.
+- [ ] Gün boyu açık bırak: akşam Görev Yöneticisi'nde pythonw bellek (≈90-150 MB) ve CPU sabit mi? jarvis.log boyutu < 1,5 MB mı?
+
 ## 4. Eski özellikler (regresyon)
 - [ ] Hava durumu, harita/konum + yakınlaştırma, kripto paneli, zamanlayıcı/hatırlatıcı (sesli bildirim), notlar.
 - [ ] 🎬 STUDIO penceresi açılıyor mu? "Studio durumu nedir" sesli komutu cevap veriyor mu?

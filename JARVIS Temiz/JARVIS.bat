@@ -23,4 +23,5 @@ if defined NEED (
   "%ENV%\python.exe" -m pip install --disable-pip-version-check -q%NEED%
   if errorlevel 1 echo Bazi paketler kurulamadi; JARVIS yine de acilacak.
 )
-start "" "%ENV%\pythonw.exe" "%~dp0jarvis.py"
+rem Koruyucu baslatici: JARVIS beklenmedik sekilde kapanirsa kendini yeniden baslatir (normal kapatmada durur).
+start "" "%ENV%\pythonw.exe" "%~dp0baslat.py"

@@ -49,8 +49,12 @@ KEY_FILE = APP_DIR / "anahtar.dpapi"
 SETTINGS_FILE = APP_DIR / "ayarlar.json"
 LOG_FILE = Path(os.environ.get("JARVIS_LOG_FILE") or (APP_DIR / "jarvis.log"))   # testler gercek kaydi kirletmesin
 
-logging.basicConfig(filename=LOG_FILE, level=logging.INFO, encoding="utf-8",
-                    format="%(asctime)s %(levelname)s %(message)s")
+import saglamlik  # noqa: E402
+
+try:                                   # donen kayit dosyasi (1,5 MB x 3): sonsuza kadar buyumez
+    logging.basicConfig(handlers=[saglamlik.log_isleyici(LOG_FILE)], level=logging.INFO)
+except Exception:  # noqa: BLE001 - kayit dosyasi acilamazsa JARVIS yine calissin
+    logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("jarvis")
 
 # Tercih sirasi; anahtarin gercekten destekledigi canli modeller arasindan ilk uyan secilir.
@@ -130,14 +134,12 @@ IN_RATE, OUT_RATE, CHUNK = 16000, 24000, 480  # 480 ornek = 30 ms (WebRTC'nin 10
 # ================================================================ settings / key
 
 def load_settings() -> dict:
-    try:
-        return {**DEFAULTS, **json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))}
-    except Exception:  # noqa: BLE001
-        return dict(DEFAULTS)
+    data = saglamlik.oku_json(SETTINGS_FILE, {})      # bozuksa karantina + yedekten geri yukle; asla cokmez
+    return {**DEFAULTS, **data} if isinstance(data, dict) else dict(DEFAULTS)
 
 
 def save_settings(s: dict) -> None:
-    SETTINGS_FILE.write_text(json.dumps(s, ensure_ascii=False, indent=1), encoding="utf-8")
+    saglamlik.yaz_json(SETTINGS_FILE, s)             # atomik yazim
 
 
 class _Blob(ctypes.Structure):
@@ -671,7 +673,20 @@ class Core:
         client = genai.Client(api_key=self.key, http_options={"api_version": self.settings.get("api_version") or "v1alpha"})
         self._loop = asyncio.get_running_loop()
         pa = pyaudio.PyAudio()
-        mic = pa.open(format=pyaudio.paInt16, channels=1, rate=IN_RATE, input=True, frames_per_buffer=CHUNK)
+        mic = None
+        while mic is None and not self.stop_flag.is_set():       # mikrofon yok/mesgulse coker yerine bekle ve yeniden dene
+            try:
+                mic = pa.open(format=pyaudio.paInt16, channels=1, rate=IN_RATE, input=True, frames_per_buffer=CHUNK)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("mikrofon acilamadi: %s", exc)
+                self.emit("status", "MİKROFON YOK")
+                self.emit("text", ("sys", "Mikrofon bulunamadı ya da başka bir uygulama kullanıyor. Bağlayınca otomatik devam ederim."))
+                await asyncio.sleep(4)
+                pa.terminate()
+                pa = pyaudio.PyAudio()                            # yeni takilan cihazlar gorunsun
+        if mic is None:
+            pa.terminate()
+            return
         self.aec = yanki.create(int(self.settings.get("aec_delay_ms", 100))) if self.settings.get("aec", True) else None
         self.emit("text", ("sys", "Yankı engelleme açık." if self.aec else
                            "Yankı engelleme kurulu değil; kulaklık önerilir."))
@@ -1156,6 +1171,7 @@ class App:
 
         self.tk = tk
         self.root = tk.Tk()
+        saglamlik.kancalari_kur(self.root)          # Tk geri cagrilarindaki hatalar kayda yazilir, arayuz donmaz
         self.root.title("JARVIS // NEURAL INTERFACE")
         self.root.configure(bg=BG)
         # Windows Tkinter, fullscreen ve overrideredirect'i birlikte kabul etmez.
@@ -1385,11 +1401,27 @@ class App:
         self.thread.start()
 
     def _run_core(self, key: str):
-        try:
-            self.core.run(key)
-        except Exception as exc:  # noqa: BLE001
-            log.exception("cekirdek durdu")
-            self.events.put(("fatal", exc))
+        """Cekirdek (mikrofon->Gemini->hoparlor) beklenmedik sekilde dusse bile otomatik yeniden baslatilir (artan bekleme)."""
+        delay = 3.0
+        while True:
+            started = time.monotonic()
+            try:
+                self.core.run(key)
+                return                                               # normal bitis (kapatma/anahtar degisimi)
+            except Exception as exc:  # noqa: BLE001
+                log.exception("cekirdek durdu")
+                if self.core.stop_flag.is_set() or is_auth_error(exc):
+                    self.events.put(("fatal", exc))
+                    return
+                self.events.put(("status", "YENİDEN BAĞLANIYOR"))
+                self.events.put(("text", ("sys", f"Bir sorun oldu ({str(exc)[:60]}). {delay:.0f} sn sonra kendimi yeniden başlatıyorum.")))
+                waited = 0.0
+                while waited < delay and not self.core.stop_flag.is_set():
+                    time.sleep(0.25)
+                    waited += 0.25
+                if self.core.stop_flag.is_set():
+                    return
+                delay = 3.0 if time.monotonic() - started > 60 else min(30.0, delay * 2)
 
     def change_key(self):
         key = ask_key(self.root, "Yeni anahtarı yapıştır. Eskisi silinir.")
@@ -1458,6 +1490,22 @@ class App:
 
     # ---- events + drawing
     def tick(self):
+        """Ana dongu. Icerideki herhangi bir hata arayuzu DONDURMAZ: kayda yazilir, dongu bir sonraki karede devam eder."""
+        delay = None
+        try:
+            delay = self._tick_body()
+            self._tick_fails = 0
+        except Exception as exc:  # noqa: BLE001
+            self._tick_fails = getattr(self, "_tick_fails", 0) + 1
+            saglamlik.rapor("tick", exc)
+            delay = 100 if self._tick_fails < 50 else 1000        # surekli hata varsa yavasla, ama durma
+        if delay is not None:
+            try:
+                self.root.after(delay, self.tick)
+            except self.tk.TclError:                               # pencere kapandi
+                pass
+
+    def _tick_body(self):
         try:
             while True:
                 kind, val = self.events.get_nowait()
@@ -1541,7 +1589,7 @@ class App:
                         self._store_and_launch(key)
                     else:
                         self.quit()
-                        return
+                        return None
                 elif kind == "fatal":
                     self.status = "HATA"
                     self.lines.append(("sys", f"Çalışamadım: {val}. Ayrıntı: {LOG_FILE}"))
@@ -1560,8 +1608,15 @@ class App:
         except Exception:  # noqa: BLE001
             minimized = False
         if not minimized:                       # simge durumundayken hic cizme (CPU harcama)
-            self.draw()
-        self.root.after(250 if minimized else self._frame_delay(), self.tick)
+            try:
+                self.draw()
+            except Exception as exc:  # noqa: BLE001 - cizim hatasi mikrofon/konusma dongusunu etkilemesin
+                saglamlik.rapor("draw", exc)
+                try:
+                    self.canvas.delete("all")
+                except Exception:  # noqa: BLE001
+                    pass
+        return 250 if minimized else self._frame_delay()
 
     def _frame_delay(self) -> int:
         """Kare araligi (ms): JARVIS konusurken/dusunurken ~60 kare/sn, bostayken ~30 kare/sn.
@@ -2142,6 +2197,11 @@ def mix(a, b, f: float) -> str:
 
 
 def main():
+    if not saglamlik.tek_kopya():                  # ikinci kopya acilmaz (mikrofon/hoparlor cakismasi)
+        log.info("JARVIS zaten acik; bu kopya kapaniyor")
+        saglamlik.zaten_acik_mesaji()
+        return
+    saglamlik.kancalari_kur()
     log.info("JARVIS basliyor (python %s)", sys.version.split()[0])
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(1)  # keskin yazi

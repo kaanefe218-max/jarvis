@@ -64,13 +64,39 @@ def _stem(t: str) -> str:
     return t if n <= 4 else t[: n - 1] if n <= 6 else t[: n - 2]
 
 
+def _open_checked() -> sqlite3.Connection:
+    """Veritabanini acar ve saglamligini denetler; bozuksa karantinaya alip son yedekten geri yukler, olmazsa temiz baslar."""
+    import saglamlik
+    for attempt in range(3):
+        c = None
+        try:
+            c = sqlite3.connect(str(DB_PATH), check_same_thread=False, timeout=5)
+            if DB_PATH.exists() and DB_PATH.stat().st_size > 0:
+                res = c.execute("PRAGMA quick_check").fetchone()
+                if not res or res[0] != "ok":
+                    raise sqlite3.DatabaseError("quick_check: " + str(res and res[0]))
+            return c
+        except sqlite3.DatabaseError as exc:
+            log.error("hafiza veritabani bozuk (%s); kurtarma deneniyor (%d)", exc, attempt + 1)
+            if c is not None:
+                try:
+                    c.close()
+                except sqlite3.Error:
+                    pass
+            saglamlik.karantina(DB_PATH)
+            if attempt == 0:
+                saglamlik.geri_yukle(DB_PATH)         # son otomatik yedek varsa
+            # attempt 1+: yedek de bozuksa temiz veritabani ile devam
+    return sqlite3.connect(str(DB_PATH), check_same_thread=False, timeout=5)
+
+
 def _db() -> sqlite3.Connection:
     global _conn, _fts
     with _lock:
         if _conn is not None:
             return _conn
         DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-        c = sqlite3.connect(str(DB_PATH), check_same_thread=False, timeout=5)
+        c = _open_checked()
         c.row_factory = sqlite3.Row
         c.execute("PRAGMA journal_mode=WAL")
         c.execute("PRAGMA synchronous=NORMAL")

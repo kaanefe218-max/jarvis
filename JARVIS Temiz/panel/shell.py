@@ -63,10 +63,10 @@ class ControlPanel:
 
     # ------------------------------------------------------------------ durum dosyasi
     def _load_state(self) -> None:
-        try:
-            self.state.update(json.loads(self.state_file.read_text(encoding="utf-8")))
-        except Exception:  # noqa: BLE001
-            pass
+        import saglamlik
+        data = saglamlik.oku_json(self.state_file, {}, yedekten=False)
+        if isinstance(data, dict):
+            self.state.update(data)
 
     def _save_state(self) -> None:
         try:

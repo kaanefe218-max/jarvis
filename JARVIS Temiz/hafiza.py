@@ -34,11 +34,9 @@ DECLARATIONS = [
 
 
 def _load() -> list[dict]:
-    try:
-        data = json.loads(FILE.read_text(encoding="utf-8"))
-        return data if isinstance(data, list) else []
-    except Exception:  # noqa: BLE001
-        return []
+    import saglamlik
+    data = saglamlik.oku_json(FILE, [])               # bozuksa karantina + yedekten geri yukle
+    return data if isinstance(data, list) else []
 
 
 def _save(items: list[dict]) -> None:

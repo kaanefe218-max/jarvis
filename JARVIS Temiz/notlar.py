@@ -37,9 +37,9 @@ def set_notifier(fn) -> None:
 
 
 def _load() -> dict:
-    try:
-        d = json.loads(DATA_FILE.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001
+    import saglamlik
+    d = saglamlik.oku_json(DATA_FILE, {})            # bozuksa karantina + yedekten geri yukle
+    if not isinstance(d, dict):
         d = {}
     d.setdefault("notes", [])
     d.setdefault("reminders", [])   # {id, text, due(epoch)}

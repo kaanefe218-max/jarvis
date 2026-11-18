@@ -187,6 +187,22 @@ Dikkat/öğrenilenler:
   24 Hz yeniden hesap (konuşurken 48). Ölçüm (yalnız çekirdek çizimi, boşta 30 kare/sn): ≈%23 çekirdek HUD açıkken; 15 kare/sn ≈%14.
 - Testler `tests/test_panel.py` (62) pencereleri ekran dışına (+6000) açar; `JARVIS_TEST_GUI=0` ile atlanır (panelin kendi "Testleri çalıştır"ı bunu kullanır).
 
+## Dayanıklılık (telefon işletim sistemi gibi kararlı; `saglamlik.py`, `baslat.py`)
+Hedef: çökmeyen, donmayan, bozulsa kendini toparlayan JARVIS. Katmanlar:
+| Katman | Ne yapar |
+|---|---|
+| `baslat.py` (JARVIS.bat bunu açar) | Koruyucu başlatıcı: JARVIS beklenmedik kapanırsa (çıkış kodu ≠ 0, yerel çökme) 2/5/10/20/30 sn artan beklemeyle yeniden başlatır; normal kapanışta (kod 0) durur; 3 dk içinde 5 çökme → bırakır + mesaj. Kayıt `baslatici.log`. `JARVIS_KONSOL.bat` doğrudan `jarvis.py` açar (hata ayıklama) |
+| Tek kopya | `saglamlik.tek_kopya()` Windows adlı mutex; ikinci JARVIS "zaten açık" der ve kapanır (mikrofon/hoparlör kavgası yok). Testler `JARVIS_COKLU=1` |
+| Hata kancaları | `sys.excepthook`, `threading.excepthook`, Tk `report_callback_exception` → kayda yazar; aynı hata 30 sn içinde tekrar kaydedilmez (sel yok) |
+| Donmayan ana döngü | `App.tick()` sarmalayıcı: `_tick_body`/`draw` hata verse bile bir sonraki kare planlanır (eskiden tek hata arayüzü kalıcı dondururdu); sürekli hata → 1 sn aralığa yavaşlar, durmaz |
+| Çekirdek yeniden başlatma | `App._run_core`: mikrofon→Gemini→hoparlör dizisi çökerse 3→30 sn artan beklemeyle kendini yeniden kurar (anahtar hatası/kapatma hariç). Mikrofon yoksa/meşgulse `MİKROFON YOK` gösterir, 4 sn'de bir dener, takılınca devam eder |
+| Dönen kayıt | `jarvis.log` 1,5 MB × 3 (eskiden sınırsız büyürdü) |
+| Bozuk dosya kurtarma | `oku_json`: bozuk JSON → `.bozuk-<zaman>` karantina (veri silinmez, en çok 3) → son otomatik yedekten geri yükle → yoksa varsayılan. Geçici okuma hatası (kilit) karantinaya ALMAZ. Ayarlar, notlar, hafiza.json, panel durumu bunu kullanır; yazımlar atomik (`yaz_json`) |
+| Bozuk veritabanı | `bellek._open_checked`: `PRAGMA quick_check` başarısızsa `bellek.db` karantinaya, son yedekten geri yükle, o da bozuksa temiz başla |
+Doğrulama: `tests/test_saglamlik.py` (31 test; bozuk dosya/DB, çökme döngüsü, mikrofon yok, tick hatası, çok süreçli tek kopya),
+uzun süre: `tests/dayaniklilik_soak.py` (4000 kare: RSS ≈87→91 MB, parçacık/tuval öğesi/liste sabit).
+Dikkat: `genai.Client(...)` tek satırda `.models...` zinciri istemciyi GC'ler ("client has been closed"); değişkende tut.
+
 ## Eski projeler (dokunma, sadece referans)
 `..\JARVIS V3 gelistirme` (Alp Ünlü'nün V3'ü + 18 özellik; tkinter, Gemini Live, `actions/` modülleri; bu
 klasör onun `.venv`'ini kullanıyor). `..\OpenJarvis-gelistirilmis` (Stanford OpenJarvis tabanlı web arayüzlü

@@ -29,6 +29,8 @@ EK ÖZELLİKLER (alt çubuktaki düğmeler)
               önce senden "evet" ister. Kapatmak için ayarlar.json'a "pc_control": false yaz.
   Yedek    : Hafıza, notlar ve ayarlar her gün otomatik yedeklenir (son 7 gün): %APPDATA%\JARVIS Temiz\yedek\otomatik\.
               Ayarlar panelinde "Şimdi yedek al". API anahtarı yedeklenmez. Geri yüklemek için dosyaları bir üst klasöre kopyala.
+  Kararlılık: JARVIS beklenmedik kapanırsa kendini yeniden başlatır (JARVIS.bat → baslat.py); ikinci kopya açılmaz; mikrofon çıkarsa
+              bekleyip takılınca devam eder; bozuk ayar/not/hafıza dosyası silinmeden kenara alınır, son yedekten geri yüklenir.
   Testler: TEST_CALISTIR.bat. Evde elle denenecekler: tests\EVDE_YAPILACAK_TESTLER.md
 
 Ayarlar: %APPDATA%\JARVIS Temiz\ayarlar.json
