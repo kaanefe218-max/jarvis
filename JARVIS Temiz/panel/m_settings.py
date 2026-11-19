@@ -69,6 +69,15 @@ class SettingsModule(Module):
         self.button(r, "apply_mode", "Uygula", self.apply_mode)
         kit.lbl(c, "Kısayollar: F11 tam ekran/pencere · F2 paneli aç/kapat", 8, DIM, bg=PANEL2).pack(anchor="w", padx=12, pady=(0, 8))
 
+        c = kit.card(body, "Görsel efektler")
+        c.pack(fill="x", padx=12, pady=6)
+        r = tk_row(c)
+        self.fx = tk.StringVar(value=str(self._get("fx_quality", "yüksek")))
+        kit.combo(r, self.fx, ["yüksek", "orta", "düşük"], 10).pack(side="left", padx=(0, 8))
+        self.button(r, "apply_fx", "Uygula", self.apply_fx)
+        kit.lbl(c, "Yüksek: tüm animasyonlar. Orta: yalnız etkileşim animasyonları. Düşük: animasyon yok (zayıf bilgisayar / pil tasarrufu).",
+                8, DIM, bg=PANEL2, wraplength=380, justify="left").pack(anchor="w", padx=12, pady=(0, 8))
+
         c = kit.card(body, "Yedek")
         c.pack(fill="x", padx=12, pady=6)
         self.backup_info = kit.lbl(c, "", 8, DIM, bg=PANEL2, wraplength=380, justify="left")
@@ -119,10 +128,20 @@ class SettingsModule(Module):
             return
         self.voice.set("Charon")
         self.fps.set(FPS_LABEL[30])
+        self.fx.set("yüksek")
+        self.apply_fx()
         for key, _t, default in BOOLS:
             self.vars[key].set(default)
         self.save()
         self.say("Varsayılan ayarlar yüklendi ve kaydedildi.", "ok")
+
+    def apply_fx(self):
+        from . import hud
+        v = self.fx.get() if self.fx.get() in hud.FX.NAMES else "yüksek"
+        self.router.setting_set("fx_quality", v)
+        self.app.settings["fx_quality"] = v
+        hud.FX._at = 0.0                                     # hemen uygula
+        self.say(f"Efekt kalitesi: {v}.", "ok")
 
     def apply_mode(self):
         self.panel.set_window_mode("window" if self.mode.get() == "Pencere" else "fullscreen")

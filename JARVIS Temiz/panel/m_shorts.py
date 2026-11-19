@@ -6,7 +6,7 @@ import shutil
 import tkinter as tk
 from pathlib import Path
 
-from . import kit
+from . import kit, viz
 from .base import Module
 from .m_home import tk_row
 from .theme import DIM, PANEL2
@@ -61,6 +61,11 @@ class ShortsModule(Module):
         self.bar.pack(fill="x", padx=10, pady=(4, 2))
         self.l_stage = kit.lbl(c, "Hazır", 8, DIM, bg=PANEL2)
         self.l_stage.pack(anchor="w", padx=10, pady=(0, 8))
+
+        c = kit.card(body, "Zaman çizelgesi")
+        c.pack(fill="x", padx=12, pady=6)
+        self.tl = viz.Timeline(c, on_pick=self._tl_pick)
+        self.tl.pack(fill="x", padx=10, pady=(0, 8))
 
         c = kit.card(body, "Önemli anlar (seçerek üret)")
         c.pack(fill="x", padx=12, pady=6)
@@ -136,6 +141,7 @@ class ShortsModule(Module):
         a = self.st.analysis
         self.tv.delete(*self.tv.get_children())
         self.moments.clear()
+        self.tl.set_analysis(a)
         if not a:
             return
         for m in a["moments"]:
@@ -144,8 +150,16 @@ class ShortsModule(Module):
         self._aid = id(a)
         self.say(f"{len(self.moments)} önemli an listelendi.", "ok" if self.moments else "info")
 
+    def _tl_pick(self, mid: int) -> None:
+        for iid, m in self.moments.items():
+            if m["id"] == mid:
+                self.tv.selection_set(iid)
+                self.tv.see(iid)
+                break
+
     def _on_pick(self):
         s = self.tv.selection()
+        self.tl.set_analysis(self.st.analysis, {self.moments[i]["id"] for i in s if i in self.moments})
         m = self.moments.get(s[0]) if s else None
         if m is not None:
             self._preview(m, autoplay=False)

@@ -13,7 +13,7 @@ import tkinter as tk
 from pathlib import Path
 from typing import Optional
 
-from . import kit, registry
+from . import hud, kit, registry
 from .base import Module
 from .tasks import TASKS
 from .theme import (BAD, BG, CYAN, CYAN_D, DIM, F, GOOD, LINE, PANEL, PANEL2, SIDE, STATUS_COLORS, STATUS_LABELS, WARN,
@@ -40,7 +40,9 @@ class ControlPanel:
         apply_ttk(self.root)
 
         self.side = tk.Frame(self.root, bg=SIDE, highlightthickness=1, highlightbackground=LINE)
-        self.host = tk.Frame(self.root, bg=PANEL, highlightthickness=1, highlightbackground=LINE)
+        self.host = hud.HoloWindow(self.root, on_close=self.hide_host, on_minimize=self.toggle_minimize,
+                                   on_restore=self.toggle_minimize)
+        self._closing = False
         self.modules: list[Module] = [c(self) for c in (module_classes or registry.load_classes())]
         self.by_id = {m.ID: m for m in self.modules}
         self.current: Optional[Module] = None
@@ -54,6 +56,7 @@ class ControlPanel:
         self._after: dict[str, str] = {}
         self._dis_at = 0.0
         self._dis: set = set()
+        self.host.minimized = bool(self.state.get("minimized", False))
 
         self._build_sidebar()
         self._build_host()
@@ -159,20 +162,17 @@ class ControlPanel:
         self.rows[m.ID] = {"row": row, "bar": bar, "dot": dot, "oval": oval, "icon": icon, "title": title}
 
     def _build_host(self) -> None:
-        head = tk.Frame(self.host, bg=PANEL)
-        head.pack(fill="x", padx=14, pady=(12, 4))
-        self.h_title = kit.lbl(head, "", 14, WHITE, True)
-        self.h_title.pack(side="left")
-        kit.btn(head, "✕", self.hide_host, "ghost").pack(side="right")
-        self.h_status = kit.lbl(head, "", 9, DIM)
-        self.h_status.pack(side="right", padx=(0, 10))
-        self.h_desc = kit.lbl(self.host, "", 9, DIM, wraplength=420, justify="left", anchor="w")
-        self.h_desc.pack(fill="x", padx=14)
-        tk.Frame(self.host, bg=LINE, height=1).pack(fill="x", padx=14, pady=(8, 0))
-        self.body = tk.Frame(self.host, bg=PANEL)
+        # baslik (baslik + durum) holografik kromun uzerinde; icerik `inner` icinde
+        self.h_title = self.host.title
+        self.h_status = self.host.status
+        inner = self.host.inner
+        self.h_desc = kit.lbl(inner, "", 9, DIM, wraplength=420, justify="left", anchor="w")
+        self.h_desc.pack(fill="x", padx=8, pady=(4, 0))
+        tk.Frame(inner, bg=LINE, height=1).pack(fill="x", padx=8, pady=(6, 0))
+        self.body = tk.Frame(inner, bg=PANEL)
         self.body.pack(fill="both", expand=True, padx=2, pady=2)
-        self.msg_lbl = kit.lbl(self.host, "", 9, WHITE, anchor="w", justify="left", wraplength=420)
-        self.msg_lbl.pack(fill="x", padx=14, pady=(2, 10), side="bottom")
+        self.msg_lbl = kit.lbl(inner, "", 9, WHITE, anchor="w", justify="left", wraplength=420)
+        self.msg_lbl.pack(fill="x", padx=8, pady=(2, 4), side="bottom")
 
     # ------------------------------------------------------------------ yerlesim
     def _on_configure(self, e) -> None:
@@ -212,13 +212,16 @@ class ControlPanel:
             self.side.lift()
         else:
             self.side.place_forget()
-        if self._host_visible:
+        if self._host_visible or self._closing:
             x = m["W"] - m["host_w"] - 14
-            self.host.place(x=x, y=TOP, width=m["host_w"], height=m["avail_h"])
+            hh = hud.HEADER_H + 12 if self.host.minimized else m["avail_h"]
+            self.host.place(x=x, y=TOP, width=m["host_w"], height=hh)
             self.host.lift()
-            wrap = max(240, m["host_w"] - 40)
+            wrap = max(240, m["host_w"] - 50)
             self.h_desc.configure(wraplength=wrap)
             self.msg_lbl.configure(wraplength=wrap)
+            self.host.update_idletasks()
+            self.host.relayout()
         else:
             self.host.place_forget()
 
@@ -258,6 +261,8 @@ class ControlPanel:
         m = self.by_id.get(module_id)
         if m is None:
             return
+        was_visible = self._host_visible and not self._closing
+        self._closing = False
         if self.current is not None and self.current is not m:
             self._hide_current()
         self.current = m
@@ -269,11 +274,20 @@ class ControlPanel:
             if m.frame is not None:
                 m.frame.pack(fill="both", expand=True)
         self._host_visible = True
+        if self.host.minimized and not was_visible:
+            self.host.minimized = False                       # kapali pencere yeniden acilinca kucultulmus gelmesin
+            self.state["minimized"] = False
         self.h_title.configure(text=f"{m.ICON}  {m.TITLE}")
         self.h_desc.configure(text=m.DESC)
+        idx = self.modules.index(m) + 1 if m in self.modules else 0
+        self.host.tag = f"MOD {idx:02d}/{len(self.modules):02d}"
         self._set_msg(*self.last_msg.get(m.ID, ("", "info")))
         self.state.update(visible=True, module=m.ID)
         self.relayout()
+        if not was_visible:
+            self.host.play_open()                              # parcalar birlesir
+        elif not self.host.minimized:
+            self.host.reveal()                                 # modul gecisi: icerik yukaridan yuklenir
         self.refresh_status()
         if m.ID not in self.disabled_ids():
             try:
@@ -308,11 +322,34 @@ class ControlPanel:
             m.frame.pack_forget()
 
     def hide_host(self) -> None:
+        was = self._host_visible and self.host.winfo_ismapped()
         self._hide_current()
         self.current = None
         self._host_visible = False
         self.state["visible"] = False
+        self._save_state()
+        if was and hud.FX.anim:
+            self._closing = True
+
+            def fin() -> None:
+                if self._closing:
+                    self._closing = False
+                    self.host.stop_all()
+                    self.relayout()
+
+            self.host.play_close(fin)
+        else:
+            self._closing = False
+            self.host.stop_all()
+            self.relayout()
+
+    def toggle_minimize(self) -> None:
+        """Kucult / geri al: pencere yalnizca baslik seridine iner, icerik (ve modul durumu) korunur."""
+        self.host.minimized = not self.host.minimized
+        self.state["minimized"] = self.host.minimized
         self.relayout()
+        if not self.host.minimized and self.current is not None:
+            self.host.reveal(120)
         self._save_state()
 
     def hide_all(self) -> None:
@@ -396,6 +433,9 @@ class ControlPanel:
         if cur is not None and self._host_visible:
             st, text = self.statuses.get(cur.ID, ("ok", ""))
             self.h_status.configure(text=f"● {text or STATUS_LABELS.get(st, '')}", fg=STATUS_COLORS.get(st, DIM))
+            self.host.set_busy(cur.is_busy())
+        elif not self._host_visible:
+            self.host.set_busy(False)
 
     def touch(self) -> None:
         """Bir gorev basladi/bitti: durumlari hemen guncelle."""
@@ -408,6 +448,8 @@ class ControlPanel:
         self.last_msg[module.ID] = (msg, kind)
         if self.current is module:
             self._set_msg(msg, kind)
+            if self._host_visible and kind in ("ok", "err", "warn"):
+                self.host.flash(kind)                          # basari / hata / uyari isigi
 
     def _set_msg(self, msg: str, kind: str) -> None:
         self.msg_lbl.configure(text=msg, fg=MSG_COLORS.get(kind, WHITE))
@@ -461,3 +503,7 @@ class ControlPanel:
             except Exception:  # noqa: BLE001
                 pass
         self._after.clear()
+        try:
+            self.host.stop_all()
+        except Exception:  # noqa: BLE001
+            pass

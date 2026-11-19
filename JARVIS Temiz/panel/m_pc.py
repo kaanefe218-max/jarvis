@@ -4,7 +4,7 @@ from __future__ import annotations
 import tkinter as tk
 from pathlib import Path
 
-from . import kit
+from . import kit, viz
 from .base import Module
 from .m_home import tk_row
 from .theme import DIM, PANEL, PANEL2, WARN
@@ -35,9 +35,22 @@ class PcModule(Module):
         self.win_rows: dict[str, dict] = {}
         self.file_rows: dict[str, dict] = {}
 
+        # --- canli kaynak kullanimi (gercek psutil olcumu)
+        c = kit.card(body, "Sistem bağlantısı · canlı kaynak")
+        c.pack(fill="x", padx=12, pady=(10, 6))
+        self.res_bars = {}
+        for key, title in (("cpu", "CPU"), ("ram", "RAM")):
+            rr = tk_row(c)
+            kit.lbl(rr, title, 8, DIM, True, bg=PANEL2, width=5, anchor="w").pack(side="left")
+            b = viz.LiveBar(rr)
+            b.pack(side="left", fill="x", expand=True)
+            lab = kit.lbl(rr, "-", 8, DIM, bg=PANEL2, width=6, anchor="e")
+            lab.pack(side="right")
+            self.res_bars[key] = (b, lab)
+
         # --- uygulama ac
         c = kit.card(body, "Uygulama aç")
-        c.pack(fill="x", padx=12, pady=(10, 6))
+        c.pack(fill="x", padx=12, pady=6)
         r = tk_row(c)
         self.app_name = tk.StringVar()
         e = kit.entry(r, self.app_name, 24)
@@ -96,6 +109,19 @@ class PcModule(Module):
         self.button(r, "vol_mute", "Sessize al/aç", lambda: self.volume("mute"))
         kit.lbl(c, "Ses, tuş vuruşlarıyla ayarlanır (yaklaşık değer).", 8, DIM, bg=PANEL2).pack(anchor="w", padx=12, pady=(0, 8))
         self.refresh_windows()
+
+    def tick(self):
+        if not self.built:
+            return
+        try:
+            import psutil
+            vals = {"cpu": psutil.cpu_percent(interval=None), "ram": psutil.virtual_memory().percent}
+        except Exception:  # noqa: BLE001
+            return
+        for k, v in vals.items():
+            b, lab = self.res_bars[k]
+            b["value"] = v
+            lab.configure(text=f"%{v:.0f}")
 
     # ---- eylemler
     def open_app(self):

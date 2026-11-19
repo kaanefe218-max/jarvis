@@ -4,6 +4,7 @@ Pencereler gorunur ekranin DISINDA (x=+6000) acilir; kullanicinin ekranini etkil
 spy/mock ile degistirilir, boylece dugmenin dogru fonksiyonu dogru argumanlarla cagirdigi dogrulanir.
 JARVIS_TEST_GUI=0 ise (panelin kendi 'Testleri calistir' dugmesi) bu dosya atlanir.
 """
+import gc
 import os
 import sys
 import tempfile
@@ -24,6 +25,7 @@ for k, v in (("JARVIS_BELLEK_DB", "b.db"), ("JARVIS_PERF_FILE", "p.jsonl"), ("JA
     os.environ[k] = os.path.join(_TD, v)
 os.environ["JARVIS_BELLEK_NO_WORKER"] = "1"
 os.environ.setdefault("JARVIS_SHORTS_NO_OPEN", "1")
+os.environ["JARVIS_NO_ANIM"] = "1"          # animasyonlar testte tek adimda biter (ayri animasyon testleri FX.forced kullanir)
 
 GUI = os.environ.get("JARVIS_TEST_GUI", "1") != "0"
 
@@ -103,6 +105,7 @@ class PanelTestBase(unittest.TestCase):
             w.destroy()
         self.root.unbind("<F2>")
         self.root.unbind("<F11>")
+        gc.collect()          # Tk degiskenleri ANA is parcaciginda toplansin (is parcaciginda toplanirsa her biri ~1 sn takilir)
         router.setting_set("disabled_modules", [])
         router.setting_set("screen_access", True)
         router.setting_set("pc_control", True)
@@ -844,10 +847,12 @@ class Kripto(PanelTestBase):
         txt = m.t.get("1.0", "end")
         self.assertIn("RSI", txt)
         self.assertIn("tavsiyesi değildir", txt)
-        self.assertEqual(len([i for i in m.cv.find_all() if m.cv.type(i) == "line"]), 3)   # fiyat + SMA20 + SMA50
+        def chart_parts():
+            return (len(m.cv.find_withtag("price")), len(m.cv.find_withtag("sma")))
+        self.assertEqual(chart_parts(), (1, 2))                   # fiyat + SMA20 + SMA50 (izgara/RSI ayri etiketli)
         m.cv.delete("all")
         m.invoke("chart")
-        self.assertEqual(len([i for i in m.cv.find_all() if m.cv.type(i) == "line"]), 3)
+        self.assertEqual(chart_parts(), (1, 2))
         m.invoke("risk")
         self.assertIn("RİSK DÜZEYİ", m.t.get("1.0", "end"))
 
@@ -1079,9 +1084,12 @@ class ModulYoneticisi(PanelTestBase):
         class FakeProc:
             def __init__(self):
                 self.killed = False
+                self.started = False
 
             @property
             def stdout(self):
+                self.started = True
+
                 def gen():
                     for i in range(100):
                         if gate.wait(0.05):
@@ -1097,8 +1105,18 @@ class ModulYoneticisi(PanelTestBase):
         fp = FakeProc()
         with mock.patch("subprocess.Popen", return_value=fp):
             m.invoke("run_tests")
-            time.sleep(0.3)
+            for _ in range(100):                                  # is parcacigi sureci baslatana kadar bekle; Tk islensin diye update()
+                if fp.started:
+                    break
+                self.root.update()
+                time.sleep(0.05)
+            time.sleep(0.1)
             m.invoke("stop_tests")
+            for _ in range(60):                                   # is parcacigi iptali gorup sureci oldurene kadar bekle (yaris yok)
+                if fp.killed:
+                    break
+                self.root.update()
+                time.sleep(0.05)
             gate.set()
             self.settle()
         self.assertTrue(fp.killed)

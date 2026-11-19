@@ -4,7 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import tkinter as tk
 
-from . import kit
+from . import kit, viz
 from .base import Module
 from .m_home import tk_row
 from .theme import DIM, PANEL2
@@ -45,8 +45,10 @@ class MemoryModule(Module):
         cb.bind("<<ComboboxSelected>>", lambda _e: self.refresh())
         self.button(top, "refresh", "Yenile", self.refresh)
 
+        self.graph = viz.NodeGraph(f, 210, bellek.KIND_TR, on_pick=self._graph_pick)
+        self.graph.pack(fill="x", padx=12, pady=(6, 0))
         fr, self.tv = kit.tree(f, [("id", "#", 32), ("tur", "Tür", 58), ("metin", "Kayıt", 200), ("onem", "Önem", 42),
-                                   ("kaynak", "Kaynak", 56)], height=11)
+                                   ("kaynak", "Kaynak", 56)], height=6)
         fr.pack(fill="both", expand=True, padx=12, pady=6)
         self.tv.bind("<<TreeviewSelect>>", lambda _e: self._on_select())
 
@@ -92,6 +94,7 @@ class MemoryModule(Module):
                     items += self.bellek.list_items("task", "done", 50)
             self.tv.delete(*self.tv.get_children())
             self.rows.clear()
+            self.graph.set_items(items)
             for r in items:
                 tur = self.bellek.KIND_TR.get(r["kind"], r["kind"]) + (" ✔" if r.get("status") == "done" else "")
                 iid = self.tv.insert("", "end", values=(r["id"], tur, r["text"], r["importance"], r["source"]))
@@ -109,6 +112,15 @@ class MemoryModule(Module):
         r = self._sel()
         if r:
             self.text.set(r["text"])
+            self.graph.select_id(r["id"])
+
+    def _graph_pick(self, rec: dict) -> None:
+        """Graftaki dugume tiklayinca listede ayni kaydi sec."""
+        for iid, r in self.rows.items():
+            if r["id"] == rec["id"]:
+                self.tv.selection_set(iid)
+                self.tv.see(iid)
+                break
 
     # ---- eylemler
     def add(self):

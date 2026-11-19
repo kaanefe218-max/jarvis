@@ -4,7 +4,7 @@ from __future__ import annotations
 import tkinter as tk
 import webbrowser
 
-from . import kit
+from . import kit, viz
 from .base import Module
 from .m_home import tk_row
 from .theme import BAD, CYAN, DIM, GOOD, PANEL2, WARN, WHITE
@@ -56,8 +56,10 @@ class CryptoModule(Module):
         self.button(r, "analysis", "Teknik analiz başlat", self.start_analysis, "primary")
         self.button(r, "chart", "Grafik göster", self.show_chart)
         self.button(r, "risk", "Risk raporunu aç", self.show_risk)
-        self.cv = tk.Canvas(c, width=380, height=170, bg="#03080c", highlightthickness=1, highlightbackground="#143743")
+        self.cv = tk.Canvas(c, width=380, height=214, bg="#03080c", highlightthickness=1, highlightbackground="#143743")
         self.cv.pack(padx=10, pady=(0, 6))
+        self.cv.bind("<Configure>", lambda _e: self.draw_chart() if not self.report else None)
+        self.draw_chart()
         box, self.t = kit.text_box(c, 9)
         box.pack(fill="x", padx=10)
         kit.lbl(c, self.ka.DISCLAIMER, 8, WARN, bg=PANEL2, wraplength=360, justify="left").pack(anchor="w", padx=12, pady=(4, 8))
@@ -147,23 +149,51 @@ class CryptoModule(Module):
         c = self.cv
         c.delete("all")
         if not self.report:
+            viz.empty_state(c, "Grafik için bir coin seç", "Teknik analiz başlatınca fiyat, SMA ve RSI burada çizilir.")
             return
         s = [p for _, p in self.report["series"]]
         if len(s) < 3:
             return
-        W, H, pad = 380, 170, 12
+        W, H, pad = 380, 214, 12
+        PH = 160                                              # fiyat alani yuksekligi; altinda RSI seridi
         lo, hi = min(s), max(s)
         span = (hi - lo) or 1.0
 
         def xy(i, v):
-            return pad + (W - 2 * pad) * i / (len(s) - 1), H - pad - (H - 2 * pad) * (v - lo) / span
+            return pad + (W - 2 * pad) * i / (len(s) - 1), 22 + (PH - 30) * (1 - (v - lo) / span)
 
+        for k in range(5):                                    # ince izgara
+            y = 22 + (PH - 30) * k / 4
+            c.create_line(pad, y, W - pad, y, fill="#0b2029", tags="grid")
+        for k in range(7):
+            x = pad + (W - 2 * pad) * k / 6
+            c.create_line(x, 22, x, PH - 8, fill="#0b2029", tags="grid")
         pts = [xy(i, v) for i, v in enumerate(s)]
-        c.create_line(*[co for p in pts for co in p], fill=CYAN, width=2)
+        c.create_polygon([(pts[0][0], PH - 8)] + pts + [(pts[-1][0], PH - 8)], fill="#0b2e3a", outline="", tags="area")
+        c.create_line(*[co for p in pts for co in p], fill=CYAN, width=2, tags="price")
         for n, col in ((20, GOOD), (50, WARN)):                      # SMA katmanlari
             if len(s) >= n:
                 ma = [sum(s[i - n + 1:i + 1]) / n for i in range(n - 1, len(s))]
-                c.create_line(*[co for j, v in enumerate(ma) for co in xy(j + n - 1, v)], fill=col, width=1)
-        c.create_text(pad, 4, anchor="nw", fill=DIM, font=("Segoe UI", 8),
-                      text=f"{self.kripto.fmt_usd(hi)}   (mavi: fiyat · yeşil: SMA20 · sarı: SMA50)")
-        c.create_text(pad, H - 4, anchor="sw", fill=DIM, font=("Segoe UI", 8), text=self.kripto.fmt_usd(lo))
+                c.create_line(*[co for j, v in enumerate(ma) for co in xy(j + n - 1, v)], fill=col, width=1, tags="sma")
+        lx, ly = pts[-1]
+        c.create_oval(lx - 3, ly - 3, lx + 3, ly + 3, fill="#ffffff", outline=CYAN, tags="last")
+        c.create_text(W - pad, 4, anchor="ne", fill=DIM, font=("Consolas", 7), text=f"MAKS {self.kripto.fmt_usd(hi)}")
+        c.create_text(W - pad, PH - 2, anchor="se", fill=DIM, font=("Consolas", 7), text=f"MİN {self.kripto.fmt_usd(lo)}")
+        c.create_text(pad, 4, anchor="nw", fill=CYAN, font=("Consolas", 7, "bold"),
+                      text=f"FİYAT  {self.kripto.fmt_usd(s[-1])}   ■SMA20 ■SMA50")
+        # RSI(14): yalniz gercek fiyat serisinden hesaplanir
+        if len(s) > 15:
+            g = [max(0.0, s[i] - s[i - 1]) for i in range(1, len(s))]
+            l_ = [max(0.0, s[i - 1] - s[i]) for i in range(1, len(s))]
+            rsi = []
+            for i in range(13, len(g)):
+                ag, al = sum(g[i - 13:i + 1]) / 14, sum(l_[i - 13:i + 1]) / 14
+                rsi.append(100.0 if al == 0 else 100 - 100 / (1 + ag / al))
+            top, bot = PH + 6, H - 6
+            for lvl, col in ((70, "#3a1c1c"), (30, "#12301f")):
+                y = bot - (bot - top) * lvl / 100
+                c.create_line(pad, y, W - pad, y, fill=col, dash=(2, 3), tags="rsi_grid")
+            rp = [(pad + (W - 2 * pad) * (i + 14) / (len(s) - 1), bot - (bot - top) * v / 100) for i, v in enumerate(rsi)]
+            if len(rp) > 1:
+                c.create_line(*[co for p in rp for co in p], fill="#7aa7ff", width=1, tags="rsi")
+            c.create_text(pad, PH, anchor="nw", fill="#7aa7ff", font=("Consolas", 7), text=f"RSI {rsi[-1]:.0f}" if rsi else "RSI")

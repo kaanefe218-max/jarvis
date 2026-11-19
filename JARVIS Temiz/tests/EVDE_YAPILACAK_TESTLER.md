@@ -89,6 +89,14 @@ Otomatik testler düğmelerin doğru fonksiyonu çağırdığını doğruladı; 
 - [ ] Araçlar (ses 30, panel aç, hafıza, ekrana bak) 3.8'de de doğru çalışıyor mu?
 - [ ] Uzun sohbette (10+ dk) "kota doldu" ya da sık bağlantı yenileme olursa JARVIS 3.1 → 2.5'e düşer; log'da "kota doldu ... modeline geciliyor" satırı çıkar.
 
+## 3g. Holografik arayüz — gerçek ekranda göz ile
+- [ ] Bir modülü açınca pencere "parçalar birleşerek" açılıyor mu, hızlı ve akıcı mı (takılma yok)? Kapat / küçült / geri al düğmeleri çalışıyor mu?
+- [ ] Hafıza: düğüm ağı kayıtlarını gösteriyor mu, düğüme tıklayınca listede seçiliyor mu? Görevler: akış zinciri; Shorts: zaman çizelgesi; Kripto: grafik + RSI.
+- [ ] Ayarlar > Görsel efektler: "düşük" seçince animasyonlar kapanıyor mu, bilgisayar daha rahat mı? "yüksek"te CPU/GPU kullanımı kabul edilebilir mi (Görev Yöneticisi)?
+- [ ] Çekirdeğin yanındaki etiketler (MİKROFON %, MODEL, MESAJ, AÇIK KALMA) doğru mu? Konuşurken çekirdek eskisi gibi tepki veriyor mu?
+- [ ] Onay penceresi (ör. Hafızadan kayıt sil) holografik çerçeveyle açılıyor, Onayla / Vazgeç / Esc çalışıyor mu?
+- [ ] Farklı ekran ölçeklerinde (%100 / %125 / %150) düzen taşmıyor mu?
+
 ## 3f. Kararlılık (iPhone gibi)
 - [ ] JARVIS.bat'a **iki kez** çift tıkla → ikinci seferde "JARVIS zaten açık" demeli, ikinci pencere açılmamalı.
 - [ ] Çalışırken Görev Yöneticisi'nden `pythonw.exe` (jarvis) sonlandır → ≈2-3 sn içinde JARVIS **kendiliğinden yeniden açılmalı**.

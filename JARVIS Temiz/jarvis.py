@@ -2063,6 +2063,63 @@ class App:
             self._particle_key = key
         c.create_image(cx, cy, image=self._particle_photo)
 
+    @staticmethod
+    def _fx_level() -> int:
+        """Efekt kalitesi (ayarlar.json 'fx_quality': yuksek/orta/dusuk) -> 2/1/0."""
+        try:
+            from panel import hud
+            return hud.FX.refresh()
+        except Exception:  # noqa: BLE001
+            return 2
+
+    def _draw_orbits(self, c, cx, cy, r, t):
+        """Cekirdegin cevresinde cok yavas donen, derinlik veren egik holografik yorungeler (kalite dusukse cizilmez)."""
+        if self._fx_level() < 1:
+            return
+        orbit = ((1.36, 0.30, 0.016, "#17454f", 0.0, "#ff9a3c"), (1.52, 0.20, -0.011, "#123b46", 1.7, "#9af0fa"),
+                 (1.24, 0.46, 0.024, "#1d5a68", 3.1, "#9af0fa"))
+        for k, (scale, tilt, speed, col, ph, dot) in enumerate(orbit):
+            a = t * speed + ph
+            rx = r * scale
+            ry = rx * tilt
+            ca, sa = math.cos(a), math.sin(a)
+            pts = []
+            for i in range(0, 73):
+                th = 2 * math.pi * i / 72
+                x, y = rx * math.cos(th), ry * math.sin(th)
+                pts += [cx + x * ca - y * sa, cy + x * sa + y * ca]
+            c.create_line(*pts, fill=col, width=1)
+            th = t * (0.22 + 0.07 * k) + ph
+            x, y = rx * math.cos(th), ry * math.sin(th)
+            px, py = cx + x * ca - y * sa, cy + x * sa + y * ca
+            c.create_oval(px - 3, py - 3, px + 3, py + 3, fill=dot, outline="")
+            c.create_oval(px - 6, py - 6, px + 6, py + 6, outline=col)
+
+    def _draw_callouts(self, c, cx, cy, r, xmin, xmax):
+        """Cekirdegin yanindaki teknik etiketler: yalniz GERCEK degerler (mikrofon seviyesi, model, mesaj sayisi, acik kalma)."""
+        if self._fx_level() < 1:
+            return
+        core = self.core
+        mic = "KAPALI" if core.muted else f"{min(100.0, core.mic_level / 30):.0f}%"
+        model = (self.model_lbl.cget("text") or "—")[:24]
+        up = int(time.monotonic() - self.t0)
+        items = ((-40, "MİKROFON", mic), (40, "MODEL", model), (140, "KONUŞMA", f"{len(self.history)} MESAJ"),
+                 (-140, "AÇIK KALMA", f"{up // 3600:02d}:{up % 3600 // 60:02d}:{up % 60:02d}"))
+        for ang, label, val in items:
+            a = math.radians(ang)
+            right = math.cos(a) > 0
+            x0, y0 = cx + math.cos(a) * r * 1.12, cy + math.sin(a) * r * 1.12
+            x1, y1 = cx + math.cos(a) * r * 1.46, cy + math.sin(a) * r * 1.34
+            x2 = x1 + (40 if right else -40)
+            tx = x2 + (6 if right else -6)
+            if (right and tx + 130 > xmax) or (not right and tx - 130 < xmin):
+                continue                                           # dar pencerede yan panellere binmesin
+            c.create_line(x0, y0, x1, y1, x2, y1, fill="#1f5a68")
+            c.create_oval(x0 - 2, y0 - 2, x0 + 2, y0 + 2, fill="#68ddeb", outline="")
+            anchor = "w" if right else "e"
+            c.create_text(tx, y1 - 9, text=label, anchor=anchor, fill="#648390", font=("Consolas", 8))
+            c.create_text(tx, y1 + 7, text=val, anchor=anchor, fill="#68ddeb", font=("Consolas", 10, "bold"))
+
     def _draw_ring(self, c, cx, cy, r, i, name):
         """Yuvarlak sistem gostergesi: ince iz + degere gore dolan yay + ortada yuzde + altta ad. Degerler yumusakca akar."""
         target = self._sys_pct[i]
@@ -2113,11 +2170,17 @@ class App:
         c.create_image(0, 0, image=self._background_photo, anchor="nw")
         # Panel golgesi, koyu yuzey ve ust kenar vurgusu.
         def panel(x1, y1, x2, y2):
-            c.create_rectangle(x1 + 5, y1 + 8, x2 + 5, y2 + 8,
-                               fill="#010304", outline="")
-            c.create_rectangle(x1, y1, x2, y2,
-                               fill="#061116", outline="#173943", width=1)
-            c.create_line(x1 + 1, y1 + 1, x2 - 1, y1 + 1, fill="#28515b", width=1)
+            # holografik yuzey: golge, pahli kose, ince ic cerceve, ust isik cizgisi ve kose parantezleri
+            ch = 14
+            c.create_polygon(x1 + 5, y1 + 8, x2 - ch + 5, y1 + 8, x2 + 5, y1 + ch + 8, x2 + 5, y2 + 8,
+                             x1 + ch + 5, y2 + 8, x1 + 5, y2 - ch + 8, fill="#010304", outline="")
+            c.create_polygon(x1, y1, x2 - ch, y1, x2, y1 + ch, x2, y2, x1 + ch, y2, x1, y2 - ch,
+                             fill="#061116", outline="#173943", width=1)
+            c.create_line(x1 + 5, y1 + 5, x2 - ch - 3, y1 + 5, x2 - 5, y1 + ch + 2, x2 - 5, y2 - 5,
+                          x1 + ch + 3, y2 - 5, x1 + 5, y2 - ch - 2, x1 + 5, y1 + 5, fill="#0d252d")
+            c.create_line(x1 + 1, y1 + 1, x2 - ch, y1 + 1, fill="#28515b", width=1)
+            for bx, by, dx, dy in ((x1, y1, 1, 1), (x2, y2, -1, -1)):
+                c.create_line(bx, by + dy * 18, bx, by, bx + dx * 18, by, fill="#3fbfd2", width=2)
 
         # Sol panel: saat + 4 yuvarlak sistem gostergesi (CPU, RAM, DISK, PIL) + ses baglantisi
         rr = 38 if h >= 640 else 28
@@ -2160,6 +2223,8 @@ class App:
                       font=("Consolas", 10))
 
         self._draw_film_core(c, center, cy, radius, t)
+        self._draw_orbits(c, center, cy, radius, t)
+        self._draw_callouts(c, center, cy, radius, left + 273, right - 14)
          # Sagdaki bilgi paneli mevcut ozelliklerle sinirli.
         # Sagdaki bilgi paneli mevcut ozelliklerle sinirli.
         c.create_text(right, 48, text="B A Ğ L A N T I", anchor="w",

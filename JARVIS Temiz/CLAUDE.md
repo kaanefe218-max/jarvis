@@ -149,6 +149,24 @@ Testler: `TEST_CALISTIR.bat` (`tests/`: regresyon + Gemini kodu korunuyor mu + h
 Gerçek mikrofon/ekran gerektirenler: `tests/EVDE_YAPILACAK_TESTLER.md`. Canlı gecikme: `tests/canli_gecikme_testi.py [klasör]`,
 çevrimdışı maliyet: `tests/performans_olcumu.py [eski klasör]`.
 
+## Holografik arayüz (2026-11-19; `panel/hud.py`, `panel/viz.py`)
+Geri dönüş: git etiketi `geri-donus-holografik-oncesi` + zip `%APPDATA%\JARVIS Temiz\yedek\holografik-oncesi.zip`.
+**Teknoloji kararı:** tkinter'da kalındı (canvas ile çizim). Three.js/WebGL/React'e geçmek ayrı bir web motoru + Python köprüsü ister; çalışan sesli
+çekirdeği ve 245+ testi riske atar, yeni bağımlılık getirir. Gerçek saydamlık yok → "cam" his katmanlı koyu tonlar + ince çizgilerle verilir.
+| Parça | Ne yapar |
+|---|---|
+| `hud.FX` | Efekt kalitesi (`ayarlar.json` → `fx_quality`: yüksek/orta/düşük; Ayarlar panelinde "Görsel efektler"). Düşük: animasyon yok, boşta hiçbir şey hareket etmez, ana ekranda yörünge/etiket çizilmez. Orta: etkileşim animasyonları var, boşta tarama çizgisi yok. Testler `JARVIS_NO_ANIM=1` ile animasyonu tek adıma indirir (`FX.forced` ile açılır) |
+| `hud.anim()` | Kısa, iptal edilebilir animasyon (`after`, ≤50 kare/sn, ease-out). Kalite düşükse step(1.0)+done anında çağrılır |
+| `hud.HoloWindow` | Sağdaki modül penceresinin kromu: pahlı çok katmanlı kenar, köşe parantezleri, cetvel çizgili başlık, küçült / geri al / kapat denetimleri (canvas hit-test), açılış (kenarlar çizilir, parantezler yerine oturur, içerik yukarıdan açılır ~360 ms), kapanış (~170 ms), modül geçişinde içerik "yüklenir" (~140 ms), başarı/hata/uyarı ışığı (`panel.message` kind), meşgul göstergesi (modül `is_busy`), yüksek kalitede 7 sn'de bir tarama çizgisi. `ControlPanel.host` artık bu; içerik `host.inner`'da |
+| `panel/viz.py` | `GlowBar` (kit.progress), `LiveBar` (geçmişli canlı ölçüm: Sistem, Bilgisayar, Sohbet mikrofon), `NodeGraph` (Hafıza düğüm ağı: ortak kelimeli kayıtlar bağlanır, hover/tıkla listeyle senkron), `FlowChain` (Görevler: akış zinciri, çalışan görevde akan noktalar), `Timeline` (Shorts: dikkat eğrisi + anlar + cetvel, tıkla seç). Hepsi GERÇEK veriyle; veri yoksa boş durum yazısı. Kripto grafiği: ızgara, alan, SMA20/50, RSI(14) (gerçek seriden) |
+| `kit` | Holografik `card` (köşe parantezleri, ▌ başlık çizgisi), `btn` hover/basma geçişi, onay penceresi (`confirm_dialog`) holografik çerçeveli ve animasyonlu açılır |
+| `jarvis.py` | `panel()` pahlı/parantezli yüzey, `_draw_orbits` (3 eğik yavaş yörünge + dolanan nokta), `_draw_callouts` (MİKROFON seviyesi, MODEL, MESAJ sayısı, AÇIK KALMA: yalnız gerçek değerler; dar pencerede yan panellere binen etiket atlanır). Çekirdek çizimi (`_draw_film_core`, `_core_hud`) AYNEN korundu |
+Ölçüm (1900x1000, ekran dışı gerçek pencere, `tests/holo_performans.py`): ana ekran çizimi eski 6,7 ms → yeni yüksek 8,3 / orta 8,5 / düşük 6,8 ms;
+panel açılış animasyonu ≈55 kare/sn. Dikkat: Tk `Variable.__del__` iş parçacığında çalışırsa ana döngü yokken her biri ~1 sn takılır; testlerde
+`gc.collect()` ana iş parçacığında yapılır (PanelTestBase.tearDown).
+Yapılmayanlar / sınırlar: Studio (`studio/ui.py`) ve Hafıza (`bellek_ui.py`) AYRI pencereleri henüz eski görünümde (yalnız renk teması); Windows
+başlık çubuğu olan alt pencereler holografik kromlu değil; gerçek GPU kullanımı ölçülmedi (tkinter yazılım çizimi, CPU).
+
 ## Kontrol Paneli (`panel/` paketi; ana HUD'un üstüne, çekirdeğe dokunmadan)
 Geri dönüş etiketi: `geri-donus-panel-oncesi`. **Arayüz düzeni (2026-11-19):** alt çubukta yalnızca MİKROFON, KAMERA, **⚙ AYARLAR (F2)**
 ve KAPAT var. AYARLAR düğmesi (`panel.settings_btn`) bir **açılır menü** açar: 13 modül (durum noktalı) + Shorts Stüdyosu penceresi,

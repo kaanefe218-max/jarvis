@@ -8,7 +8,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import kit
+from . import kit, viz
 from .base import Module
 from .m_home import tk_row
 from .theme import BAD, CYAN, DIM, GOOD, PANEL2, STATUS_COLORS, WARN, WHITE
@@ -73,7 +73,7 @@ class SystemModule(Module):
         for key, title in (("cpu", "CPU"), ("ram", "RAM"), ("gpu", "GPU"), ("vram", "GPU belleği"), ("disk", "Disk (C:)")):
             r = tk_row(c)
             kit.lbl(r, title, 9, WHITE, bg=PANEL2, width=11, anchor="w").pack(side="left")
-            pb = kit.progress(r)
+            pb = viz.LiveBar(r)
             pb.pack(side="left", fill="x", expand=True, padx=6)
             lab = kit.lbl(r, "-", 9, DIM, bg=PANEL2, width=18, anchor="e")
             lab.pack(side="right")

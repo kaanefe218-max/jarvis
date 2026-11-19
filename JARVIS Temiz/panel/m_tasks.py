@@ -6,7 +6,7 @@ devre disi ve 'Henüz kullanılamıyor' yazar. Burada gercek olan: panelden basl
 """
 from __future__ import annotations
 
-from . import kit
+from . import kit, viz
 from .base import Module
 from .m_home import tk_row
 from .tasks import TASKS
@@ -40,6 +40,11 @@ class TasksModule(Module):
             self.disabled_button(tk_row(c), key, text)       # her pasif dugme kendi satirinda (metin kesilmesin)
         kit.lbl(c, "Otonom görev motoru geliştirilince burası açılacak.", 8, DIM, bg=PANEL2).pack(anchor="w", padx=12, pady=(0, 8))
 
+        c = kit.card(f, "Görev akışı")
+        c.pack(fill="x", padx=12, pady=6)
+        self.flow = viz.FlowChain(c)
+        self.flow.pack(fill="x", padx=10, pady=(0, 8))
+
         c = kit.card(f, "Arka plan işleri")
         c.pack(fill="both", expand=True, padx=12, pady=6)
         fr, self.tv = kit.tree(c, [("mod", "Modül", 80), ("label", "İş", 150), ("state", "Durum", 80),
@@ -55,6 +60,8 @@ class TasksModule(Module):
         self.tv.delete(*self.tv.get_children())
         self.rows.clear()
         items = list(TASKS.running()) + (TASKS.finished(30) if self.show_done else [])
+        flow = [{"label": t.label, "module": t.module, "state": t.state, "pct": t.progress, "elapsed": t.elapsed}
+                for t in items[:10]]
         for t in items:
             iid = self.tv.insert("", "end", values=(t.module, t.label, STATE_TR.get(t.state, t.state),
                                                     f"{t.progress:.0f}", f"{t.elapsed:.0f} sn"))
@@ -65,8 +72,11 @@ class TasksModule(Module):
                 iid = self.tv.insert("", 0, values=("shorts", f"Studio: {STUDIO.stage}", "çalışıyor" if STUDIO.busy else "bitti",
                                                     f"{STUDIO.pct:.0f}", ""))
                 self.rows[iid] = "studio"
+                flow.insert(0, {"label": f"Studio: {STUDIO.stage}", "module": "shorts",
+                                "state": "running" if STUDIO.busy else "done", "pct": STUDIO.pct, "elapsed": 0})
         except Exception:  # noqa: BLE001
             pass
+        self.flow.set_rows(flow)
 
     def cancel_sel(self):
         s = self.tv.selection()

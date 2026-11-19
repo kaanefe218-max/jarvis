@@ -4,7 +4,7 @@ from __future__ import annotations
 import datetime as dt
 from pathlib import Path
 
-from . import kit
+from . import kit, viz
 from .base import Module
 from .m_home import tk_row
 from .theme import DIM, PANEL2, WHITE
@@ -37,7 +37,10 @@ class ChatModule(Module):
         self.button(r2, "new", "Yeni sohbet", self.new_chat, "danger")
         self.button(r2, "export", "Geçmişi dışa aktar", self.export_history)
         self.l_state = kit.lbl(c, "", 9, DIM, bg=PANEL2)
-        self.l_state.pack(anchor="w", padx=12, pady=(2, 10))
+        self.l_state.pack(anchor="w", padx=12, pady=(2, 4))
+        kit.lbl(c, "MİKROFON SEVİYESİ", 7, "#456572", True, bg=PANEL2).pack(anchor="w", padx=12)
+        self.mic_bar = viz.LiveBar(c)
+        self.mic_bar.pack(fill="x", padx=10, pady=(0, 10))
 
         h = kit.card(f, "Sohbet geçmişi")
         h.pack(fill="both", expand=True, padx=12, pady=(6, 10))
@@ -88,6 +91,10 @@ class ChatModule(Module):
         core = self.app.core
         self.btn_mic.configure(text="○ Mikrofon KAPALI" if core.muted else "● Mikrofon AÇIK")
         self.l_state.configure(text=f"Durum: {'SESSİZ' if core.muted else self.app.status}")
+        try:
+            self.mic_bar["value"] = 0 if core.muted else min(100.0, float(getattr(core, "mic_level", 0)) / 3000 * 100)
+        except (TypeError, ValueError):
+            pass
         hist = self.app.history
         if len(hist) != self._shown:
             self._shown = len(hist)

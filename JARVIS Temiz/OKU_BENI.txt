@@ -14,6 +14,9 @@ AÇMAK: JARVIS.bat dosyasına çift tıkla.
 - Güncel bilgi (haber, döviz, maç) için internette arar (yeni Gemini 3.8 modelinde kendi web aracıyla, eskisinde Google araması).
 - Sorun olursa JARVIS_KONSOL.bat ile aç; hata orada görünür.
 
+GÖRÜNÜM: Paneller holografik pencere olarak açılır (sağ üstte küçült / geri al / kapat). Ayarlar > "Görsel efektler"den kaliteyi
+  yüksek / orta / düşük seç (zayıf bilgisayarda "düşük": animasyon yok). Çekirdeğin çevresindeki etiketler gerçek değerleri gösterir.
+
 KONTROL PANELİ: alt çubuktaki ⚙ AYARLAR (F2) düğmesi (ya da "paneli aç" de) bir menü açar: 13 modül (Ana Sayfa, Sohbet, Hafıza,
   Bilgisayar, Ekran, Araştırma, Görevler, Shorts, Kripto, Hatırlatıcılar, Sistem, Ayarlar, Modül Yöneticisi) + Studio, Hafıza
   penceresi, API anahtarı. Menü ekranda yer kaplamaz; seçince sağda paneli açılır. Solda CPU/RAM/DİSK/PİL yuvarlak göstergeler. Tüm düğmeler gerçek işlevlere bağlı; silme gibi riskli işlerde onay penceresi çıkar. F11: tam ekran ↔ pencere.
