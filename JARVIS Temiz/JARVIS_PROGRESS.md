@@ -8,6 +8,7 @@ Her kayıt: ne değişti · neden · hangi dosyalar · hangi testler · sonuç �
 - Son durum: 279 test OK, etiket `kararli-2026-11-19-holografik`, commit `c2c16a8`.
 
 ## 2026-11-19 — Otonom geliştirme oturumu
+- **Kullanıcı denemesinden sonra `gelistirme/otonom` → `fix/akici-konusma` birleştirildi (fast-forward, d2d8a81, etiket `kararli-2026-11-19-otonom`).** Gerçek donanım kontrolleri hâlâ `EVDE_YAPILACAK_TESTLER.md` §3f-3h'de.
 - Dal `gelistirme/otonom`, geri dönüş etiketi `geri-donus-otonom-oncesi`, kararlı etiket `kararli-2026-11-19-holografik`. Plan/belgeler oluşturuldu (47e6ad1).
 
 ### T1 — Bütünlük testleri (2313833)

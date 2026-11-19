@@ -14,8 +14,8 @@ Rastgele özellik yığmak hedef değil; her iş ölçülebilir fayda üretmeli 
 8. Doğrulanmayan şey "başarılı" yazılmaz. Gerçek mikrofon/ekran/donanım gerektirenler `tests/EVDE_YAPILACAK_TESTLER.md`'de.
 
 ## Çalışma düzeni
-- Kararlı sürüm: git etiketi `kararli-2026-11-19-holografik` (dal `fix/akici-konusma`). Geliştirme dalı: `gelistirme/otonom`.
-  Kararlıya dönmek: `git checkout fix/akici-konusma`.
+- Kararlı dal: `fix/akici-konusma`. `gelistirme/otonom` kullanıcı onayıyla ona birleştirildi (etiket `kararli-2026-11-19-otonom`). Önceki kararlı: `kararli-2026-11-19-holografik`.
+  Yeni işler için `gelistirme/<konu>` dalı aç; geri dönüş: ilgili etikete `git checkout`.
 - Her iş: incele → küçük değişiklik → ilgili test → tam paket (`python -m unittest discover -s tests`) → commit → bu belgeleri güncelle.
 - Aynı başarısız girişim 3 kez denenir; sonra `JARVIS_KNOWN_ISSUES.md`'ye yazılır, başka işe geçilir.
 - Her 3 görevde bir kalite denetimi (tekrar kod, gereksiz API çağrısı, bloke işlem, ölü buton, bağımlılık, güvenlik).

@@ -152,7 +152,7 @@ Gerçek mikrofon/ekran gerektirenler: `tests/EVDE_YAPILACAK_TESTLER.md`. Canlı 
 ## Kalıcı çalışma kuralları (otonom geliştirme; ayrıntı `JARVIS_MASTER_PLAN.md`)
 - Oturum başında `JARVIS_NEXT_TASKS.md`, `JARVIS_PROGRESS.md`, `JARVIS_KNOWN_ISSUES.md` oku; biten işi tekrarlama; iş bitince bu belgeleri güncelle.
 - Gemini Live ses kodu (`Speaker`, `BargeDetector`, `BargeGate`, `Core.live_config`, `Core._session`) `tests/test_sesler.py` hash testiyle korunur; değiştirmek bilinçli karardır (hash dosyasını güncelle, gerekçeyi yaz).
-- Geliştirme dalı `gelistirme/otonom`; kararlı sürüm etiketi `kararli-2026-11-19-holografik`. Önce test, sonra commit; tam paket yeşil değilse commit yok.
+- Ana (kararlı) dal `fix/akici-konusma`. Yeni işler `gelistirme/<konu>` dalında yapılır, tam paket yeşil olunca kullanıcı onayıyla birleştirilir. Etiketler: `kararli-2026-11-19-holografik` (otonom işler öncesi), `kararli-2026-11-19-otonom` (kullanıcı denemesi sonrası birleşen sürüm, d2d8a81). Önce test, sonra commit; tam paket yeşil değilse commit yok.
 - Onay gerektirenler (kalıcı silme, mesaj/e-posta/yayın, ödeme/finansal işlem, ücretli API, güvenlik ayarı) asla onaysız yapılmaz; `JARVIS_NEXT_TASKS.md`'ye "Onay bekliyor" yaz.
 - Otonom görev motoru yalnız `ajan.SAFE_STEPS` beyaz listesini çalıştırır; listeye araç eklemek bilinçli kod değişikliği + test ister.
 - Yeni bağımlılık eklenirse `tests/test_butunluk.py` bilinen paket listesine bilinçli ekle. Testlerde gerçek `%APPDATA%`, ses ve ağ kullanılmaz (env yalıtımı: `JARVIS_NO_SOUND`, `JARVIS_NO_ANIM`, `JARVIS_AJAN_FILE`...).
