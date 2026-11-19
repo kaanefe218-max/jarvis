@@ -18,10 +18,14 @@ import bellek  # noqa: E402
 
 
 def fresh():
+    """Temiz veritabani. bellek baska bir test modulunce once iceri alinmis olabilir: DB yolu ortam degiskeninden degil, modulden okunur."""
     bellek.close()
-    for f in os.listdir(_TMP):
-        if f.startswith("t.db"):
-            os.remove(os.path.join(_TMP, f))
+    db = os.path.abspath(str(bellek.DB_PATH))
+    assert "JARVIS Temiz" not in db, "test GERCEK hafiza veritabanina dokunamaz: " + db
+    folder, name = os.path.dirname(db), os.path.basename(db)
+    for f in os.listdir(folder):
+        if f.startswith(name):
+            os.remove(os.path.join(folder, f))
 
 
 class Temel(unittest.TestCase):

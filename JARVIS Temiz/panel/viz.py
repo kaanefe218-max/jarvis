@@ -326,7 +326,8 @@ class FlowChain(tk.Canvas):
             self.create_text(x, y, text=glyph, fill=col if r["state"] != "running" else WHITE,
                              font=("Consolas", 8 if glyph.isdigit() else 10, "bold"))
             self.create_text(x + 28, y - 7, text=str(r["label"])[:44], anchor="w", fill=WHITE, font=("Segoe UI", 9))
-            tag = {"running": "ÇALIŞIYOR", "done": "TAMAMLANDI", "error": "HATA", "cancelled": "İPTAL"}.get(r["state"], r["state"])
+            tag = {"running": "ÇALIŞIYOR", "done": "TAMAMLANDI", "error": "HATA", "cancelled": "İPTAL / ATLANDI",
+                   "pending": "BEKLİYOR"}.get(r["state"], r["state"])
             self.create_text(x + 28, y + 9, text=f"{str(r.get('module', '')).upper()}  ·  {tag}  ·  {r.get('elapsed', 0):.0f} sn",
                              anchor="w", fill=col if r["state"] != "done" else DIM, font=("Consolas", 7))
 

@@ -8,4 +8,29 @@ Her kayıt: ne değişti · neden · hangi dosyalar · hangi testler · sonuç �
 - Son durum: 279 test OK, etiket `kararli-2026-11-19-holografik`, commit `c2c16a8`.
 
 ## 2026-11-19 — Otonom geliştirme oturumu
-- Dal `gelistirme/otonom`, geri dönüş etiketi `geri-donus-otonom-oncesi`. Plan/belgeler oluşturuldu.
+- Dal `gelistirme/otonom`, geri dönüş etiketi `geri-donus-otonom-oncesi`, kararlı etiket `kararli-2026-11-19-holografik`. Plan/belgeler oluşturuldu (47e6ad1).
+
+### T1 — Bütünlük testleri (2313833)
+Ne: `tests/test_butunluk.py` (tüm .py derlenir, modüller import edilir, bilinmeyen 3. taraf bağımlılık yok, kullanılmayan import sayısı ≤25, araç bildirimi↔işleyici uyumu (HANDLERS'ta olmayanlar Core'da işlenmeli),
+araç tanımı boyutu <60k, hiçbir panel butonu komutsuz değil, pasif butonlar "Henüz kullanılamıyor" der). Neden: ölü/uyumsuz kodu otomatik yakalamak. Değişen: 20 dosyada 43 kullanılmayan import silindi.
+Test: 290 OK. Kalan: yok.
+
+### T2 — Arayüz ses efektleri (c4460b8)
+Ne: `sesler.py` (numpy ile üretilen open/close/click/boot/shutdown/scan/ok/err; winsound ayrı iş parçacığı; Gemini konuşurken çalmaz; hız sınırı; seviye eğrisi + tepe sınırı %55).
+Bağlantılar: panel aç/kapa (`shell`), buton basışı (`kit`), başarı/hata mesajı, tarama (research/screen/shorts işleri), açılış/kapanış (`jarvis.App`), Ayarlar > "Arayüz sesleri" (aç-kapa, seviye, dene).
+Ses altyapısı korunumu: `tests/ses_altyapisi_hash.json` (Speaker, BargeDetector, BargeGate, Core.live_config, Core._session kararlı sürümle birebir aynı). Gerçek winsound denemesi: hata yok, `play()` 2 ms.
+Test: `tests/test_sesler.py` 20 test. Kalan: gerçek hoparlörde duyulabilirlik/denge ve mikrofonun sesi duyup duymadığı kullanıcı kontrolü (EVDE §3h).
+
+### T3 — Kaynak testleri · T4 — Shorts çıktı doğrulama (c4460b8)
+`tests/test_kaynak.py`: 60 aç/kapat döngüsü sonrası widget/zamanlayıcı birikmez, animasyonlu hızlı aç-kapa temiz, mesaj seli bellek şişirmez, 500 kare sonrası RSS<+30 MB / iş parçacığı / tuval öğesi sabit.
+`studio/dogrula.py`: 1080x1920, kodek, süre, ses kanalı, tam sessizlik, siyah açılış denetimi (bilgilendirici; `render_one` sonucuna `dogrulama` ve kalite sorunlarına eklenir, render'ı asla bozmaz). `tests/test_studio_dogrula.py` 11 test (gerçek ffmpeg, sentetik klipler).
+
+### T5 — Kalite denetimi #1
+Bulgular/düzeltmeler: (1) `modeller.probe_all` her 15 dk 4 Gemini çağrısı yapıyordu → son 45 dk'da başarılı model atlanır (`_good` TTL), `tests/test_modeller.py` +1 test; (2) 43 ölü import silindi; (3) güvenlik taraması temiz;
+(4) araç tanımı boyutu testle sınırlandı. Açık: `Core`/`App` çok büyük dosya (jarvis.py 2300+ satır) — çalışan kod, bölme riski yüzünden dokunulmadı.
+
+### T8 (v1) — Otonom görev motoru
+Ne: `ajan.py` (SAFE_STEPS beyaz listesi: web_lookup, memory_search, get_weather, sys_info, list_notes/reminders/events/timers, task_manage(list), add_note), plan doğrulama, adım çalıştırma (`router.dispatch`), iptal/duraklat, onay isteyen adımı atlama,
+Gemini ile rapor (yoksa ham sonuç), geçmiş (`ajan_gecmisi.json`, son 15). Panel: Otonom Görevler → hedef girişi, Planla ve çalıştır / Duraklat-Devam / İptal, adım tablosu, rapor, görev akışı zinciri. "Zamanlanmış otomasyon" pasif.
+Gerçek doğrulama: "İstanbul'da hava ve CPU/RAM" → 2 adım (get_weather, sys_info) + Türkçe rapor, 30 sn (soğuk model seçimiyle). Test: `tests/test_ajan.py` 30 test.
+Kalan: sesli başlatma, yeniden planlama, planlı otomasyon.

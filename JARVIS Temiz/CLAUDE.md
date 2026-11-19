@@ -149,6 +149,20 @@ Testler: `TEST_CALISTIR.bat` (`tests/`: regresyon + Gemini kodu korunuyor mu + h
 Gerçek mikrofon/ekran gerektirenler: `tests/EVDE_YAPILACAK_TESTLER.md`. Canlı gecikme: `tests/canli_gecikme_testi.py [klasör]`,
 çevrimdışı maliyet: `tests/performans_olcumu.py [eski klasör]`.
 
+## Kalıcı çalışma kuralları (otonom geliştirme; ayrıntı `JARVIS_MASTER_PLAN.md`)
+- Oturum başında `JARVIS_NEXT_TASKS.md`, `JARVIS_PROGRESS.md`, `JARVIS_KNOWN_ISSUES.md` oku; biten işi tekrarlama; iş bitince bu belgeleri güncelle.
+- Gemini Live ses kodu (`Speaker`, `BargeDetector`, `BargeGate`, `Core.live_config`, `Core._session`) `tests/test_sesler.py` hash testiyle korunur; değiştirmek bilinçli karardır (hash dosyasını güncelle, gerekçeyi yaz).
+- Geliştirme dalı `gelistirme/otonom`; kararlı sürüm etiketi `kararli-2026-11-19-holografik`. Önce test, sonra commit; tam paket yeşil değilse commit yok.
+- Onay gerektirenler (kalıcı silme, mesaj/e-posta/yayın, ödeme/finansal işlem, ücretli API, güvenlik ayarı) asla onaysız yapılmaz; `JARVIS_NEXT_TASKS.md`'ye "Onay bekliyor" yaz.
+- Otonom görev motoru yalnız `ajan.SAFE_STEPS` beyaz listesini çalıştırır; listeye araç eklemek bilinçli kod değişikliği + test ister.
+- Yeni bağımlılık eklenirse `tests/test_butunluk.py` bilinen paket listesine bilinçli ekle. Testlerde gerçek `%APPDATA%`, ses ve ağ kullanılmaz (env yalıtımı: `JARVIS_NO_SOUND`, `JARVIS_NO_ANIM`, `JARVIS_AJAN_FILE`...).
+
+## Arayüz sesleri (`sesler.py`) ve otonom görev (`ajan.py`)
+`sesler.py`: numpy ile üretilen 8 efekt (open, close, click, boot, shutdown, scan, ok, err); `winsound` ayrı iş parçacığında (PyAudio/Speaker/AEC'e dokunmaz);
+`ayarlar.json` → `ui_sound` (varsayılan açık), `ui_sound_volume` (0-100, varsayılan 35); Gemini konuşurken (`status == "KONUŞUYOR"`) çalmaz; hız sınırı; panelde Ayarlar > Arayüz sesleri.
+`ajan.py`: hedef → Gemini planı (katı JSON doğrulama) → `SAFE_STEPS` beyaz listesinden araç adımları (`router.dispatch`) → Gemini raporu; iptal/duraklat; `ajan_gecmisi.json`.
+`studio/dogrula.py`: Shorts çıktı denetimi (bilgilendirici). Testler: `test_butunluk`, `test_kaynak`, `test_sesler`, `test_studio_dogrula`, `test_ajan`.
+
 ## Holografik arayüz (2026-11-19; `panel/hud.py`, `panel/viz.py`)
 Geri dönüş: git etiketi `geri-donus-holografik-oncesi` + zip `%APPDATA%\JARVIS Temiz\yedek\holografik-oncesi.zip`.
 **Teknoloji kararı:** tkinter'da kalındı (canvas ile çizim). Three.js/WebGL/React'e geçmek ayrı bir web motoru + Python köprüsü ister; çalışan sesli

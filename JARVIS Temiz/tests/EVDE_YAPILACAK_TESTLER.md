@@ -89,6 +89,12 @@ Otomatik testler düğmelerin doğru fonksiyonu çağırdığını doğruladı; 
 - [ ] Araçlar (ses 30, panel aç, hafıza, ekrana bak) 3.8'de de doğru çalışıyor mu?
 - [ ] Uzun sohbette (10+ dk) "kota doldu" ya da sık bağlantı yenileme olursa JARVIS 3.1 → 2.5'e düşer; log'da "kota doldu ... modeline geciliyor" satırı çıkar.
 
+## 3h. Arayüz sesleri ve otonom görev
+- [ ] Açılışta kısa başlatma sesi, bir panel açınca/kapatınca ses, butonlara basınca hafif tık duyuluyor mu? Ses rahatsız etmiyor mu? (Ayarlar > Arayüz sesleri: seviye, aç/kapa, "Sesi dene")
+- [ ] **JARVIS konuşurken** bir panel aç: arayüz sesi ÇALMAMALI ve konuşma kesilmemeli. Sesler mikrofona karışıp JARVIS'in "sana cevap vermesine" yol açıyor mu? (kulaklıksız laptopta özellikle dene; olursa sesi kapat/azalt)
+- [ ] Kapat'a basınca (Esc/KAPAT) kısa kapanış sesi duyulup pencere kapanıyor mu?
+- [ ] Panel > Otonom Görevler: "İstanbul'da hava nasıl ve sistemim sağlıklı mı?" yaz → plan, adımlar ve Türkçe rapor geliyor mu; Duraklat/Devam ve İptal çalışıyor mu?
+
 ## 3g. Holografik arayüz — gerçek ekranda göz ile
 - [ ] Bir modülü açınca pencere "parçalar birleşerek" açılıyor mu, hızlı ve akıcı mı (takılma yok)? Kapat / küçült / geri al düğmeleri çalışıyor mu?
 - [ ] Hafıza: düğüm ağı kayıtlarını gösteriyor mu, düğüme tıklayınca listede seçiliyor mu? Görevler: akış zinciri; Shorts: zaman çizelgesi; Kripto: grafik + RSI.

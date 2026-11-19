@@ -3,14 +3,15 @@
 Durum: `[ ]` bekliyor · `[~]` sürüyor · `[x]` bitti · `[!]` engelli/onay bekliyor. Bitenler `JARVIS_PROGRESS.md`'ye taşınır.
 
 ## Bu oturum (otonom geliştirme)
-- [ ] T1 Test: tüm modüllerin derleme/import testi + modül başına "ölü/işlevsiz buton" denetimi (her buton gerçek komuta bağlı, pasifse "Henüz kullanılamıyor")
-- [ ] T2 Arayüz ses efektleri (`sesler.py`): panel aç/kapa, buton, başlatma/kapanış, tarama, başarı, hata; ses seviyesi + aç/kapa ayarı; Gemini konuşurken çalmaz
-- [ ] T3 Otomatik kaynak testi: kısa soak (bellek/iş parçacığı/tuval öğesi sınırsız büyümüyor mu) `tests/`e al
-- [ ] T4 Shorts çıktı doğrulama testi (video dosyası var mı, 9:16, süre sınırı, ses var mı — ffprobe/ffmpeg ile) — ağır kısım yoksa sentetik klip
-- [ ] T5 Kalite denetimi #1 (T1-T3 sonrası): ölü kod/kopya, gereksiz Gemini çağrıları, bloke işlem, güvenlik taraması
+- [x] T1 Test: derleme/import/araç-işleyici/buton bağlantıları (`tests/test_butunluk.py`) + 43 kullanılmayan import temizlendi
+- [x] T2 Arayüz ses efektleri (`sesler.py`, `tests/test_sesler.py`)
+- [x] T3 Otomatik kaynak testi (`tests/test_kaynak.py`)
+- [x] T4 Shorts çıktı doğrulama (`studio/dogrula.py`, `tests/test_studio_dogrula.py`)
+- [x] T5 Kalite denetimi #1: güvenlik taraması temiz (shell=True/eval/pickle yok), gereksiz model yoklaması azaltıldı (15 dk'da 4 çağrı → yalnız sorunlu modeller), ölü importlar temizlendi
+- [x] T8 (v1) Otonom görev motoru (`ajan.py`, panelde Otonom Görevler): hedef → Gemini planı → beyaz listeli güvenli araç adımları → rapor; iptal/duraklat; gerçek Gemini ile uçtan uca doğrulandı
 - [ ] T6 Studio (`studio/ui.py`) ve Hafıza (`bellek_ui.py`) ayrı pencerelerine holografik tema (renk + kenar + açılış), işlevler aynen
 - [ ] T7 Planlı otomasyonlar: hatırlatıcıların üstüne "her gün/hafta şu saatte şunu yap" (yalnız güvenli, onaylı eylemler); panelde Hatırlatıcılar altında
-- [ ] T8 Otonom görev motoru tasarımı ve güvenli ilk sürüm (hedef → Gemini planı → izinli araç adımları → her adımda doğrulama + iptal + onay kapısı); panelde "Otonom Görevler" açılır
+- [ ] T8b Otonom görev motoru v2: sesli komutla başlatma (`agent_run` aracı; araç tanımı boyutu artar → kısa tut), adım sonucuna göre yeniden planlama, beyaz listeye güvenli yeni araçlar (kripto okuma, ekran analizi)
 - [ ] T9 Çok adımlı PC otomasyonu: adım sonrası doğrulama (pencere açıldı mı, ses değişti mi)
 - [ ] T10 Kalite denetimi #2
 
