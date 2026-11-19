@@ -5,7 +5,7 @@ import time
 
 from . import kit
 from .base import Module
-from .theme import CYAN, DIM, GOOD, PANEL, PANEL2, STATUS_COLORS, WARN, WHITE
+from .theme import DIM, PANEL2, STATUS_COLORS, WHITE
 
 
 class HomeModule(Module):

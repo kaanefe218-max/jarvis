@@ -11,7 +11,7 @@ from pathlib import Path
 from . import kit, viz
 from .base import Module
 from .m_home import tk_row
-from .theme import BAD, CYAN, DIM, GOOD, PANEL2, STATUS_COLORS, WARN, WHITE
+from .theme import BAD, DIM, PANEL2, WARN, WHITE
 
 APP_DIR = Path(os.environ.get("APPDATA") or Path.home()) / "JARVIS Temiz"
 LOG_FILE = Path(os.environ.get("JARVIS_LOG_FILE") or (APP_DIR / "jarvis.log"))

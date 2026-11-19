@@ -7,7 +7,7 @@ from pathlib import Path
 from . import kit, viz
 from .base import Module
 from .m_home import tk_row
-from .theme import DIM, PANEL, PANEL2, WARN
+from .theme import DIM, PANEL, PANEL2
 
 
 class PcModule(Module):

@@ -16,8 +16,7 @@ from typing import Optional
 from . import hud, kit, registry
 from .base import Module
 from .tasks import TASKS
-from .theme import (BAD, BG, CYAN, CYAN_D, DIM, F, GOOD, LINE, PANEL, PANEL2, SIDE, STATUS_COLORS, STATUS_LABELS, WARN,
-                    WHITE, apply_ttk, fnt)
+from .theme import BAD, CYAN, DIM, GOOD, LINE, PANEL, PANEL2, SIDE, STATUS_COLORS, STATUS_LABELS, WARN, WHITE, apply_ttk, fnt
 
 log = logging.getLogger("jarvis.panel")
 

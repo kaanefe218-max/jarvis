@@ -7,7 +7,7 @@ from tkinter import ttk
 from typing import Callable, Optional
 
 from . import hud, viz
-from .theme import (BAD, BG, BTN, BTN_LINE, CYAN, CYAN_D, DIM, F, GOOD, INPUT, LINE, PANEL, PANEL2, WARN, WHITE, fnt)
+from .theme import BAD, BTN_LINE, CYAN, CYAN_D, DIM, INPUT, PANEL, PANEL2, WHITE, fnt
 
 _KINDS = {
     "normal": dict(bg="#0b2631", fg="#c9f1f8", abg="#14465a", afg="#ffffff", hl="#1d5564", hot=CYAN),

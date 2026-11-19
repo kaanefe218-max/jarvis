@@ -10,19 +10,17 @@ Kirpma ve kodlama: ffmpeg (imageio-ffmpeg) + Pillow altyazi katmani.
 """
 from __future__ import annotations
 
-import bisect
 import datetime as dt
 import glob
 import json
 import logging
-import os
 import re
 import subprocess
 import threading
 import time
 import urllib.request
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import reels
 

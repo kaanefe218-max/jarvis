@@ -14,7 +14,7 @@ import tkinter as tk
 from typing import Callable, Optional
 
 from . import hud
-from .theme import BAD, CYAN, CYAN_D, DIM, GOOD, PANEL, PANEL2, WARN, WHITE
+from .theme import BAD, CYAN, CYAN_D, DIM, GOOD, PANEL2, WARN, WHITE
 
 TRACK = "#0c2530"
 ORANGE = hud.ORANGE

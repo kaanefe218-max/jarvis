@@ -15,7 +15,7 @@ import time
 import tkinter as tk
 from typing import Callable, Optional
 
-from .theme import BAD, BG, CYAN, CYAN_D, DIM, GOOD, LINE, PANEL, WARN, WHITE
+from .theme import BAD, CYAN, CYAN_D, DIM, GOOD, PANEL, WHITE
 
 ORANGE = "#ff9a3c"          # kontrollu sicak vurgu (uyari / dikkat)
 DEEP = "#040b10"            # pencere zemini (en derin katman)

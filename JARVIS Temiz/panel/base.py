@@ -8,7 +8,7 @@ from typing import Callable, Optional
 
 from . import kit
 from .tasks import TASKS, Task
-from .theme import BAD, CYAN, DIM, GOOD, PANEL, WARN, WHITE
+from .theme import BAD, DIM, PANEL, WHITE
 
 log = logging.getLogger("jarvis.panel")
 

@@ -6,7 +6,7 @@ import tkinter as tk
 from . import kit
 from .base import Module
 from .m_home import tk_row
-from .theme import DIM, PANEL2, WARN
+from .theme import DIM, PANEL2
 
 VOICES = ["Charon", "Puck", "Kore", "Fenrir", "Aoede", "Leda", "Orus", "Zephyr", "Callirrhoe", "Autonoe",
           "Enceladus", "Iapetus", "Umbriel", "Algieba", "Despina", "Erinome", "Gacrux", "Sulafat"]

@@ -8,7 +8,7 @@ import tkinter as tk
 from . import kit
 from .base import Module
 from .m_home import tk_row
-from .theme import CYAN, DIM, PANEL, PANEL2, WARN, WHITE
+from .theme import CYAN, DIM, PANEL, PANEL2, WHITE
 
 TR_MONTHS = ["", "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım",
              "Aralık"]

@@ -7,7 +7,7 @@ import webbrowser
 from . import kit, viz
 from .base import Module
 from .m_home import tk_row
-from .theme import BAD, CYAN, DIM, GOOD, PANEL2, WARN, WHITE
+from .theme import CYAN, DIM, GOOD, PANEL2, WARN
 
 
 class CryptoModule(Module):

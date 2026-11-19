@@ -1,13 +1,11 @@
 """Hafiza Yonetimi: kayitlari goruntule, ara, filtrele, ekle, duzenle, sil, geri al, gorevi bitir (bellek.py)."""
 from __future__ import annotations
 
-import datetime as dt
 import tkinter as tk
 
 from . import kit, viz
 from .base import Module
 from .m_home import tk_row
-from .theme import DIM, PANEL2
 
 KINDS = {"Tümü": "", "Bilgi": "fact", "Tercih": "preference", "Proje": "project", "Görev": "task", "Not": "note",
          "Konuşma özeti": "episode"}

@@ -9,8 +9,6 @@ Tum is Studio yoneticisinde (thread) calisir; pencere sadece durumu okur ve komu
 from __future__ import annotations
 
 import os
-import threading
-import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, ttk
