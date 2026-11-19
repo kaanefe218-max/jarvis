@@ -1,0 +1,16 @@
+# JARVIS — Bilinen Sorunlar ve Sınırlar
+
+| # | Konu | Durum | Not |
+|---|---|---|---|
+| 1 | Gemini Live (3.8) konuşma ortasında 1007 ile kapanabiliyor | Çözüldü (yeniden bağlan + handle) | Google tarafı; model değiştirme |
+| 2 | Ücretsiz anahtarda flash metin modelleri çoğunlukla 503/504 | Açık | `modeller.py` flash-lite'a düşer, 15 dk'da bir yeniden dener |
+| 3 | Live oturuma ekran karesi göndermek güvenilmez | Karar | Ekran analizi ayrı `generate_content` çağrısıyla |
+| 4 | Spotify Store uygulaması bulunamazsa `spotify:` protokol yedeği | Doğrulanmadı | Gerçek bilgisayarda denenmeli |
+| 5 | Kulaklıksız yankı (AEC) | Katmanlı çözüm var | Kulaklık sorunu tamamen çözer |
+| 6 | Mikrofon çıkarma / `pythonw` sonlandırma / çift başlatma | Testlerle simüle edildi, **gerçek cihazda doğrulanmadı** | §3f |
+| 7 | Holografik arayüz akıcılığı, ölçek %125/%150 | Ekran dışı ölçüldü; **gerçek ekranda doğrulanmadı** | §3g |
+| 8 | Studio ve Hafıza ayrı pencereleri holografik değil | Açık (T6) | İşlev tamam |
+| 9 | Otonom görev motoru yok | Açık (T8) | Panelde "kullanılamıyor" |
+| 10 | Tk `Variable.__del__` iş parçacığında → ana döngü yokken ~1 sn takılma | Testte `gc.collect()` ile önlendi | Gerçek uygulamada mainloop var, sorun değil |
+| 11 | Konuşan kişi kamerada değilse Shorts kadrajı ayırt edemez | Sınır | Dudak-ses eşleşmesi yok |
+| 12 | PySceneDetect 12 dk videoda 14+ dk | Kullanılmıyor | Kendi hafif sahne farkımız |

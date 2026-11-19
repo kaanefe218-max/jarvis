@@ -1,0 +1,12 @@
+# JARVIS — Test Sonuçları
+
+Çalıştırma: `python -m unittest discover -s tests` (venv: `..\JARVIS V3 gelistirme\sistem\.venv`). GUI testleri ekran dışında açılır; gerçek `%APPDATA%` verisine dokunmaz.
+
+| Tarih | Kapsam | Sonuç | Not |
+|---|---|---|---|
+| 2026-11-19 | Tam paket (otonom oturum başlangıcı) | 279 test OK (~95 sn) | `c2c16a8` |
+
+Elle ölçümler: `tests/holo_performans.py` (ana ekran çizimi eski 6,7 ms → yeni 8,3 ms yüksek / 6,8 ms düşük; panel açılışı ≈55 kare/sn),
+`tests/dayaniklilik_soak.py` (4000 kare: RSS 87→91 MB, iş parçacığı/tuval öğesi sabit), `tests/canli_sesli_olcum.py` (canlı model gecikmesi).
+
+Gerçek donanım gerektirip DOĞRULANMAMIŞ olanlar: bkz. `JARVIS_KNOWN_ISSUES.md` ve `tests/EVDE_YAPILACAK_TESTLER.md`.
