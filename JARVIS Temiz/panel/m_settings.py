@@ -6,7 +6,7 @@ import tkinter as tk
 from . import kit
 from .base import Module
 from .m_home import tk_row
-from .theme import DIM, PANEL2
+from .theme import DIM, PANEL, PANEL2
 
 VOICES = ["Charon", "Puck", "Kore", "Fenrir", "Aoede", "Leda", "Orus", "Zephyr", "Callirrhoe", "Autonoe",
           "Enceladus", "Iapetus", "Umbriel", "Algieba", "Despina", "Erinome", "Gacrux", "Sulafat"]
@@ -69,6 +69,23 @@ class SettingsModule(Module):
         self.button(r, "apply_mode", "Uygula", self.apply_mode)
         kit.lbl(c, "Kısayollar: F11 tam ekran/pencere · F2 paneli aç/kapat", 8, DIM, bg=PANEL2).pack(anchor="w", padx=12, pady=(0, 8))
 
+        c = kit.card(body, "Arayüz sesleri")
+        c.pack(fill="x", padx=12, pady=6)
+        self.snd_on = tk.BooleanVar(value=bool(self._get("ui_sound", True)))
+        tk.Checkbutton(c, text="Panel, buton ve sistem sesleri açık", variable=self.snd_on, bg=PANEL2, fg="#e9f6f9",
+                       selectcolor="#071218", activebackground=PANEL2, activeforeground="#5dddef", font=("Segoe UI", 9),
+                       anchor="w").pack(fill="x", padx=12, pady=(2, 0))
+        r = tk_row(c)
+        kit.lbl(r, "Ses seviyesi", 9, DIM, bg=PANEL2).pack(side="left", padx=(0, 8))
+        self.snd_vol = tk.IntVar(value=int(self._get("ui_sound_volume", 35)))
+        tk.Scale(r, from_=0, to=100, orient="horizontal", variable=self.snd_vol, length=170, bg=PANEL2, fg="#e9f6f9",
+                 troughcolor=PANEL, highlightthickness=0, bd=0, activebackground="#5dddef").pack(side="left")
+        r = tk_row(c)
+        self.button(r, "apply_sound", "Uygula", self.apply_sound)
+        self.button(r, "test_sound", "Sesi dene", self.test_sound)
+        kit.lbl(c, "Kısa, zarif efektler. JARVIS konuşurken çalmaz ve konuşmayı etkilemez. Kulaklıksız laptopta mikrofon duyarsa kapat.",
+                8, DIM, bg=PANEL2, wraplength=380, justify="left").pack(anchor="w", padx=12, pady=(0, 8))
+
         c = kit.card(body, "Görsel efektler")
         c.pack(fill="x", padx=12, pady=6)
         r = tk_row(c)
@@ -130,10 +147,29 @@ class SettingsModule(Module):
         self.fps.set(FPS_LABEL[30])
         self.fx.set("yüksek")
         self.apply_fx()
+        self.snd_on.set(True)
+        self.snd_vol.set(35)
+        self.apply_sound()
         for key, _t, default in BOOLS:
             self.vars[key].set(default)
         self.save()
         self.say("Varsayılan ayarlar yüklendi ve kaydedildi.", "ok")
+
+    def apply_sound(self):
+        import sesler
+        self.router.setting_set("ui_sound", bool(self.snd_on.get()))
+        self.router.setting_set("ui_sound_volume", max(0, min(100, int(self.snd_vol.get()))))
+        self.app.settings["ui_sound"] = bool(self.snd_on.get())
+        self.app.settings["ui_sound_volume"] = int(self.snd_vol.get())
+        sesler.ENGINE.invalidate()
+        self.say("Arayüz sesi " + (f"açık, seviye %{int(self.snd_vol.get())}." if self.snd_on.get() else "kapalı."), "info")
+
+    def test_sound(self):
+        import sesler
+        sesler.ENGINE.invalidate()
+        sesler.ENGINE._last.clear()
+        if not sesler.ENGINE.play("ok"):
+            self.say("Ses çalınamadı (kapalı, sessiz ya da JARVIS konuşuyor).", "warn")
 
     def apply_fx(self):
         from . import hud

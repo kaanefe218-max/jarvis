@@ -107,6 +107,37 @@ class Yoklama(unittest.TestCase):
             modeller.probe_all("x", join_s=5)
         self.assertEqual(modeller.status(), {})
 
+    def test_yakinda_basarili_model_yeniden_yoklanmaz(self):
+        """Gereksiz API cagrisi olmasin: basarili modeller TTL boyunca atlanir, hata verenler yoklanir, force hepsini yoklar."""
+        calls = []
+
+        class Resp:
+            text = "OK"
+
+        class Client:
+            class models:  # noqa: N801
+                @staticmethod
+                def generate_content(model, contents):
+                    calls.append(model)
+                    return Resp()
+
+        with mock.patch("google.genai.Client", return_value=Client()):
+            self.assertEqual(modeller.probe_all("x", join_s=5), 4)           # ilk yoklama: hepsi
+            self.assertEqual(len(calls), 4)
+            calls.clear()
+            self.assertEqual(modeller.probe_all("x", join_s=5), 0)           # hepsi saglam: cagri yok
+            self.assertEqual(calls, [])
+            modeller.mark_failed("gemini-3.7-flash", RuntimeError("503"))
+            self.assertEqual(modeller.probe_all("x", join_s=5), 1)           # yalniz hata verenler
+            self.assertEqual(calls, ["gemini-3.7-flash"])
+            calls.clear()
+            self.assertEqual(modeller.probe_all("x", join_s=5, force=True), 4)
+        modeller.mark_ok("gemini-3.8-flash")                                 # gercek bir cagri basarili olunca da yoklama atlanir
+        with mock.patch("google.genai.Client", return_value=Client()):
+            calls.clear()
+            modeller.probe_all("x", join_s=5)
+        self.assertNotIn("gemini-3.8-flash", calls)
+
     def test_zaman_asimi_istisnasi_metinsiz_olsa_da_sogutulur(self):
         class ReadTimeout(Exception):
             pass

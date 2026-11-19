@@ -25,6 +25,7 @@ for k, v in (("JARVIS_BELLEK_DB", "b.db"), ("JARVIS_PERF_FILE", "p.jsonl"), ("JA
     os.environ[k] = os.path.join(_TD, v)
 os.environ["JARVIS_BELLEK_NO_WORKER"] = "1"
 os.environ.setdefault("JARVIS_SHORTS_NO_OPEN", "1")
+os.environ["JARVIS_NO_SOUND"] = "1"          # testlerde gercek ses cikmaz (ses testleri sahte oynatici kullanir)
 os.environ["JARVIS_NO_ANIM"] = "1"          # animasyonlar testte tek adimda biter (ayri animasyon testleri FX.forced kullanir)
 
 GUI = os.environ.get("JARVIS_TEST_GUI", "1") != "0"

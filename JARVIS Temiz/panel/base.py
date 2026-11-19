@@ -6,7 +6,7 @@ import logging
 import tkinter as tk
 from typing import Callable, Optional
 
-from . import kit
+from . import hud, kit
 from .tasks import TASKS, Task
 from .theme import BAD, DIM, PANEL, WHITE
 
@@ -107,6 +107,8 @@ class Module:
             kit.set_enabled(btn_, False)
         if say_start:
             self.say(f"{label}…", "info")
+        if self.ID in ("research", "screen", "shorts"):
+            hud.sfx("scan")                                    # tarama efekti (gercek bir tarama/analiz basladiginda)
 
         def ok(res) -> None:
             self._finish(key, btn_)

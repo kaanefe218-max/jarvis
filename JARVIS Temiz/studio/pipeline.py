@@ -146,8 +146,15 @@ def render_one(analysis: dict, m: dict, out: Path, st: Settings, progress: Optio
     out_words = rep.pop("out_words", [])
     loud = meta.measure_loudness(common.find_ffmpeg(), out)
     q = meta.quality_report(m, rep, loud)
+    check_out = {"ok": True, "sorunlar": [], "bilgi": {}}
+    try:        # cikti dogrulamasi bilgilendiricidir: hicbir zaman render'i bozmaz
+        from . import dogrula
+        check_out = dogrula.verify_output(out, common.find_ffmpeg(), max_len=float(getattr(st, "max_len", 60) or 60))
+        q["sorunlar"] = list(dict.fromkeys([*q.get("sorunlar", []), *check_out["sorunlar"]]))
+    except Exception:  # noqa: BLE001
+        log.exception("cikti dogrulamasi calismadi")
     return {"id": m["id"], "file": str(out), "report": rep, "quality": q, "title": m["title"], "desc": m["desc"],
-            "hashtags": m["hashtags"], "score": m["score"], "s": m["s"], "e": m["e"]}
+            "hashtags": m["hashtags"], "score": m["score"], "s": m["s"], "e": m["e"], "dogrulama": check_out}
 
 
 def write_summary(folder: Path, analysis: dict, results: list[dict]) -> Path:

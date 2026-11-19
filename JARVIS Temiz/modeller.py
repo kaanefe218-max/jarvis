@@ -21,7 +21,10 @@ COOLDOWN_404_S = 6 * 3600   # bu anahtarda yok: 6 saat atla
 BEST_TIMEOUT_MS = 12_000    # en iyi modeller yavas olabilir; takilirsa en fazla bu kadar bekle
 MAX_BEST_TRIES = 2          # bir cagrida en fazla bu kadar 'en iyi' model denenir (sonra hizli yedeklere gecilir)
 
+GOOD_TTL_S = 2700           # son 45 dk icinde basarili cevap veren model yeniden yoklanmaz (gereksiz Gemini cagrisi olmasin)
+
 _bad: dict[str, float] = {}
+_good: dict[str, float] = {}
 _lock = threading.Lock()
 
 
@@ -77,13 +80,18 @@ def _probe(key: str, model: str) -> None:
         mark_failed(model, exc)
 
 
-def probe_all(key: str, join_s: float = 15) -> None:
-    """En iyi modelleri paralel yoklar: calismayanlar soguma listesine girer, toparlananlar listeden cikar."""
-    ths = [threading.Thread(target=_probe, args=(key, m), daemon=True, name="model-yokla") for m in BEST]
+def probe_all(key: str, join_s: float = 15, force: bool = False) -> int:
+    """En iyi modelleri paralel yoklar: calismayanlar soguma listesine girer, toparlananlar listeden cikar.
+    Yakinda basarili olmus (gercek cagri ya da yoklama) modeller ATLANIR: bos yere API kotasi harcanmaz. Yoklanan model sayisini dondurur."""
+    now = time.monotonic()
+    with _lock:
+        todo = [m for m in BEST if force or _good.get(m, 0) <= now]
+    ths = [threading.Thread(target=_probe, args=(key, m), daemon=True, name="model-yokla") for m in todo]
     for t in ths:
         t.start()
     for t in ths:
         t.join(join_s)
+    return len(todo)
 
 
 _warm_started = False
@@ -119,16 +127,19 @@ def mark_failed(model: str, exc: object) -> None:
         return                      # guvenlik filtresi, bos cevap vb.: modeli cezalandirma
     with _lock:
         _bad[model] = time.monotonic() + secs
+        _good.pop(model, None)
 
 
 def mark_ok(model: str) -> None:
     with _lock:
         _bad.pop(model, None)
+        _good[model] = time.monotonic() + GOOD_TTL_S
 
 
 def reset() -> None:
     with _lock:
         _bad.clear()
+        _good.clear()
 
 
 def status() -> dict[str, float]:

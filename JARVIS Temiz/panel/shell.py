@@ -50,6 +50,7 @@ class ControlPanel:
         self.statuses: dict[str, tuple[str, str]] = {}
         self._sidebar_visible = False                # ayarlar menusu her acilista kapali
         self.settings_btn = None                     # alt cubuktaki AYARLAR dugmesi (disina tiklayinca menu kapanir)
+        self._snd_msg: tuple = ("", "")
         self._host_visible = False
         self._windowed = False
         self._after: dict[str, str] = {}
@@ -284,6 +285,7 @@ class ControlPanel:
         self.state.update(visible=True, module=m.ID)
         self.relayout()
         if not was_visible:
+            hud.sfx("open")
             self.host.play_open()                              # parcalar birlesir
         elif not self.host.minimized:
             self.host.reveal()                                 # modul gecisi: icerik yukaridan yuklenir
@@ -327,6 +329,8 @@ class ControlPanel:
         self._host_visible = False
         self.state["visible"] = False
         self._save_state()
+        if was:
+            hud.sfx("close")
         if was and hud.FX.anim:
             self._closing = True
 
@@ -449,6 +453,9 @@ class ControlPanel:
             self._set_msg(msg, kind)
             if self._host_visible and kind in ("ok", "err", "warn"):
                 self.host.flash(kind)                          # basari / hata / uyari isigi
+                if kind in ("ok", "err") and self._snd_msg != (kind, msg):
+                    self._snd_msg = (kind, msg)                # ayni mesaj art arda tekrarlanirsa tekrar calmaz
+                    hud.sfx(kind)
 
     def _set_msg(self, msg: str, kind: str) -> None:
         self.msg_lbl.configure(text=msg, fg=MSG_COLORS.get(kind, WHITE))

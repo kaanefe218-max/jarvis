@@ -60,6 +60,7 @@ def _button_fx(b: tk.Button, k: dict) -> None:
 
     def press(_e) -> None:
         if str(b.cget("state")) != "disabled":
+            hud.sfx("click")
             try:
                 b.configure(highlightbackground="#ffffff")
             except tk.TclError:

@@ -36,6 +36,15 @@ def ease(t: float) -> float:
     return 1 - (1 - t) ** 3
 
 
+def sfx(name: str) -> None:
+    """Arayuz sesi cal (sesler.py). Kapali / korumali / hata durumunda sessizce hicbir sey yapmaz; asla bloke etmez."""
+    try:
+        import sesler
+        sesler.play(name)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 # ---------------------------------------------------------------- efekt kalitesi
 class _Fx:
     """Kalite: 2 yuksek (tum efektler), 1 orta (animasyon var, bos durum hareketi yok), 0 dusuk (animasyon yok)."""

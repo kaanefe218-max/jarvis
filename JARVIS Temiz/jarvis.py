@@ -40,6 +40,7 @@ except Exception:  # noqa: BLE001 - hafiza modulu bozuksa JARVIS yine acilir (ha
             return None
 import kamera
 import konum
+import sesler
 import yanki
 
 APP_DIR = Path(os.environ.get("APPDATA") or Path.home()) / "JARVIS Temiz"
@@ -1267,6 +1268,8 @@ class App:
         self.settings_btn = tk.Button(bar, text="⚙  AYARLAR  (F2)", command=self.toggle_panel, width=18, **button)
         self.settings_btn.pack(side="right", padx=(0, 10), pady=9, ipady=8)
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
+        # Arayuz sesleri Gemini konusurken calmaz (konusmayi/mikrofonu karistirmaz)
+        sesler.ENGINE.guard = lambda: self.status != "KONUŞUYOR"
         # Kontrol paneli (sol modul menusu + sag panel): cekirdek canvas'a dokunmaz; yuklenemezse JARVIS yine calisir
         self.panel = None
         try:
@@ -1291,6 +1294,7 @@ class App:
         else:
             self._launch(key)
         self.root.after(8, self.tick)
+        self.root.after(350, lambda: sesler.play("boot"))       # sistem baslatma sesi
         self._request_map(self._map_zoom)
         threading.Thread(target=self._location_loop, daemon=True).start()
         self.root.mainloop()
@@ -1492,9 +1496,10 @@ class App:
             threading.Thread(target=go, daemon=True).start()
 
     def quit(self):
+        played = sesler.play("shutdown")                       # kapanis sesi (kisa); pencere sesin bitmesini bekler
         self.core.camera.stop()
         self.core.stop_flag.set()
-        self.root.after(150, self.root.destroy)
+        self.root.after(700 if played else 150, self.root.destroy)
 
     # ---- events + drawing
     def tick(self):
