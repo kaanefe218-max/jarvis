@@ -29,6 +29,11 @@ Test: `tests/test_sesler.py` 20 test. Kalan: gerçek hoparlörde duyulabilirlik/
 Bulgular/düzeltmeler: (1) `modeller.probe_all` her 15 dk 4 Gemini çağrısı yapıyordu → son 45 dk'da başarılı model atlanır (`_good` TTL), `tests/test_modeller.py` +1 test; (2) 43 ölü import silindi; (3) güvenlik taraması temiz;
 (4) araç tanımı boyutu testle sınırlandı. Açık: `Core`/`App` çok büyük dosya (jarvis.py 2300+ satır) — çalışan kod, bölme riski yüzünden dokunulmadı.
 
+### T6 — Ayrı pencerelere holografik çerçeve · T7 — Planlı otomasyonlar · T10 — Kalite denetimi #2
+T6: `hud.decorate_window` (4 köşe parantezi, ince ışık çizgisi, `-alpha` belirme) Hafıza ve Studio pencerelerine; işlev değişmedi; testle bir hata yakalandı (Canvas.lift widget yükseltmez → `tk.Misc.lift`).
+T7: `zamanli.py` (+ panelde Otonom Görevler > Planlı otomasyon: Ekle / Şimdi çalıştır / Aç-kapat / Sil), `jarvis.App` sonucu `sys` bildirimi + "ok" sesi olarak gösterir; `JARVIS_NO_SCHEDULER=1` testte kapatır. `tests/test_zamanli.py` 18 test.
+T10: test izolasyon denetimi → konuşma kuyruğu (`bellek_bekleyen.json`) testlerde gerçek AppData'ya yazıyordu (test_ajan içe aktarma sırası değişince ortaya çıktı); gerçek dosya yedekten geri yüklendi, `JARVIS_BELLEK_PENDING` test ortamına eklendi, `VeriYalitimi` testi sabit yolları denetler.
+
 ### T8 (v1) — Otonom görev motoru
 Ne: `ajan.py` (SAFE_STEPS beyaz listesi: web_lookup, memory_search, get_weather, sys_info, list_notes/reminders/events/timers, task_manage(list), add_note), plan doğrulama, adım çalıştırma (`router.dispatch`), iptal/duraklat, onay isteyen adımı atlama,
 Gemini ile rapor (yoksa ham sonuç), geçmiş (`ajan_gecmisi.json`, son 15). Panel: Otonom Görevler → hedef girişi, Planla ve çalıştır / Duraklat-Devam / İptal, adım tablosu, rapor, görev akışı zinciri. "Zamanlanmış otomasyon" pasif.

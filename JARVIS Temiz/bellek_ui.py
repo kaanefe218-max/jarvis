@@ -28,6 +28,11 @@ class BellekWindow:
         self.rows: dict[str, dict] = {}
         self._build()
         self.refresh()
+        try:                        # holografik cerceve (kose parantezleri + belirme); islevi etkilemez
+            from panel import hud
+            hud.decorate_window(self.win, BG, CYAN)
+        except Exception:  # noqa: BLE001
+            pass
 
     def _btn(self, parent, text, cmd, primary=False):
         return tk.Button(parent, text=text, command=cmd, relief="flat", bd=0, cursor="hand2",

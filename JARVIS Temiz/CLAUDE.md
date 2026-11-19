@@ -161,6 +161,7 @@ Gerçek mikrofon/ekran gerektirenler: `tests/EVDE_YAPILACAK_TESTLER.md`. Canlı 
 `sesler.py`: numpy ile üretilen 8 efekt (open, close, click, boot, shutdown, scan, ok, err); `winsound` ayrı iş parçacığında (PyAudio/Speaker/AEC'e dokunmaz);
 `ayarlar.json` → `ui_sound` (varsayılan açık), `ui_sound_volume` (0-100, varsayılan 35); Gemini konuşurken (`status == "KONUŞUYOR"`) çalmaz; hız sınırı; panelde Ayarlar > Arayüz sesleri.
 `ajan.py`: hedef → Gemini planı (katı JSON doğrulama) → `SAFE_STEPS` beyaz listesinden araç adımları (`router.dispatch`) → Gemini raporu; iptal/duraklat; `ajan_gecmisi.json`.
+`zamanli.py`: planlı otomasyon (her gün/hafta içi/hafta sonu SS:DD, günde 1 kez, ajan beyaz listesi; `JARVIS_NO_SCHEDULER=1` ile kapanır). `panel.hud.decorate_window`: Studio/Hafıza ayrı pencerelerine holografik çerçeve.
 `studio/dogrula.py`: Shorts çıktı denetimi (bilgilendirici). Testler: `test_butunluk`, `test_kaynak`, `test_sesler`, `test_studio_dogrula`, `test_ajan`.
 
 ## Holografik arayüz (2026-11-19; `panel/hud.py`, `panel/viz.py`)

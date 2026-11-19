@@ -323,7 +323,7 @@ class PanelEntegrasyonu(PanelTestBase):
 
     def test_dugmeler_ve_bos_hedef(self):
         m = self.mod("tasks")
-        self.assertEqual(set(m.na_buttons), {"schedule"})
+        self.assertEqual(set(m.na_buttons), set())
         m.invoke("agent_run")
         self.assertIn("hedefi yaz", self.panel.last_msg["tasks"][0])
         m.invoke("agent_pause")

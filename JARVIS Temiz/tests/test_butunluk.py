@@ -102,6 +102,35 @@ class Derleme(unittest.TestCase):
         self.assertLessEqual(len(total), 25, "cok sayida kullanilmayan import: " + ", ".join(total[:40]))
 
 
+class VeriYalitimi(unittest.TestCase):
+    def test_testler_gercek_appdata_dosyalarina_yazmaz(self):
+        """Test sirasinda iceri alinmis modullerin dosya yollari GERCEK %APPDATA%\JARVIS Temiz altinda olmamali (kullanici verisi korunur)."""
+        import importlib
+        real = (Path(os.environ.get("APPDATA") or Path.home()) / "JARVIS Temiz").resolve()
+        importlib.import_module("ajan")
+        importlib.import_module("bellek")
+        importlib.import_module("router")
+        leaks = []
+        for name, mod in sorted(sys.modules.items()):
+            f = getattr(mod, "__file__", None) or ""
+            if not f or Path(f).resolve().parent not in (ROOT, ROOT / "panel", ROOT / "studio"):
+                continue
+            for attr, val in vars(mod).items():
+                if isinstance(val, Path) and any(k in attr for k in ("FILE", "DB_PATH", "PENDING", "LOG")):
+                    try:
+                        inside = real in val.resolve().parents or val.resolve() == real
+                    except OSError:
+                        continue
+                    if inside:
+                        leaks.append(f"{name}.{attr}")
+        # notlar.DATA_FILE ve benzeri sabit yollar: testlerde sahte/gecici olmali ya da hic yazilmamali
+        self.assertEqual([x for x in leaks if x not in KNOWN_FIXED_PATHS], [], "gercek veri yoluna bagli sabitler (test izolasyonu eksik)")
+
+
+# Bilincli olarak sabit kalan, testlerde yazilmadigi dogrulanmis yollar (yeni sabit eklenirse izolasyon dusunulmeli)
+KNOWN_FIXED_PATHS = {"notlar.DATA_FILE", "hafiza.FILE", "yedek.LOG_FILE", "jarvis.KEY_FILE", "jarvis.SETTINGS_FILE"}   # yalniz okunur; her tam kosuda dizin farki ile dogrulanir
+
+
 class AracTanimlari(unittest.TestCase):
     def test_bildirimler_ve_isleyiciler_uyumlu(self):
         import araclar

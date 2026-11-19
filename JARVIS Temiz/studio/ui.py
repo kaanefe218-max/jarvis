@@ -133,6 +133,11 @@ class StudioWindow:
         self.win.attributes("-topmost", True)
         self.win.after(600, lambda: self.win.attributes("-topmost", False))
         self.win.protocol("WM_DELETE_WINDOW", self.close)
+        try:                        # holografik cerceve (kose parantezleri + belirme); islevi etkilemez
+            from panel import hud
+            self._deco = hud.decorate_window(self.win, BG, CYAN)
+        except Exception:  # noqa: BLE001
+            self._deco = []
         self.ver = -1
         self.aid = None            # gosterilen analiz kimligi
         self.cards: dict[int, dict] = {}

@@ -1268,6 +1268,13 @@ class App:
         self.settings_btn = tk.Button(bar, text="⚙  AYARLAR  (F2)", command=self.toggle_panel, width=18, **button)
         self.settings_btn.pack(side="right", padx=(0, 10), pady=9, ipady=8)
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
+        # Planli otomasyonlar (zamanli.py): sonuc arayuze 'sys' bildirimi olarak gelir; konusmayi bolmez
+        try:
+            import zamanli
+            if not os.environ.get("JARVIS_NO_SCHEDULER"):
+                zamanli.SCHEDULER.start(lambda text: (self.events.put(("text", ("sys", text))), sesler.play("ok")))
+        except Exception:  # noqa: BLE001
+            log.exception("planli otomasyon zamanlayicisi baslatilamadi")
         # Arayuz sesleri Gemini konusurken calmaz (konusmayi/mikrofonu karistirmaz)
         sesler.ENGINE.guard = lambda: self.status != "KONUŞUYOR"
         # Kontrol paneli (sol modul menusu + sag panel): cekirdek canvas'a dokunmaz; yuklenemezse JARVIS yine calisir

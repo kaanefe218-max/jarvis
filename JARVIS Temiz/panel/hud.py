@@ -185,6 +185,38 @@ def tick_row(c: tk.Canvas, x0: float, x1: float, y: float, col: str, step: int =
         c.create_line(x, y, x, y - ln, fill=col)
 
 
+def decorate_window(win: tk.Misc, bg: str, accent: str = CYAN, fade: bool = True) -> list:
+    """Ayri (Windows baslik cubuklu) pencerelere holografik cerceve: dort kose parantezi + ince ust/alt isik cizgisi + yumusak belirme (alpha).
+    Icerigi/islevi degistirmez (kose canvas'lari yalniz kosede 24x24 px yer kaplar; icerik >=14 px kenar boslugu birakir).
+    Efekt kalitesi dusukse belirme animasyonu yok. Doner: olusturulan canvas listesi."""
+    out: list = []
+    for rx, ry, dx, dy in ((0, 0, 1, 1), (1, 0, -1, 1), (0, 1, 1, -1), (1, 1, -1, -1)):
+        c = tk.Canvas(win, width=24, height=24, bg=bg, highlightthickness=0, bd=0)
+        x0 = 1 if dx > 0 else 22
+        y0 = 1 if dy > 0 else 22
+        c.create_line(x0, y0 + dy * 18, x0, y0, x0 + dx * 18, y0, fill=accent, width=2)
+        c.place(relx=rx, rely=ry, anchor={(1, 1): "nw", (-1, 1): "ne", (1, -1): "sw", (-1, -1): "se"}[(dx, dy)])
+        tk.Misc.lift(c)       # Canvas.lift oge yukseltir; pencere (widget) yukseltmesi icin Misc.lift
+        out.append(c)
+    for ry, anchor in ((0, "n"), (1, "s")):
+        ln = tk.Frame(win, bg=mix(bg, accent, 0.35), height=1)
+        ln.place(relx=0.5, rely=ry, anchor=anchor, relwidth=0.9)
+        out.append(ln)
+    if fade and FX.anim:
+        try:
+            win.attributes("-alpha", 0.0)
+
+            def step(t: float) -> None:
+                try:
+                    win.attributes("-alpha", max(0.0, min(1.0, t)))
+                except tk.TclError:
+                    pass
+            anim(win, 220, step, lambda: step(1.0))
+        except tk.TclError:
+            pass
+    return out
+
+
 # ---------------------------------------------------------------- holografik pencere
 class HoloWindow(tk.Frame):
     """Cerceve + baslik + `inner` icerik alani. Icerik widget'lari `inner` icine konur."""

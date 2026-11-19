@@ -93,6 +93,8 @@ Otomatik testler düğmelerin doğru fonksiyonu çağırdığını doğruladı; 
 - [ ] Açılışta kısa başlatma sesi, bir panel açınca/kapatınca ses, butonlara basınca hafif tık duyuluyor mu? Ses rahatsız etmiyor mu? (Ayarlar > Arayüz sesleri: seviye, aç/kapa, "Sesi dene")
 - [ ] **JARVIS konuşurken** bir panel aç: arayüz sesi ÇALMAMALI ve konuşma kesilmemeli. Sesler mikrofona karışıp JARVIS'in "sana cevap vermesine" yol açıyor mu? (kulaklıksız laptopta özellikle dene; olursa sesi kapat/azalt)
 - [ ] Kapat'a basınca (Esc/KAPAT) kısa kapanış sesi duyulup pencere kapanıyor mu?
+- [ ] Planlı otomasyon: Otonom Görevler > Planlı otomasyon'a bir hedef + yakın bir saat ekle; JARVIS açıkken o saatte sohbet alanında "⏰ Planlı görev" raporu ve 'ok' sesi geliyor mu? (günde bir kez)
+- [ ] Hafıza ve Studio pencereleri köşe parantezli ve yumuşak belirerek açılıyor mu, işlevleri çalışıyor mu?
 - [ ] Panel > Otonom Görevler: "İstanbul'da hava nasıl ve sistemim sağlıklı mı?" yaz → plan, adımlar ve Türkçe rapor geliyor mu; Duraklat/Devam ve İptal çalışıyor mu?
 
 ## 3g. Holografik arayüz — gerçek ekranda göz ile

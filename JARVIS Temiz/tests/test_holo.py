@@ -419,6 +419,69 @@ class OnayPenceresi(FxBase):
             self.confirm_mock = self.confirm.start()
 
 
+class AyriPencereler(FxBase):
+    """Hafiza ve Studio'nun ayri pencereleri holografik cerceve alir; islevleri aynen calisir."""
+
+    def _deco_count(self, win):
+        canv = [w for w in win.winfo_children() if isinstance(w, tk.Canvas) and int(w.cget("width")) == 24]
+        lines = [w for w in win.winfo_children() if isinstance(w, tk.Frame) and int(w.cget("height")) == 1 and w.place_info()]
+        return len(canv), len(lines)
+
+    def test_genel_cerceve_ve_belirme(self):
+        win = tk.Toplevel(self.root)
+        win.geometry("400x300+6000+0")
+        hud.FX.forced = 0
+        items = hud.decorate_window(win, "#05090d")
+        self.root.update()
+        self.assertEqual(self._deco_count(win), (4, 2))
+        self.assertEqual(len(items), 6)
+        win.destroy()
+        hud.FX.forced = 2
+        win = tk.Toplevel(self.root)
+        win.geometry("400x300+6000+0")
+        hud.decorate_window(win, "#05090d")
+        self.assertLess(float(win.attributes("-alpha")), 1.0)             # belirme basladi
+        self.assertTrue(pump(self.root, 1.0, lambda: float(win.attributes("-alpha")) >= 0.999))
+        win.destroy()
+
+    def test_hafiza_penceresi_cerceveli_ve_islevsel(self):
+        import bellek
+        import bellek_ui
+        hud.FX.forced = 0
+        bellek_ui._open = None
+        bellek_ui.open_window(self.root)
+        w = bellek_ui._open
+        self.root.update()
+        try:
+            self.assertEqual(self._deco_count(w.win), (4, 2))
+            self.assertTrue(w.win.winfo_exists())
+            bellek.save("holografik cerceve testi kaydi", "note", 2, "user")
+            w.refresh()
+            self.assertTrue(any("holografik" in str(w.tv.item(i, "values")) for i in w.tv.get_children()))
+        finally:
+            w.win.destroy()
+            bellek_ui._open = None
+
+    def test_studio_penceresi_cerceveli(self):
+        from studio import ui as sui
+        hud.FX.forced = 0
+        sui._open = None
+        try:
+            sui.open_window(self.root)
+        except Exception as exc:  # noqa: BLE001
+            self.skipTest(f"Studio penceresi bu ortamda acilamadi: {exc}")
+        w = sui._open
+        self.root.update()
+        try:
+            self.assertEqual(self._deco_count(w.win), (4, 2))
+        finally:
+            try:
+                w.win.destroy()
+            except tk.TclError:
+                pass
+            sui._open = None
+
+
 def _walk(w):
     for ch in w.winfo_children():
         yield ch

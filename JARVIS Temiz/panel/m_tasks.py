@@ -2,7 +2,7 @@
 
 Guvenlik: yalnizca ajan.SAFE_STEPS beyaz listesindeki araclar calisir (arama, hafiza okuma, hava, sistem bilgisi, listeler, not ekleme).
 Dosya silme, uygulama kapatma, klavye/fare, komut calistirma, mesaj, odeme planlanamaz. Her adim arasinda iptal/duraklatma kontrol edilir.
-Zamanlanmis otomasyon henuz yok ('Henüz kullanılamıyor').
+Planli otomasyon (zamanli.py): "her gun / hafta ici / hafta sonu SS:DD'de bu hedefi yap" - ayni guvenli beyaz liste, gunde en fazla bir kez.
 """
 from __future__ import annotations
 
@@ -49,7 +49,6 @@ class TasksModule(Module):
         self.button(r, "agent_run", "Planla ve çalıştır", self.agent_run, "primary")
         self.button(r, "agent_pause", "Duraklat", self.agent_pause)
         self.button(r, "agent_cancel", "İptal", self.agent_cancel, "danger")
-        self.disabled_button(tk_row(c), "schedule", "Zamanlanmış otomasyon")
         self.l_agent = kit.lbl(c, "Örnek: “Bugün Ankara'da hava nasıl ve sistemim sağlıklı mı?”", 8, DIM, bg=PANEL2,
                                wraplength=380, justify="left")
         self.l_agent.pack(anchor="w", padx=12, pady=(2, 4))
@@ -59,6 +58,29 @@ class TasksModule(Module):
         box, self.t_report = kit.text_box(c, 7)
         box.pack(fill="x", padx=10, pady=(6, 8))
         kit.set_text(self.t_report, "Henüz görev çalıştırılmadı. Rapor burada görünür.")
+
+        c = kit.card(f, "Planlı otomasyon")
+        c.pack(fill="x", padx=12, pady=6)
+        import zamanli
+        self.zamanli = zamanli
+        self.s_goal = tk.StringVar()
+        kit.entry(c, self.s_goal, 40).pack(fill="x", padx=10, pady=(0, 6), ipady=4)
+        r = tk_row(c)
+        self.s_time = tk.StringVar(value="08:30")
+        kit.entry(r, self.s_time, 6).pack(side="left", ipady=4, padx=(0, 6))
+        self.s_days = tk.StringVar(value="her gün")
+        kit.combo(r, self.s_days, list(zamanli.DAYS), 11).pack(side="left", padx=(0, 6))
+        self.button(r, "sched_add", "Ekle", self.sched_add, "primary")
+        fr, self.tv_sched = kit.tree(c, [("saat", "Saat", 50), ("gun", "Gün", 70), ("hedef", "Hedef", 200), ("durum", "Son", 70)], height=3)
+        fr.pack(fill="x", padx=10)
+        r = tk_row(c)
+        self.button(r, "sched_now", "Şimdi çalıştır", self.sched_now)
+        self.button(r, "sched_toggle", "Aç / kapat", self.sched_toggle)
+        self.button(r, "sched_del", "Sil", self.sched_del, "danger")
+        kit.lbl(c, "Yalnızca güvenli araçlar çalışır (arama, hava, sistem, listeler, not). Günde en fazla bir kez; sonuç bildirim olarak gelir. "
+                   "JARVIS açıkken çalışır.", 8, DIM, bg=PANEL2, wraplength=380, justify="left").pack(anchor="w", padx=12, pady=(0, 8))
+        self._sched_rows: dict[str, dict] = {}
+        self.refresh_sched()
 
         c = kit.card(f, "Görev akışı")
         c.pack(fill="x", padx=12, pady=6)
@@ -117,6 +139,53 @@ class TasksModule(Module):
             self.say("Görev iptal ediliyor.", "warn")
         else:
             self.say("Çalışan otonom görev yok.", "warn")
+
+    # ---- planli otomasyon
+    def refresh_sched(self):
+        self.tv_sched.delete(*self.tv_sched.get_children())
+        self._sched_rows.clear()
+        tr = {"done": "tamam", "error": "hata", "running": "çalışıyor", "cancelled": "iptal", "": "-"}
+        for it in self.zamanli.list_items():
+            iid = self.tv_sched.insert("", "end", values=(it["hhmm"], it["days"], ("" if it.get("enabled", True) else "[KAPALI] ") + it["goal"],
+                                                          tr.get(it.get("last_state", ""), it.get("last_state", ""))))
+            self._sched_rows[iid] = it
+
+    def _sched_sel(self):
+        s = self.tv_sched.selection()
+        return self._sched_rows.get(s[0]) if s else None
+
+    def sched_add(self):
+        it, msg = self.zamanli.add(self.s_goal.get(), self.s_time.get(), self.s_days.get())
+        self.say(msg, "ok" if it else "warn")
+        if it:
+            self.s_goal.set("")
+        self.refresh_sched()
+
+    def sched_toggle(self):
+        it = self._sched_sel()
+        if not it:
+            self.say("Önce listeden bir otomasyon seç.", "warn")
+            return
+        self.say(self.zamanli.set_enabled(it["id"], not it.get("enabled", True)), "info")
+        self.refresh_sched()
+
+    def sched_del(self):
+        it = self._sched_sel()
+        if not it:
+            self.say("Önce listeden bir otomasyon seç.", "warn")
+            return
+        if not self.ask("Otomasyonu sil", f"“{it['goal'][:70]}” silinecek."):
+            return
+        self.say(self.zamanli.remove(it["id"]), "ok")
+        self.refresh_sched()
+
+    def sched_now(self):
+        it = self._sched_sel()
+        if not it:
+            self.say("Önce listeden bir otomasyon seç.", "warn")
+            return
+        self.goal.set(it["goal"])
+        self.agent_run()
 
     def _show_agent(self):
         run = self.ajan.current

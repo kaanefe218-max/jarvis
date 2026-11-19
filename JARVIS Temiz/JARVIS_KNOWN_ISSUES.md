@@ -14,6 +14,7 @@
 | 10 | Tk `Variable.__del__` iş parçacığında → ana döngü yokken ~1 sn takılma | Testte `gc.collect()` ile önlendi | Gerçek uygulamada mainloop var, sorun değil |
 | 11 | Konuşan kişi kamerada değilse Shorts kadrajı ayırt edemez | Sınır | Dudak-ses eşleşmesi yok |
 | 13 | Arayüz sesleri kulaklıksız laptopta mikrofona karışabilir | Önlem var (Gemini konuşurken çalmaz, kısa/düşük seviye, ayardan kapatılır) | Gerçek ortamda doğrulanmadı (§3h) |
+| 16 | Test ortamında gerçek AppData sızıntısı riski: yeni modüllerin sabit dosya yolları env ile yalıtılmalı | `VeriYalitimi` testi + `KNOWN_FIXED_PATHS` | Yeni sabit yol eklenince testi güncelle |
 | 14 | Otonom görev motoru yalnız beyaz listeli, salt-okunur/yerel-not araçlarıyla çalışır; tek seferlik plan (sonuca göre yeniden planlama yok) | Tasarım kararı (güvenlik) | T8b |
 | 15 | `jarvis.py` 2300+ satır (Core+App tek dosya) | Teknik borç | Çalışan kod; bölmek ses altyapısını riske atar → ertelendi |
 | 12 | PySceneDetect 12 dk videoda 14+ dk | Kullanılmıyor | Kendi hafif sahne farkımız |

@@ -24,9 +24,12 @@ for k, v in (("JARVIS_BELLEK_DB", "b.db"), ("JARVIS_PERF_FILE", "p.jsonl"), ("JA
              ("JARVIS_TEST_RESULT", "test_sonucu.txt")):
     os.environ[k] = os.path.join(_TD, v)
 os.environ["JARVIS_BELLEK_NO_WORKER"] = "1"
+os.environ.setdefault("JARVIS_BELLEK_PENDING", os.path.join(_TD, "bekleyen.json"))      # konusma kuyrugu gercek AppData'ya yazilmasin
 os.environ.setdefault("JARVIS_SHORTS_NO_OPEN", "1")
+os.environ["JARVIS_NO_SCHEDULER"] = "1"          # testlerde arka plan zamanlayicisi baslamaz
 os.environ["JARVIS_NO_SOUND"] = "1"          # testlerde gercek ses cikmaz (ses testleri sahte oynatici kullanir)
 os.environ.setdefault("JARVIS_AJAN_FILE", os.path.join(_TD, "ajan_gecmisi.json"))
+os.environ.setdefault("JARVIS_ZAMANLI_FILE", os.path.join(_TD, "zamanli.json"))
 os.environ["JARVIS_NO_ANIM"] = "1"          # animasyonlar testte tek adimda biter (ayri animasyon testleri FX.forced kullanir)
 
 GUI = os.environ.get("JARVIS_TEST_GUI", "1") != "0"
@@ -699,7 +702,7 @@ class Arastirma(PanelTestBase):
 class Gorevler(PanelTestBase):
     def test_olusturma_butonlari_devre_disi_ve_yazili(self):
         m = self.mod("tasks")
-        self.assertEqual(set(m.na_buttons), {"schedule"})
+        self.assertEqual(set(m.na_buttons), set())
         for b in m.na_buttons.values():
             self.assertEqual(str(b.cget("state")), "disabled")
             self.assertIn("Henüz kullanılamıyor", b.cget("text"))
