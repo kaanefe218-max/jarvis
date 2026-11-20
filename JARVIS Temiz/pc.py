@@ -636,19 +636,230 @@ def _path_protected(p: Path) -> Optional[str]:
     try:
         rp.relative_to(home)
     except ValueError:
-        return "Yalnızca kullanıcı klasörlerindeki dosyaları silerim."
+        return "Yalnızca kullanıcı klasörlerindeki dosyalara dokunurum."
     for bad in ("appdata", "windows", "program files", "programdata"):
         if f"\\{bad}" in s:
             return "Sistem/uygulama verisi klasörü; dokunmuyorum."
     for prot in (ROOT, ROOT.parent):
         try:
             rp.relative_to(prot)
-            return "Bu JARVIS proje klasörü; silmiyorum."
+            return "Bu JARVIS proje klasörü; dokunmuyorum."
         except ValueError:
             pass
     if (rp / ".git").exists() or any((a / ".git").exists() for a in rp.parents[:3]):
-        return "Git deposu içinde; silmiyorum."
+        return "Git deposu içinde; dokunmuyorum."
     return None
+
+
+# ---- klasor/dosya olusturma, kopyalama, tasima, yeniden adlandirma (hicbir sey ezilmez, silinmez)
+
+_BAD_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
+WRITE_EXT = {".txt", ".md", ".csv", ".json", ".log", ".srt", ".rtf"}          # metin dosyalari; calistirilabilir uzanti YOK
+MAX_TEXT = 20000
+MAX_COPY_BYTES = 1 << 30
+_PLACE_CSIDL = {"masaustu": 0x10, "desktop": 0x10, "belgeler": 0x05, "documents": 0x05, "resimler": 0x27,
+                "pictures": 0x27, "videolar": 0x0E, "videos": 0x0E, "muzik": 0x0D, "music": 0x0D}
+_PLACE_NAMES = {"indirilenler": ["Downloads", "İndirilenler"], "downloads": ["Downloads", "İndirilenler"]}
+
+
+def _csidl_path(csidl: int) -> Optional[Path]:
+    if not IS_WIN:
+        return None
+    try:
+        buf = ctypes.create_unicode_buffer(520)
+        if shell32.SHGetFolderPathW(None, csidl, None, 0, buf) == 0 and buf.value:
+            return Path(buf.value)
+    except Exception:  # noqa: BLE001
+        log.debug("SHGetFolderPath", exc_info=True)
+    return None
+
+
+def place_dir(name: str) -> Optional[Path]:
+    """'masaüstü', 'masaüstüne', 'belgeler', 'indirilenler'... -> gercek klasor (OneDrive yonlendirmesi dahil). Bilinmiyorsa None."""
+    k = _norm(name).replace(" ", "")
+    if not k:
+        return None
+    for key, csidl in _PLACE_CSIDL.items():
+        if k.startswith(key):
+            p = _csidl_path(csidl)
+            if p and p.is_dir():
+                return p
+    for key, subs in _PLACE_NAMES.items():
+        if k.startswith(key):
+            for base in [Path.home(), *([Path(os.environ["OneDrive"])] if os.environ.get("OneDrive") else [])]:
+                for sub in subs:
+                    if (base / sub).is_dir():
+                        return base / sub
+    return None
+
+
+def _resolve_dir(where: str) -> tuple[Optional[Path], str]:
+    """Hedef klasor: bos = masaustu; yer adi; ya da tam yol. (yol, hata) doner."""
+    w = (where or "").strip().strip('"')
+    if not w:
+        p = place_dir("masaüstü")
+        return (p, "") if p else (None, "Masaüstü klasörünü bulamadım.")
+    if re.search(r"[\\/:]", w):
+        first, _, rest = re.split(r"([\\/])", w, maxsplit=1) if not re.match(r"^[A-Za-z]:", w) else (w, "", "")
+        if rest and (base := place_dir(first)):
+            return base.joinpath(*[x for x in re.split(r"[\\/]", rest) if x]), ""      # "masaüstü/Okul"
+        return Path(w), ""
+    p = place_dir(w)
+    return (p, "") if p else (None, f"'{w}' diye bir yer tanımıyorum; masaüstü, belgeler, indirilenler, resimler, videolar, müzik ya da tam yol söyle.")
+
+
+def _write_protected(p: Path) -> Optional[str]:
+    """Yazma/tasima icin korunan yerler (sistem, uygulama verisi, JARVIS proje klasoru, git deposu, kullanici disi)."""
+    try:
+        rp = p.resolve()
+    except OSError:
+        return "Yol çözümlenemedi."
+    if rp.parent == rp or len(rp.parts) < 3:
+        return "Sürücü kök seviyesine dokunmuyorum."
+    try:
+        rp.relative_to(Path.home().resolve())
+    except ValueError:
+        return "Yalnızca kullanıcı klasörlerinde çalışırım (masaüstü, belgeler, indirilenler...)."
+    s = str(rp).lower()
+    for bad in ("appdata", "windows", "program files", "programdata"):
+        if f"\\{bad}" in s:
+            return "Sistem/uygulama verisi klasörü; dokunmuyorum."
+    try:
+        rp.relative_to(ROOT)
+        return "Bu JARVIS proje klasörü; dokunmuyorum."
+    except ValueError:
+        pass
+    if (rp / ".git").exists() or any((a / ".git").exists() for a in rp.parents[:3]):
+        return "Git deposu içinde; dokunmuyorum."
+    return None
+
+
+def _safe_name(name: str) -> tuple[Optional[str], str]:
+    n = _BAD_CHARS.sub("", (name or "").strip()).strip(" .")
+    if not n:
+        return None, "Bir ad söyle."
+    n = n[:100].rstrip(" .")
+    if n.split(".")[0].lower() in _RESERVED:
+        return None, "Bu ad Windows'ta ayrılmış, başka bir ad söyle."
+    return n, ""
+
+
+def _unique(p: Path) -> Path:
+    if not p.exists():
+        return p
+    for i in range(2, 100):
+        q = p.with_name(f"{p.stem} ({i}){p.suffix}")
+        if not q.exists():
+            return q
+    return p.with_name(f"{p.stem} ({int(time.time())}){p.suffix}")
+
+
+def _tree_bytes(p: Path) -> int:
+    if p.is_file():
+        return p.stat().st_size
+    total = 0
+    for dp, _, fs in os.walk(p):
+        for f in fs:
+            try:
+                total += os.path.getsize(os.path.join(dp, f))
+            except OSError:
+                pass
+            if total > MAX_COPY_BYTES:
+                return total
+    return total
+
+
+def _create_folder(name: str, where: str) -> str:
+    parent, err = _resolve_dir(where)
+    if err or parent is None:
+        return err
+    parts = [x for x in re.split(r"[\\/]", name or "") if x.strip()][:4] or ["Yeni klasör"]
+    clean = []
+    for part in parts:
+        n, e = _safe_name(part)
+        if e or n is None:
+            return e
+        clean.append(n)
+    if (why := _write_protected(parent)):
+        return why
+    target = parent.joinpath(*clean)
+    if target.is_dir():
+        return f"'{clean[-1]}' klasörü zaten var ({parent.name})."
+    if target.exists():
+        return f"'{clean[-1]}' adında bir dosya var; başka bir ad söyle."
+    target.mkdir(parents=True, exist_ok=False)
+    router.log_action("pc_files", "create_folder", str(target)[-80:], "ok")
+    return f"{parent.name} içinde '{clean[-1]}' klasörünü oluşturdum."
+
+
+def _create_file(name: str, where: str, text: str) -> str:
+    parent, err = _resolve_dir(where)
+    if err or parent is None:
+        return err
+    n, e = _safe_name(name or "Yeni belge")
+    if e or n is None:
+        return e
+    if not Path(n).suffix:
+        n += ".txt"
+    if Path(n).suffix.lower() not in WRITE_EXT:
+        return "Güvenlik için yalnızca metin dosyaları oluştururum (" + ", ".join(sorted(WRITE_EXT)) + ")."
+    if len(text or "") > MAX_TEXT:
+        return f"Metin çok uzun (en fazla {MAX_TEXT} karakter)."
+    if (why := _write_protected(parent)):
+        return why
+    target = _unique(parent / n)
+    target.write_text(text or "", encoding="utf-8")
+    router.log_action("pc_files", "create_file", str(target)[-80:], "ok")        # icerik gunluge konmaz
+    return f"{parent.name} içinde '{target.name}' dosyasını oluşturdum."
+
+
+def _copy_move(action: str, src: Path, dest: str) -> str:
+    import shutil
+    parent, err = _resolve_dir(dest)
+    if err or parent is None:
+        return err
+    if (why := _write_protected(parent)):
+        return why
+    if action == "move" and (why := _path_protected(src)):
+        return why
+    if not parent.is_dir():
+        return "Hedef klasör yok."
+    try:
+        if parent.resolve() == src.resolve().parent and action == "move":
+            return "Zaten o klasörde."
+        if src.is_dir() and parent.resolve().is_relative_to(src.resolve()):
+            return "Klasörü kendi içine taşıyamam/kopyalayamam."
+    except OSError:
+        pass
+    if action == "copy" and _tree_bytes(src) > MAX_COPY_BYTES:
+        return "Çok büyük (1 GB üstü); kopyalamıyorum."
+    target = _unique(parent / src.name)
+    if action == "copy":
+        shutil.copytree(src, target) if src.is_dir() else shutil.copy2(src, target)
+    else:
+        shutil.move(str(src), str(target))
+    router.log_action("pc_files", action, str(target)[-80:], "ok")
+    return f"'{src.name}' {'kopyalandı' if action == 'copy' else 'taşındı'}: {parent.name}" + \
+        (f" (adı '{target.name}' oldu, çünkü aynısı vardı)" if target.name != src.name else "")
+
+
+def _rename(src: Path, name: str) -> str:
+    if (why := _path_protected(src)):
+        return why
+    n, e = _safe_name(name)
+    if e or n is None:
+        return e
+    if src.is_file() and not Path(n).suffix and src.suffix:
+        n += src.suffix
+    if Path(n).suffix.lower() in RISKY_OPEN_EXT and Path(n).suffix.lower() != src.suffix.lower():
+        return "Çalıştırılabilir bir uzantıya çeviremem."
+    target = src.with_name(n)
+    if target.exists():
+        return f"'{n}' zaten var; başka bir ad söyle."
+    src.rename(target)
+    router.log_action("pc_files", "rename", str(target)[-80:], "ok")
+    return f"'{src.name}' artık '{target.name}'."
 
 
 def _recycle(path: Path) -> bool:
@@ -664,14 +875,25 @@ def _recycle(path: Path) -> bool:
 
 
 def files_tool(action: str = "find", query: str = "", path: str = "", index: int = 0, confirmed: bool = False,
-               **_) -> str:
+               name: str = "", text: str = "", dest: str = "", **_) -> str:
     if (m := _guard("pc_files")):
         return m
     a = (action or "find").lower()
     try:
+        if a in ("create_folder", "mkdir", "new_folder"):
+            return _create_folder(name or query, path or dest)
+        if a in ("create_file", "new_file"):
+            return _create_file(name or query, path or dest, text)
         target = path
         if not target and index and 1 <= int(index) <= len(LAST_FIND):
             target = LAST_FIND[int(index) - 1]
+        if target and not re.search(r"[\\/:]", target) and not Path(target).exists() and (pl := place_dir(target)):
+            target = str(pl)                                   # "masaüstü" gibi yer adi
+        if a in ("copy", "move", "rename"):
+            if not target or not Path(target).exists():
+                return "Hangi dosya ya da klasör? Önce bulmamı iste ya da yol ver."
+            src = Path(target)
+            return _rename(src, name or dest) if a == "rename" else _copy_move(a, src, dest)
         if a == "find":
             hits = find_files(query)
             LAST_FIND[:] = [h["path"] for h in hits]
@@ -723,7 +945,7 @@ def files_tool(action: str = "find", query: str = "", path: str = "", index: int
     except Exception as exc:  # noqa: BLE001
         log.exception("dosya araci")
         return f"Dosya işlemi başarısız: {exc}"
-    return "find, open, reveal, list_dir ya da delete söyle."
+    return "find, open, reveal, list_dir, create_folder, create_file, copy, move, rename ya da delete söyle."
 
 
 # ================================================================ durum + ekran goruntusu
@@ -872,11 +1094,68 @@ def _strip_suffix(name: str) -> str:
                   name).strip()
 
 
+_FOLD = str.maketrans("çğıöşüâîûÇĞİÖŞÜÂÎÛI", "cgiosuaiucgiosuaiui")
+_NAME_STOP = {"bir", "yeni", "lutfen", "bana", "jarvis", "tane", "sunun", "bu", "su", "ve", "de", "da", "bos", "kanka", "hemen",
+              "bilgisayarima", "bilgisayarimda", "icine", "icinde", "adinda", "isminde", "adli", "isimli", "ismi", "adi"}
+_PLACE_WORDS = tuple(_PLACE_CSIDL) + tuple(_PLACE_NAMES)
+_MAKE = r"\b(olustur\w*|yarat\w*|yap|yapar misin|yapsana|ekle|hazirla\w*|kur)\b"
+
+
+def _fold(s: str) -> str:
+    """Uzunlugu degismeyen sadelestirme (indeksler orijinal metinle ayni kalir)."""
+    return (s or "").translate(_FOLD).lower()
+
+
+def _clean_name(seg: str) -> str:
+    toks = []
+    for w in re.split(r"\s+", seg.strip(" .,!?:;'\"")):
+        f = _fold(w).strip(".,!?:;'\"")
+        if f == "jarvis" and toks:                          # "jarvis" yalnizca basta hitap sayilir; adin icinde kalir
+            toks.append(w)
+            continue
+        if not f or f in _NAME_STOP or f.startswith(_PLACE_WORDS) or f in ("klasor", "klasoru", "dosya", "dosyasi", "folder") \
+                or re.fullmatch(r"(olustur\w*|yarat\w*|yap\w*|ekle|hazirla\w*|kur)", f):
+            continue
+        toks.append(w.strip(".,!?:;'\""))
+    return " ".join(toks)[:100]
+
+
+def _route_create(text: str) -> Optional[tuple[str, dict]]:
+    """'Masaüstüne X adında klasör oluştur' / 'notlar.txt dosyası yap' gibi cümleler."""
+    f = _fold(text)
+    if not re.search(_MAKE, f) and not (re.search(r"\byeni\b", f) and re.search(r"\b(ac|olsun)\b", f)):
+        return None
+    is_dir = bool(re.search(r"\b(klasor\w*|folder)\b", f))
+    is_file = bool(re.search(r"\bdosya\w*\b|\.[a-z0-9]{2,4}\b", f)) and not is_dir
+    if not (is_dir or is_file):
+        return None
+    where = next((w for w in re.findall(r"\b\w+", f) if w.startswith(_PLACE_WORDS)), "")
+    q = re.search(r"[\"“”‘'’]([^\"“”‘'’]{1,80})[\"“”‘'’]", text)
+    if q:
+        name = q.group(1).strip()
+    else:
+        m = re.search(r"\b(?:adinda|isminde|adli|isimli)\b", f)
+        if m:
+            name = _clean_name(text[:m.start()])
+        elif (m := re.search(r"\b(?:klasor\w*\s+(?:adi|ismi)|adi|ismi)\s+(.+?)(?:\s+olsun)?$", f)):
+            name = _clean_name(text[m.start(1):m.end(1)])
+        elif is_dir and (m := re.search(r"\bklasor", f)):
+            name = _clean_name(text[:m.start()])
+        else:
+            fm = re.search(r"([\w\-. ]*\.[a-z0-9]{2,4})\b", f)
+            name = _clean_name(text[fm.start(1):fm.end(1)]) if fm else _clean_name(re.sub(_MAKE, " ", text, flags=re.I))
+    if is_dir:
+        return "pc_files", {"action": "create_folder", "name": name or "Yeni klasör", **({"path": where} if where else {})}
+    return "pc_files", {"action": "create_file", "name": name or "Yeni belge", **({"path": where} if where else {})}
+
+
 def route(text: str) -> Optional[tuple[str, dict]]:
     """Cümleyi (arac, argümanlar) eslemesine cevirir; anlamazsa None. Hicbir sey CALISTIRMAZ."""
     t = _norm(text)
     if not t:
         return None
+    if (r := _route_create(text)):
+        return r
     m = re.search(r"(?:sesi|ses)\D{0,12}?(\d{1,3})\s*(?:yap|olsun|ayarla|yuzde|%)?", t) or re.search(r"(?:yuzde|%)\s*(\d{1,3}).*ses", t)
     if m and "ses" in t and ("yap" in t or "ayarla" in t or "olsun" in t or "%" in t or "yuzde" in t):
         return "pc_volume", {"action": "set", "level": int(m.group(1))}
@@ -978,8 +1257,10 @@ DECLARATIONS = [
                       "fullscreen, find, zoom_in, zoom_out, reopen_tab, search/youtube (query), url (query=adres)."),
        {"action": S, "query": S}, ["action"]),
     _d("pc_spotify", "Spotify'da arama açar; çalma/durdurma için control_media.", {"query": S}),
-    _d("pc_files", "Dosya: find (query), open (path/index), reveal, list_dir, delete (Geri Dönüşüm'e, onaylı).",
-       {"action": S, "query": S, "path": S, "index": I}, ["action"]),
+    _d("pc_files", ("Dosya: find (query), open, reveal, list_dir, delete (Geri Dönüşüm'e, onaylı), create_folder (name; path=masaüstü/"
+                    "belgeler/indirilenler/resimler ya da yol, boşsa masaüstü), create_file (name, text), copy/move (path|index, dest), "
+                    "rename (path|index, name). Hiçbir şey ezilmez."),
+       {"action": S, "query": S, "path": S, "index": I, "name": S, "text": S, "dest": S}, ["action"]),
     _d("pc_status", "PC durumu: what = all, cpu, ram, gpu, disk, processes, log.", {"what": S}),
     _d("pc_screenshot", "Ekran görüntüsü alıp Resimler klasörüne kaydeder.", {"target": S, "open_folder": B}),
     _d("pc_command", ("Güvenli komut: name = ip, wifi, gpu, surecler, bilgisayar adi, surum, disk, ag, ping (host). "

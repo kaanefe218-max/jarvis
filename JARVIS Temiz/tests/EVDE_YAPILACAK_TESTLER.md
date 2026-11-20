@@ -115,6 +115,13 @@ Otomatik testler düğmelerin doğru fonksiyonu çağırdığını doğruladı; 
       `ayarlar.json.bozuk-...` adıyla yanında durmalı, ayarlar son yedekten/varsayılandan gelmeli.
 - [ ] Gün boyu açık bırak: akşam Görev Yöneticisi'nde pythonw bellek (≈90-150 MB) ve CPU sabit mi? jarvis.log boyutu < 1,5 MB mı?
 
+## 3i. PC: klasör / dosya oluşturma (sesle)
+- [ ] "Masaüstüne yeni bir klasör oluştur" → masaüstünde "Yeni klasör" çıkmalı.
+- [ ] "Masaüstüne Okul adında klasör oluştur", "Belgelerime Fatura klasörü yap" → doğru yerde doğru adla.
+- [ ] "Masaüstüne notlar.txt dosyası oluştur" (ve içine yazdır: "içine merhaba yaz") → dosya var, içerik doğru.
+- [ ] Aynı adı tekrar iste → ezmemeli ("zaten var" ya da "(2)").
+- [ ] "Okul klasörünü belgelerime taşı", "notlar'ı yeniden adlandır" → çalışmalı; silme yine onay istemeli.
+
 ## 4. Eski özellikler (regresyon)
 - [ ] Hava durumu, harita/konum + yakınlaştırma, kripto paneli, zamanlayıcı/hatırlatıcı (sesli bildirim), notlar.
 - [ ] 🎬 STUDIO penceresi açılıyor mu? "Studio durumu nedir" sesli komutu cevap veriyor mu?

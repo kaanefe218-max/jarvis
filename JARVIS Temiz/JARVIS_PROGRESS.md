@@ -40,3 +40,10 @@ Ne: `ajan.py` (SAFE_STEPS beyaz listesi: web_lookup, memory_search, get_weather,
 Gemini ile rapor (yoksa ham sonuç), geçmiş (`ajan_gecmisi.json`, son 15). Panel: Otonom Görevler → hedef girişi, Planla ve çalıştır / Duraklat-Devam / İptal, adım tablosu, rapor, görev akışı zinciri. "Zamanlanmış otomasyon" pasif.
 Gerçek doğrulama: "İstanbul'da hava ve CPU/RAM" → 2 adım (get_weather, sys_info) + Türkçe rapor, 30 sn (soğuk model seçimiyle). Test: `tests/test_ajan.py` 30 test.
 Kalan: sesli başlatma, yeniden planlama, planlı otomasyon.
+
+## 2026-11-20 — PC: klasör/dosya oluşturma (`gelistirme/pc-dosya`)
+- Kullanıcı isteği: "masaüstüne klasör oluşturabilsin, PC'de istediklerimi yapabilsin". Tarama sırasında `pc_do` "Masaüstüne yeni bir klasör oluştur" cümlesini anlayamamıştı.
+- `pc.files_tool`: yeni eylemler create_folder, create_file, copy, move, rename (+ `name/text/dest` parametreleri); `place_dir()` masaüstü/belgeler/indirilenler/resimler/videolar/müzik adlarını (ek almış hâlleriyle: "masaüstüne") gerçek klasöre çözer (OneDrive yönlendirmesi dahil: `C:\Users\kaane\OneDrive\Desktop`).
+- `route()`: "Masaüstüne X adında klasör oluştur", "Belgelerime Fatura klasörü yap", `"Ad" klasörü`, "notlar.txt dosyası oluştur" gibi cümleler yerelde (LLM'siz) anlaşılır.
+- Güvenlik: hiçbir şey ezilmez/silinmez ("(2)" eklenir), yalnız kullanıcı klasörleri; sistem/AppData/Program Files/JARVIS proje/git içi reddedilir; yalnız metin uzantıları (.txt .md .csv .json .log .srt .rtf), çalıştırılabilir uzantıya yeniden adlandırma yok; 1 GB üstü kopya yok; silme hâlâ onaylı + Geri Dönüşüm. Otonom görev beyaz listesi (`ajan.SAFE_STEPS`) değişmedi: ajan bu araçları kullanamaz.
+- Test: `tests/test_pc_olustur.py` (21 test, gerçek masaüstüne dokunmaz). Gerçek masaüstünde elle denendi (klasör + dosya oluştu, sonra temizlendi).
