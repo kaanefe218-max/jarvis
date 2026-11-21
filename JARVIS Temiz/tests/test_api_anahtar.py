@@ -43,6 +43,33 @@ class Depo(Temel):
                 self.assertTrue(c[k], (c["id"], k))
             self.assertTrue(c["url"].startswith("https://"))
 
+    def test_katalog_tutarli_ve_yalniz_gemini_llm(self):
+        envs = [c["env"] for c in anahtarlar.CATALOG]
+        self.assertEqual(len(envs), len(set(envs)))                                 # ortam degiskenleri benzersiz
+        self.assertGreaterEqual(len(anahtarlar.CATALOG), 20)
+        for c in anahtarlar.CATALOG:
+            self.assertIn(c["group"], anahtarlar.GROUPS, c["id"])
+            self.assertTrue(c["name"] and c["use"] and c["free"], c["id"])
+            self.assertTrue(c["url"].startswith("https://"), c["id"])
+        for g in anahtarlar.GROUPS:                                                 # bos grup yok
+            self.assertTrue([c for c in anahtarlar.CATALOG if c["group"] == g], g)
+        blob = " ".join(envs + [c["name"].lower() for c in anahtarlar.CATALOG]).lower()
+        for llm in ("openai", "groq", "anthropic", "ollama", "mistral", "deepseek"):  # karar: beyin yalnizca Gemini
+            self.assertNotIn(llm, blob)
+
+    def test_her_servis_kaydedilip_okunur(self):
+        for c in anahtarlar.CATALOG:
+            if c["id"] == "gemini":
+                continue
+            val = f"{c['id']}-ABCDEF123456:xyz"
+            anahtarlar.set_key(c["id"], val)
+            self.assertEqual(anahtarlar.get(c["id"]), val, c["id"])
+        self.assertEqual(anahtarlar.summary()["have"], len(anahtarlar.CATALOG) - 1)
+        for c in anahtarlar.CATALOG:
+            if c["id"] != "gemini":
+                self.assertTrue(anahtarlar.delete_key(c["id"]))
+        self.assertEqual(anahtarlar.summary()["have"], 0)
+
     def test_kaydet_oku_sil(self):
         self.assertEqual(anahtarlar.source("finnhub"), "yok")
         anahtarlar.set_key("finnhub", "  " + SECRET + "\n")
@@ -139,7 +166,19 @@ class Sekme(Temel, PanelTestBase):
         msg = self.panel.last_msg["apis"][0]
         self.assertNotIn(SECRET, msg)
         self.assertEqual(self.panel.last_msg["apis"][1], "ok")
-        self.assertIn("1 / 6", self.m.sum_lbl.cget("text"))
+        self.assertIn(f"1 / {len(anahtarlar.CATALOG)}", self.m.sum_lbl.cget("text"))
+
+    def test_gruplar_baslik_olarak_gorunur(self):
+        texts = []
+
+        def walk(w):
+            for ch in w.winfo_children():
+                if ch.winfo_class() == "Label":
+                    texts.append(ch.cget("text"))
+                walk(ch)
+        walk(self.m.frame)
+        for g in anahtarlar.GROUPS:
+            self.assertIn(f"◢ {g.upper()}", texts, g)
 
     def test_giris_alani_maskeli(self):
         found = []

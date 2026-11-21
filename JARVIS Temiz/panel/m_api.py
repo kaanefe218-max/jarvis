@@ -7,7 +7,7 @@ import webbrowser
 from . import kit
 from .base import Module
 from .m_home import tk_row
-from .theme import BAD, DIM, GOOD, WARN, PANEL2
+from .theme import BAD, CYAN, DIM, GOOD, WARN, PANEL2
 
 
 class ApiModule(Module):
@@ -42,11 +42,19 @@ class ApiModule(Module):
         r = tk_row(c)
         self.button(r, "copy_missing", "Eksikleri panoya kopyala", self.copy_missing)
         kit.lbl(c, "Kopyalanan liste yalnızca servis adı ve alınacak adresleri içerir; anahtar içermez. Anahtarlar bu "
-                   "bilgisayarda Windows hesabınla şifrelenir, yedeklenmez, kayda yazılmaz.", 8, DIM, bg=PANEL2,
+                   "bilgisayarda Windows hesabınla şifrelenir, yedeklenmez, kayda yazılmaz.\n"
+                   "Yalnızca ücretsiz katmanı olan servisler listelendi; koşullar servis tarafından değişebilir. Kayıtta "
+                   "kart isteyen olursa vazgeçebilirsin. Başka yapay zekâ (LLM) anahtarı bilerek yok: JARVIS'in beyni yalnızca "
+                   "Gemini.", 8, DIM, bg=PANEL2,
                 wraplength=380, justify="left").pack(anchor="w", padx=12, pady=(0, 8))
 
-        for spec in self.ak.services():
-            self._service_card(body, spec)
+        for group in self.ak.GROUPS:
+            specs = [s for s in self.ak.services() if s["group"] == group]
+            if not specs:
+                continue
+            kit.lbl(body, f"◢ {group.upper()}", 9, CYAN, True, bg=body.cget("bg")).pack(anchor="w", padx=14, pady=(12, 0))
+            for spec in specs:
+                self._service_card(body, spec)
 
         c = kit.card(body, "Anahtar gerektirmeyenler (zaten çalışıyor)")
         c.pack(fill="x", padx=12, pady=(6, 12))

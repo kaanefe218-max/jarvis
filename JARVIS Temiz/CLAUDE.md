@@ -238,7 +238,7 @@ Dikkat/öğrenilenler:
 - Testler `tests/test_panel.py` (62) pencereleri ekran dışına (+6000) açar; `JARVIS_TEST_GUI=0` ile atlanır (panelin kendi "Testleri çalıştır"ı bunu kullanır).
 
 ## API Anahtarları sekmesi (2026-11-21; `anahtarlar.py`, `panel/m_api.py`)
-AYARLAR menüsünde 🔑 "API'ler" (14. panel modülü). `anahtarlar.CATALOG` = servis listesi (Gemini zorunlu; Finnhub/AviationStack/Telegram/Pexels/YouTube isteğe bağlı,
+AYARLAR menüsünde 🔑 "API'ler" (14. panel modülü). `anahtarlar.CATALOG` = servis listesi (22 servis, 7 grup: Gemini zorunlu; finans, haber/arama, hava/yol/kargo, ses/müzik/görüntü, Telegram/GitHub, eğlence servisleri isteğe bağlı ve ücretsiz katmanlı; LLM anahtarı bilerek yok,
 `used: False` = henüz kullanan özellik yok, sadece yer ayrılmış). Şifreli depo `%APPDATA%\JARVIS Temiz\anahtarlar.dpapi` (DPAPI), ortam değişkeni önceliklidir,
 `anahtarlar.get(id)` ile okunur. Gemini anahtarı hâlâ `anahtar.dpapi` + `jarvis.change_key` (sekmedeki düğme `app.change_key` çağırır; ses çekirdeği değişmedi).
 Anahtar değerleri kayda/mesaja yazılmaz, yedeklenmez. Yeni servis eklemek: `CATALOG`'a kayıt + `tests/test_api_anahtar.py` (servis sayısı testleri bunu yakalar).

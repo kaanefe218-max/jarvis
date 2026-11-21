@@ -62,3 +62,4 @@ Kalan: sesli başlatma, yeniden planlama, planlı otomasyon.
   (servisin kayıt sayfasını açar), "Eksikleri panoya kopyala" (yalnız ad + adres), anahtar gerektirmeyen çalışan servislerin listesi.
 - DİKKAT: yer ayrılmış servisleri henüz hiçbir özellik kullanmıyor; kaydetmek onları devreye sokmaz, sadece hazır bekletir. Şu an gerçekten gereken tek anahtar Gemini.
 - Test: `tests/test_api_anahtar.py` (21), tam paket 450 OK. Panel/test sayıları 13→14 modül olarak güncellendi.
+- Genişletme (aynı gün, kullanıcı isteği "ücretsiz bütün API'leri ekle"): katalog 22 servise çıktı, 7 gruba ayrıldı (Finnhub, Alpha Vantage, CoinGecko, GNews, Tavily, OpenWeather, OpenRouteService, AviationStack, 17TRACK, ElevenLabs, Spotify id/secret, Pexels, Pixabay, YouTube, Telegram, GitHub, NASA, TMDB, football-data). Başka LLM anahtarı bilerek yok (beyin yalnız Gemini). Testler 24; kayıt koşulları servislerce değişebilir, doğrulanmadı.
