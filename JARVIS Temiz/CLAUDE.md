@@ -196,7 +196,7 @@ başlık çubuğu olan alt pencereler holografik kromlu değil; gerçek GPU kull
 
 ## Kontrol Paneli (`panel/` paketi; ana HUD'un üstüne, çekirdeğe dokunmadan)
 Geri dönüş etiketi: `geri-donus-panel-oncesi`. **Arayüz düzeni (2026-11-19):** alt çubukta yalnızca MİKROFON, KAMERA, **⚙ AYARLAR (F2)**
-ve KAPAT var. AYARLAR düğmesi (`panel.settings_btn`) bir **açılır menü** açar: 13 modül (durum noktalı) + Shorts Stüdyosu penceresi,
+ve KAPAT var. AYARLAR düğmesi (`panel.settings_btn`) bir **açılır menü** açar: 14 modül (durum noktalı) + Shorts Stüdyosu penceresi,
 Hafıza penceresi, API anahtarı (`ControlPanel._make_action_row`, App'teki `open_studio/open_memory/change_key` çağrılır) + Pencere/Kapat.
 Menü varsayılan kapalı (ekranda yer kaplamaz), modül seçilince/dışarı tıklanınca/F2 ile kapanır; seçilen modül **sağ panelde** açılır.
 **F11** tam ekran ↔ pencere. Sol HUD panelinde (jarvis.py `draw`) CPU/RAM/DİSK/PİL **yuvarlak göstergeler** (`App._draw_ring`;
@@ -236,6 +236,13 @@ Dikkat/öğrenilenler:
 - Çekirdek CPU: taban (arka plan+ızgara+hale) önbellekte, parçacık maskesi `paste` ile, HUD RGB/toplamsal (RGBA `reduce` pahalıydı), boşta
   24 Hz yeniden hesap (konuşurken 48). Ölçüm (yalnız çekirdek çizimi, boşta 30 kare/sn): ≈%23 çekirdek HUD açıkken; 15 kare/sn ≈%14.
 - Testler `tests/test_panel.py` (62) pencereleri ekran dışına (+6000) açar; `JARVIS_TEST_GUI=0` ile atlanır (panelin kendi "Testleri çalıştır"ı bunu kullanır).
+
+## API Anahtarları sekmesi (2026-11-21; `anahtarlar.py`, `panel/m_api.py`)
+AYARLAR menüsünde 🔑 "API'ler" (14. panel modülü). `anahtarlar.CATALOG` = servis listesi (Gemini zorunlu; Finnhub/AviationStack/Telegram/Pexels/YouTube isteğe bağlı,
+`used: False` = henüz kullanan özellik yok, sadece yer ayrılmış). Şifreli depo `%APPDATA%\JARVIS Temiznahtarlar.dpapi` (DPAPI), ortam değişkeni önceliklidir,
+`anahtarlar.get(id)` ile okunur. Gemini anahtarı hâlâ `anahtar.dpapi` + `jarvis.change_key` (sekmedeki düğme `app.change_key` çağırır; ses çekirdeği değişmedi).
+Anahtar değerleri kayda/mesaja yazılmaz, yedeklenmez. Yeni servis eklemek: `CATALOG`'a kayıt + `tests/test_api_anahtar.py` (servis sayısı testleri bunu yakalar).
+Test izolasyonu: `JARVIS_ANAHTAR_FILE`, `JARVIS_GEMINI_KEY_FILE`.
 
 ## Dayanıklılık (telefon işletim sistemi gibi kararlı; `saglamlik.py`, `baslat.py`)
 Hedef: çökmeyen, donmayan, bozulsa kendini toparlayan JARVIS. Katmanlar:

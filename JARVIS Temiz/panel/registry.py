@@ -21,6 +21,7 @@ MODULES = [
     ("m_crypto", "CryptoModule", "crypto", "Kripto Analizi", "₿"),
     ("m_reminders", "RemindersModule", "reminders", "Hatırlatıcılar", "⏰"),
     ("m_system", "SystemModule", "system", "Sistem Performansı", "📈"),
+    ("m_api", "ApiModule", "apis", "API Anahtarları", "🔑"),
     ("m_settings", "SettingsModule", "settings", "Ayarlar", "🛠"),
     ("m_modules", "ModuleManager", "modules", "Modül Yöneticisi", "🧩"),
 ]

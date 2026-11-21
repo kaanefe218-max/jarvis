@@ -3,7 +3,7 @@
 Her kayıt: ne değişti · neden · hangi dosyalar · hangi testler · sonuç · kalan sorun · sıradaki.
 
 ## 2026-11-19 — Önceki oturumlar (özet; ayrıntı CLAUDE.md ve git geçmişi)
-- Kontrol paneli (13 modül), çekirdek HUD, Gemini-only beyin, en iyi ücretsiz model seçimi + ölçüm, kararlılık katmanı (`baslat.py`, `saglamlik.py`),
+- Kontrol paneli (14 modül), çekirdek HUD, Gemini-only beyin, en iyi ücretsiz model seçimi + ölçüm, kararlılık katmanı (`baslat.py`, `saglamlik.py`),
   tek AYARLAR düğmesi + yuvarlak sistem göstergeleri, holografik pencere sistemi (`panel/hud.py`, `panel/viz.py`), efekt kalitesi ayarı.
 - Son durum: 279 test OK, etiket `kararli-2026-11-19-holografik`, commit `c2c16a8`.
 
@@ -52,3 +52,13 @@ Kalan: sesli başlatma, yeniden planlama, planlı otomasyon.
 - Araştırma: adirangel/JARVIS, qItzblue/Jarvis, FatihMakes/Mark-L, bertrandmbanwi/Jarvis, harsh-raj00/my-jarvis README'leri (küçük projeler; yalnız README okundu, kod çalıştırılmadı).
 - Eklendi: `haber.py` (haber + kur), `ozet.py` (günlük özet), `pc_clipboard`, `bellek.consolidate` (eski konuşma özetlerini birleştirme). Ayrıntı ve bilerek yapılmayanlar: CLAUDE.md.
 - Test: `tests/test_yeni_ozellikler.py` (23), `tests/test_bellek_ozet.py` (7); haber/kur/özet gerçek ağda, pano gerçek Windows panosunda elle denendi (eski pano geri yüklendi).
+
+## 2026-11-21 — API Anahtarları sekmesi (`gelistirme/yeni-ozellikler`)
+- Kullanıcı isteği: "API'ler diye bir sekme/tuş; JARVIS'e gerekli bütün API'ler orada olsun, olmayanları akşam eve gidince yükleyeyim".
+- `anahtarlar.py` (yeni): servis kataloğu (Gemini = ZORUNLU; Finnhub, AviationStack, Telegram bot, Pexels, YouTube Data = isteğe bağlı, "yer ayrılmış") + şifreli depo
+  `%APPDATA%\JARVIS Temiz\anahtarlar.dpapi` (Windows DPAPI, tek şifreli JSON). Ortam değişkeni önceliklidir. Gemini eskisi gibi `anahtar.dpapi` + `jarvis.change_key`
+  ile yönetilir (ses çekirdeğine dokunulmadı); burada yalnızca durumu okunur. Değer kayda/mesaja yazılmaz, yedeklenmez; `get(id)` ileride bağlanacak modüller içindir.
+- `panel/m_api.py` (yeni, 14. modül, 🔑 "API'ler", AYARLAR menüsünde): her servis için kart (durum: kayıtlı/eksik/ortamdan), maskeli giriş, Kaydet, Sil (onaylı), "Anahtarı al ↗"
+  (servisin kayıt sayfasını açar), "Eksikleri panoya kopyala" (yalnız ad + adres), anahtar gerektirmeyen çalışan servislerin listesi.
+- DİKKAT: yer ayrılmış servisleri henüz hiçbir özellik kullanmıyor; kaydetmek onları devreye sokmaz, sadece hazır bekletir. Şu an gerçekten gereken tek anahtar Gemini.
+- Test: `tests/test_api_anahtar.py` (21), tam paket 450 OK. Panel/test sayıları 13→14 modül olarak güncellendi.

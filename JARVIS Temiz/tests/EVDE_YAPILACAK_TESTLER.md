@@ -129,6 +129,11 @@ Otomatik testler düğmelerin doğru fonksiyonu çağırdığını doğruladı; 
 - [ ] Planlı otomasyon: Kontrol Paneli > Görevler > "her gün 08:00 günlük özet" ekle; saati gelince ekranda ⏰ bildirimi çıkmalı.
 - [ ] (Haftalar sonra) Hafıza penceresinde "[Özet] ..." kaydı oluşmuş mu; eski özetler Çöp Kutusu'nda mı.
 
+## 3k. API Anahtarları sekmesi
+- AYARLAR (F2) → 🔑 API'ler: Gemini kartı "Kayıtlı" göstermeli; diğerleri "Henüz eklenmedi".
+- "Anahtarı al ↗" servis sayfasını tarayıcıda açmalı. Bir anahtarı yapıştır → Kaydet: alan temizlenmeli, kartta •••• + son 4 hane görünmeli; JARVIS'i kapat-aç, hâlâ "Kayıtlı" olmalı.
+- "Eksikleri panoya kopyala" → bir yere yapıştır: yalnız servis adı ve adres olmalı, anahtar OLMAMALI.
+
 ## 4. Eski özellikler (regresyon)
 - [ ] Hava durumu, harita/konum + yakınlaştırma, kripto paneli, zamanlayıcı/hatırlatıcı (sesli bildirim), notlar.
 - [ ] 🎬 STUDIO penceresi açılıyor mu? "Studio durumu nedir" sesli komutu cevap veriyor mu?

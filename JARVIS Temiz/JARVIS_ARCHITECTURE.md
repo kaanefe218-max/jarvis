@@ -6,7 +6,7 @@ jarvis.py
  ├─ Core (asyncio thread): mikrofon → yanki.py(AEC) → Gemini Live (v1alpha, gemini-3.8-live) → Speaker → hoparlör
  │    BargeDetector/BargeGate (söz kesme), watchdog, yeniden bağlanma, araç çağrıları → router.dispatch → araclar.HANDLERS
  └─ App (tkinter ana thread): canvas HUD (çekirdek, sol sistem halkaları, sağ bağlantı paneli, harita, kripto) + alt çubuk
-      └─ panel/ (ControlPanel): AYARLAR menüsü + HoloWindow (sağ pencere) + 13 modül (m_*.py), TASKS (arka plan işleri)
+      └─ panel/ (ControlPanel): AYARLAR menüsü + HoloWindow (sağ pencere) + 14 modül (m_*.py), TASKS (arka plan işleri)
 Araçlar (Gemini'nin çağırdığı): araclar.py (open_app/open_website/web_lookup) + hafiza/bellek, kamera, kripto, hava, konum, pc, reels, shorts,
   studio.voice, panel_arac, arastirma, ekran, notlar (hatırlatıcı)
 Veri: %APPDATA%\JARVIS Temiz\ (anahtar.dpapi, ayarlar.json, bellek.db, hafiza.json, notlar.json, jarvis.log, yedek\, studio_cache\)

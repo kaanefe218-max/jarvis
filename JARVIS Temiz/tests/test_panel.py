@@ -30,6 +30,8 @@ os.environ["JARVIS_NO_SCHEDULER"] = "1"          # testlerde arka plan zamanlayi
 os.environ["JARVIS_NO_SOUND"] = "1"          # testlerde gercek ses cikmaz (ses testleri sahte oynatici kullanir)
 os.environ.setdefault("JARVIS_AJAN_FILE", os.path.join(_TD, "ajan_gecmisi.json"))
 os.environ.setdefault("JARVIS_ZAMANLI_FILE", os.path.join(_TD, "zamanli.json"))
+os.environ.setdefault("JARVIS_ANAHTAR_FILE", os.path.join(_TD, "anahtarlar.dpapi"))        # API anahtarlari gercek AppData'ya yazilmasin
+os.environ.setdefault("JARVIS_GEMINI_KEY_FILE", os.path.join(_TD, "anahtar.dpapi"))
 os.environ["JARVIS_NO_ANIM"] = "1"          # animasyonlar testte tek adimda biter (ayri animasyon testleri FX.forced kullanir)
 
 GUI = os.environ.get("JARVIS_TEST_GUI", "1") != "0"
@@ -47,7 +49,8 @@ notlar._thread_started = True
 EXPECTED = [("home", "Ana Sayfa"), ("chat", "Gemini Sohbet"), ("memory", "Hafıza Yönetimi"), ("pc", "Bilgisayar Kontrolü"),
             ("screen", "Ekran Analizi"), ("research", "İnternet Araştırması"), ("tasks", "Otonom Görevler"),
             ("shorts", "YouTube Shorts Stüdyosu"), ("crypto", "Kripto Analizi"), ("reminders", "Hatırlatıcılar"),
-            ("system", "Sistem Performansı"), ("settings", "Ayarlar"), ("modules", "Modül Yöneticisi")]
+            ("system", "Sistem Performansı"), ("apis", "API Anahtarları"), ("settings", "Ayarlar"),
+            ("modules", "Modül Yöneticisi")]
 
 
 class FakeCore:
@@ -127,7 +130,7 @@ class PanelTestBase(unittest.TestCase):
 
 
 class Yapi(PanelTestBase):
-    def test_13_modul_dogru_sirada(self):
+    def test_14_modul_dogru_sirada(self):
         self.assertEqual([(m.ID, m.TITLE) for m in self.panel.modules], EXPECTED)
         for m in self.panel.modules:
             self.assertTrue(m.ICON)
@@ -1208,7 +1211,7 @@ class GercekApp(unittest.TestCase):
         except tk.TclError:
             pass
 
-    def test_panel_olustu_ve_13_modul(self):
+    def test_panel_olustu_ve_14_modul(self):
         self.assertIsNotNone(self.app.panel)
         self.assertEqual([m.ID for m in self.app.panel.modules], [m for m, _ in EXPECTED])
 

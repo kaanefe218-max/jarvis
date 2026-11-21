@@ -17,7 +17,7 @@ AÇMAK: JARVIS.bat dosyasına çift tıkla.
 GÖRÜNÜM: Paneller holografik pencere olarak açılır (sağ üstte küçült / geri al / kapat). Ayarlar > "Görsel efektler"den kaliteyi
   yüksek / orta / düşük seç (zayıf bilgisayarda "düşük": animasyon yok). Çekirdeğin çevresindeki etiketler gerçek değerleri gösterir.
 
-KONTROL PANELİ: alt çubuktaki ⚙ AYARLAR (F2) düğmesi (ya da "paneli aç" de) bir menü açar: 13 modül (Ana Sayfa, Sohbet, Hafıza,
+KONTROL PANELİ: alt çubuktaki ⚙ AYARLAR (F2) düğmesi (ya da "paneli aç" de) bir menü açar: 14 modül (API Anahtarları dahil) (Ana Sayfa, Sohbet, Hafıza,
   Bilgisayar, Ekran, Araştırma, Görevler, Shorts, Kripto, Hatırlatıcılar, Sistem, Ayarlar, Modül Yöneticisi) + Studio, Hafıza
   penceresi, API anahtarı. Menü ekranda yer kaplamaz; seçince sağda paneli açılır. Solda CPU/RAM/DİSK/PİL yuvarlak göstergeler. Tüm düğmeler gerçek işlevlere bağlı; silme gibi riskli işlerde onay penceresi çıkar. F11: tam ekran ↔ pencere.
   Sesle: "hafıza panelini aç", "X hakkında araştırma yap", "paneli kapat".
