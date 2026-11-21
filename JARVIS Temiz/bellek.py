@@ -452,10 +452,15 @@ def profile_text(budget: int = 1900) -> str:
             if tasks:
                 parts.append("Açık görevler (yarım kalanlar; uygun olunca hatırlat):\n" + "\n".join(
                     "- " + r["text"] + (f" (son tarih {r['due']})" if r["due"] else "") for r in tasks))
-            ep = c.execute("SELECT text, updated FROM mem WHERE kind='episode' ORDER BY updated DESC LIMIT 1").fetchone()
+            ep = c.execute("SELECT text, updated FROM mem WHERE kind='episode' AND text NOT LIKE ? ORDER BY updated DESC LIMIT 1",
+                           (DIGEST + "%",)).fetchone()
             if ep:
                 d = dt.datetime.fromtimestamp(ep["updated"]).strftime("%d.%m")
                 parts.append(f"Önceki konuşmadan ({d}): {ep['text']}")
+            dg = c.execute("SELECT text FROM mem WHERE kind='episode' AND text LIKE ? ORDER BY updated DESC LIMIT 1",
+                           (DIGEST + "%",)).fetchone()
+            if dg:
+                parts.append("Eski konuşmaların özeti: " + dg["text"][len(DIGEST):][:450])
         if not parts:
             return ""
         txt = ("\n\nKALICI HAFIZAN (Kaan hakkında; bilerek kullan, durduk yere hepsini sayma, ayrıntı lazımsa "
@@ -535,6 +540,7 @@ def _worker() -> None:
                 PENDING.unlink(missing_ok=True)
     except Exception:  # noqa: BLE001
         log.exception("kalan konusma islenemedi")
+    global _last_consolidate
     while True:
         time.sleep(20)
         try:
@@ -543,8 +549,70 @@ def _worker() -> None:
                 del _turns[: len(batch)]
                 extract(batch)
                 _persist_pending()
+            elif time.time() - _last_consolidate > 6 * 3600 and time.time() - _last_activity > 120:
+                _last_consolidate = time.time()              # sessizken, 6 saatte en fazla bir kez (cogu zaman Gemini'ye gitmez)
+                consolidate()
         except Exception:  # noqa: BLE001
             log.exception("hafiza cikarimi")
+
+
+DIGEST = "[Özet] "            # birlestirilmis eski konusma ozetlerinin on eki
+KEEP_RECENT = 8               # en yeni bu kadar konusma ozeti ayrintili kalir
+MIN_MERGE = 6                 # en az bu kadar eski ozet birikince birlestirilir
+_last_consolidate = 0.0
+_CONSOLIDATE_PROMPT = """Aşağıda Kaan ile JARVIS arasındaki ESKİ konuşmaların kısa özetleri var (en eskiden yeniye).
+Bunları tek bir "geçmiş özeti"nde birleştir: yalnızca ileride işe yarayacak gelişmeler (devam eden işler ve son durumları, \
+verilen kararlar, yarım kalanlar, tekrar eden ilgi alanları). Geçici şeyleri, selamlaşmaları, şifre/anahtar/kart gibi gizli \
+bilgileri ALMA. Türkçe, en fazla 450 karakter, düz metin.
+SADECE JSON: {"ozet":"..."}
+ÖZETLER:
+"""
+_DIGEST_SCHEMA = {"type": "object", "properties": {"ozet": {"type": "string"}}, "required": ["ozet"]}
+
+
+def consolidate(ask=None, now: Optional[float] = None) -> dict:
+    """Eski konusma ozetlerini (episode) silmek yerine tek bir donem ozetine birlestirir; en yeni KEEP_RECENT ayrintili kalir.
+    Eskiler Cop Kutusu'na gider (geri alinabilir). Gemini yoksa/hata verirse hicbir sey degismez."""
+    try:
+        with _lock:
+            c = _db()
+            rows = [dict(r) for r in c.execute(
+                "SELECT id, text, updated FROM mem WHERE kind='episode' AND status='active' AND text NOT LIKE ? "
+                "ORDER BY updated DESC", (DIGEST + "%",))]
+            old = rows[KEEP_RECENT:]
+            if len(old) < MIN_MERGE:
+                return {"merged": 0, "reason": "az"}
+            old = old[-30:][::-1]                                     # en eski 30, eskiden yeniye
+            prev = c.execute("SELECT id, text FROM mem WHERE kind='episode' AND text LIKE ? ORDER BY updated DESC LIMIT 1",
+                             (DIGEST + "%",)).fetchone()
+        parts = ([prev["text"][len(DIGEST):]] if prev else []) + [
+            dt.datetime.fromtimestamp(r["updated"]).strftime("%d.%m") + ": " + r["text"] for r in old]
+        if ask is None:
+            from studio import llm
+            ask = lambda p: llm.ask_json(p, "auto", _DIGEST_SCHEMA, fast=True)[0]    # noqa: E731
+        obj = ask(_CONSOLIDATE_PROMPT + "\n".join("- " + p[:400] for p in parts))
+        summary = re.sub(r"\s+", " ", str(obj.get("ozet") or "") if isinstance(obj, dict) else "").strip()
+        if len(summary) < 20:
+            return {"merged": 0, "reason": "ozet yok"}
+        mid, st = save(DIGEST + summary[:450], "episode", 3, "auto")
+        if mid is None:
+            return {"merged": 0, "reason": st}
+        gone = [r["id"] for r in old] + ([prev["id"]] if prev else [])
+        with _lock:
+            c = _db()
+            for i in gone:
+                if i == mid:
+                    continue
+                c.execute("INSERT INTO trash(at,row) SELECT ?, json_object('kind',kind,'text',text,'norm',norm,"
+                          "'importance',importance,'source',source,'due',due,'created',created,'uses',uses) "
+                          "FROM mem WHERE id=?", (time.time(), i))
+                c.execute("DELETE FROM mem WHERE id=?", (i,))
+            c.commit()
+        log.info("hafiza: %d eski konusma ozeti birlestirildi", len(old))
+        return {"merged": len(old), "reason": "ok"}
+    except Exception:  # noqa: BLE001
+        log.exception("ozet birlestirme hatasi")
+        return {"merged": 0, "reason": "hata"}
 
 
 _EXTRACT_PROMPT = """Aşağıda Kaan ile JARVIS arasındaki bir konuşma var. Görevin: yalnızca KALICI ve gelecekte işe \

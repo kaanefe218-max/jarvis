@@ -47,3 +47,8 @@ Kalan: sesli başlatma, yeniden planlama, planlı otomasyon.
 - `route()`: "Masaüstüne X adında klasör oluştur", "Belgelerime Fatura klasörü yap", `"Ad" klasörü`, "notlar.txt dosyası oluştur" gibi cümleler yerelde (LLM'siz) anlaşılır.
 - Güvenlik: hiçbir şey ezilmez/silinmez ("(2)" eklenir), yalnız kullanıcı klasörleri; sistem/AppData/Program Files/JARVIS proje/git içi reddedilir; yalnız metin uzantıları (.txt .md .csv .json .log .srt .rtf), çalıştırılabilir uzantıya yeniden adlandırma yok; 1 GB üstü kopya yok; silme hâlâ onaylı + Geri Dönüşüm. Otonom görev beyaz listesi (`ajan.SAFE_STEPS`) değişmedi: ajan bu araçları kullanamaz.
 - Test: `tests/test_pc_olustur.py` (21 test, gerçek masaüstüne dokunmaz). Gerçek masaüstünde elle denendi (klasör + dosya oluştu, sonra temizlendi).
+
+## 2026-11-21 — GitHub'daki JARVIS projelerinden eksik özellikler (`gelistirme/yeni-ozellikler`)
+- Araştırma: adirangel/JARVIS, qItzblue/Jarvis, FatihMakes/Mark-L, bertrandmbanwi/Jarvis, harsh-raj00/my-jarvis README'leri (küçük projeler; yalnız README okundu, kod çalıştırılmadı).
+- Eklendi: `haber.py` (haber + kur), `ozet.py` (günlük özet), `pc_clipboard`, `bellek.consolidate` (eski konuşma özetlerini birleştirme). Ayrıntı ve bilerek yapılmayanlar: CLAUDE.md.
+- Test: `tests/test_yeni_ozellikler.py` (23), `tests/test_bellek_ozet.py` (7); haber/kur/özet gerçek ağda, pano gerçek Windows panosunda elle denendi (eski pano geri yüklendi).

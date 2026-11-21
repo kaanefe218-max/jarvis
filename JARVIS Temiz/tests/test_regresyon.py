@@ -152,14 +152,14 @@ print(json.dumps(out, ensure_ascii=False))
 
     def test_tek_tek_ve_hepsi_bozuk(self):
         full = self._run("")["n"]
-        for blocked, lost in (("bellek", 5), ("pc", 11), ("router", 11), ("studio.voice", 9)):
+        for blocked, lost in (("bellek", 5), ("pc", 12), ("router", 12), ("studio.voice", 9)):
             r = self._run(blocked)
             self.assertEqual(r["n"], full - lost, f"{blocked} bozukken arac sayisi")
             self.assertIn("Sistem durumu", r["sys"], blocked)
             self.assertIn("yok", r["bilinmeyen"].lower(), blocked)
             self.assertTrue(r["prompt"])
         r = self._run("bellek,pc,router,studio.voice")
-        self.assertEqual(r["n"], full - 25)
+        self.assertEqual(r["n"], full - 26)
         self.assertIn("Sistem durumu", r["sys"])
 
 

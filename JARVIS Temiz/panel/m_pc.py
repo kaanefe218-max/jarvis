@@ -14,7 +14,7 @@ class PcModule(Module):
     ID, TITLE, ICON = "pc", "Bilgisayar Kontrolü", "🖥"
     DESC = "Uygulama aç, pencereleri yönet, müzik, dosya bul, sesi ayarla. Riskli işlemler onay ister."
     TOOLS = ("pc_do", "pc_app", "pc_window", "pc_volume", "pc_input", "pc_browser", "pc_spotify", "pc_files",
-             "pc_status", "pc_screenshot", "pc_command", "open_app", "control_media")
+             "pc_clipboard", "pc_status", "pc_screenshot", "pc_command", "open_app", "control_media")
     PY_MODULES = ("pc", "router")
 
     def status(self):

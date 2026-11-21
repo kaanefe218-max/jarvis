@@ -125,6 +125,18 @@ Bilinen noktalar / kararlar:
 - 8 GB kartta başka uygulamalar belleği yiyor; whisper büyük modelden küçüğe düşer, işten sonra GPU belleği bırakılır.
 - Lisanslar: faster-whisper/CTranslate2/Whisper (MIT), OpenCV (Apache-2.0), YuNet (MIT), yt-dlp (Unlicense).
 
+## Haber, kur, günlük özet, pano, hafıza özeti (2026-11-21; GitHub'daki benzer JARVIS projelerinden esinlenildi)
+| Dosya | Görev |
+|---|---|
+| `haber.py` | `get_news` (Google Haberler RSS, Türkçe manşet/konu) ve `get_rates` (Frankfurter = AB Merkez Bankası referans kuru; dolar/euro/sterlin/frank/yen/TL...). Anahtarsız, salt okunur, 5/15 dk önbellek, başlık ≤160 karakter, hata nazik mesaj. Altın/hisse yok (veri kaynağı yok; kripto için `crypto_lookup`) |
+| `ozet.py` | `daily_brief`: tarih/saat + hava + hatırlatıcı + takvim + görev + kur + manşet; ek Gemini çağrısı YOK, paralel ve 14 sn sınırlı, ulaşılamayan parça atlanır (sesli hata okutulmaz). "Her gün 08:00 günlük özet" planlı otomasyonuyla da çalışır |
+| `pc.py` → `pc_clipboard` | Pano: read (parola/anahtar/kart gibi hassas içerik okunmaz, ≤1500 karakter), write (≤5000), clear. İçerik günlüğe yazılmaz |
+| `bellek.consolidate()` | 7 günden eski değil, en yeni 8'den sonraki konuşma özetlerini (≥6 birikince) tek "[Özet]" kaydında birleştirir; eskiler Çöp Kutusu'na gider (geri alınır); Gemini hata verirse hiçbir şey değişmez. Sessizken 6 saatte en fazla bir kez; `profile_text` "Eski konuşmaların özeti" olarak ekler |
+`get_news/get_rates/daily_brief` `ajan.SAFE_STEPS`'e bilinçli eklendi (salt okunur). `pc_clipboard` eklenmedi (özel veri).
+Bilerek YAPILMAYANLAR (diğer projelerde var): "Hey Jarvis" uyandırma kelimesi / bas-konuş tuşu (mikrofon akışı = korumalı ses altyapısı), kamerayla jest onayı
+(yeni bağımlılık + kamera), Telegram uzaktan kumanda / Gmail / Takvim / akıllı ev (hesap girişi + mesaj gönderme = onay gerekir), kargo/uçuş/hisse (API anahtarı),
+çalışma anında GitHub'dan beceri indirip çalıştırma (güvenlik), yüz tanıma, veri dışa aktarma (otomatik yedek zaten var).
+
 ## Kalıcı hafıza, bilgisayar kontrolü, yönlendirici (bağımsız modüller; Gemini konuşma kodu değişmedi)
 Geri dönüş: git etiketi `geri-donus-hafiza-pc-oncesi` + zip `%APPDATA%\JARVIS Temiz\yedek\`.
 | Dosya | Görev |

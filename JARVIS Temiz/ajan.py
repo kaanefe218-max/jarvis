@@ -39,6 +39,9 @@ SAFE_STEPS: dict[str, dict] = {
     "list_timers": {"args": (), "desc": "Aktif zamanlayıcılar", "writes": False},
     "task_manage": {"args": ("action",), "desc": "Kalıcı görev listesi (yalnız action=list)", "writes": False,
                     "fixed": {"action": "list"}},
+    "get_news": {"args": ("topic", "count"), "desc": "Güncel haber başlıkları (topic boşsa manşetler)", "writes": False},
+    "get_rates": {"args": ("from_cur", "to_cur", "amount"), "desc": "Döviz kuru / para çevirme (boşsa dolar ve euro kaç TL)", "writes": False},
+    "daily_brief": {"args": ("location",), "desc": "Günlük özet: tarih, hava, hatırlatıcı, takvim, görev, kur, manşet", "writes": False},
     "add_note": {"args": ("text",), "desc": "Kısa not kaydeder", "writes": True},
 }
 

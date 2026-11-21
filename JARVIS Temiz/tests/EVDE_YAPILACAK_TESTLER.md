@@ -122,6 +122,13 @@ Otomatik testler düğmelerin doğru fonksiyonu çağırdığını doğruladı; 
 - [ ] Aynı adı tekrar iste → ezmemeli ("zaten var" ya da "(2)").
 - [ ] "Okul klasörünü belgelerime taşı", "notlar'ı yeniden adlandır" → çalışmalı; silme yine onay istemeli.
 
+## 3j. Haber, kur, günlük özet, pano, hafıza özeti
+- [ ] "Günaydın JARVIS" / "günlük özet" → tarih, hava, kur, manşetler kısa ve akıcı anlatılmalı (ilk seferde ~3 sn gecikme normal).
+- [ ] "Haberler", "ekonomi haberleri", "dolar kaç TL", "250 euro kaç dolar".
+- [ ] Bir cümle kopyala, "panoda ne var" de; "panoya merhaba koy" de ve bir yere yapıştır. Parola kopyalıyken okumamalı.
+- [ ] Planlı otomasyon: Kontrol Paneli > Görevler > "her gün 08:00 günlük özet" ekle; saati gelince ekranda ⏰ bildirimi çıkmalı.
+- [ ] (Haftalar sonra) Hafıza penceresinde "[Özet] ..." kaydı oluşmuş mu; eski özetler Çöp Kutusu'nda mı.
+
 ## 4. Eski özellikler (regresyon)
 - [ ] Hava durumu, harita/konum + yakınlaştırma, kripto paneli, zamanlayıcı/hatırlatıcı (sesli bildirim), notlar.
 - [ ] 🎬 STUDIO penceresi açılıyor mu? "Studio durumu nedir" sesli komutu cevap veriyor mu?

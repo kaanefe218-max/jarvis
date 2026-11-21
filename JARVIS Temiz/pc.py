@@ -948,6 +948,106 @@ def files_tool(action: str = "find", query: str = "", path: str = "", index: int
     return "find, open, reveal, list_dir, create_folder, create_file, copy, move, rename ya da delete söyle."
 
 
+# ================================================================ pano (kopyala/yapistir)
+
+MAX_CLIP_READ = 1500
+MAX_CLIP_WRITE = 5000
+
+
+def _clip_open() -> bool:
+    u = ctypes.windll.user32
+    u.OpenClipboard.argtypes = [wintypes.HWND]
+    for _ in range(8):
+        if u.OpenClipboard(None):
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def _clip_get() -> Optional[str]:
+    """Panodaki metin (yoksa None). Dogrudan Win32; testlerde taklit edilir."""
+    u, k = ctypes.windll.user32, ctypes.windll.kernel32
+    u.GetClipboardData.restype = wintypes.HANDLE
+    u.GetClipboardData.argtypes = [wintypes.UINT]
+    k.GlobalLock.restype = ctypes.c_void_p
+    k.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    k.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+    if not _clip_open():
+        raise OSError("pano başka bir uygulama tarafından kullanılıyor")
+    try:
+        h = u.GetClipboardData(13)                       # CF_UNICODETEXT
+        if not h:
+            return None
+        p = k.GlobalLock(h)
+        if not p:
+            return None
+        try:
+            return ctypes.wstring_at(p)
+        finally:
+            k.GlobalUnlock(h)
+    finally:
+        u.CloseClipboard()
+
+
+def _clip_set(text: str) -> None:
+    u, k = ctypes.windll.user32, ctypes.windll.kernel32
+    k.GlobalAlloc.restype = wintypes.HGLOBAL
+    k.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+    k.GlobalLock.restype = ctypes.c_void_p
+    k.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    k.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+    u.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+    data = (text + "\0").encode("utf-16-le")
+    if not _clip_open():
+        raise OSError("pano başka bir uygulama tarafından kullanılıyor")
+    try:
+        h = k.GlobalAlloc(0x0002, len(data))             # GMEM_MOVEABLE
+        p = k.GlobalLock(h)
+        ctypes.memmove(p, data, len(data))
+        k.GlobalUnlock(h)
+        u.EmptyClipboard()
+        if not u.SetClipboardData(13, h):
+            raise OSError("panoya yazılamadı")
+    finally:
+        u.CloseClipboard()
+
+
+def clipboard_tool(action: str = "read", text: str = "", **_) -> str:
+    if (m := _guard("pc_clipboard")):
+        return m
+    a = (action or "read").lower()
+    try:
+        if a == "read":
+            cur = _clip_get()
+            if not cur or not cur.strip():
+                return "Panoda metin yok."
+            try:
+                import bellek
+                if bellek.is_sensitive(cur):
+                    return "Panodaki içerik parola/anahtar/kart gibi hassas görünüyor; okumadım."
+            except ImportError:
+                pass
+            router.log_action("pc_clipboard", "read", f"{len(cur)} karakter", "ok")        # icerik gunluge konmaz
+            body = cur.strip()
+            return "Panoda şu var: " + body[:MAX_CLIP_READ] + (f" … (toplam {len(body)} karakter)" if len(body) > MAX_CLIP_READ else "")
+        if a == "write":
+            if not text:
+                return "Panoya ne koyayım?"
+            if len(text) > MAX_CLIP_WRITE:
+                return f"Metin çok uzun (en fazla {MAX_CLIP_WRITE} karakter)."
+            _clip_set(text)
+            router.log_action("pc_clipboard", "write", f"{len(text)} karakter", "ok")
+            return f"Panoya koydum ({len(text)} karakter); istediğin yere yapıştırabilirsin."
+        if a == "clear":
+            _clip_set("")
+            router.log_action("pc_clipboard", "clear", "", "ok")
+            return "Panoyu temizledim."
+    except Exception as exc:  # noqa: BLE001
+        log.exception("pano araci")
+        return f"Pano işlemi başarısız: {exc}"
+    return "read, write ya da clear söyle."
+
+
 # ================================================================ durum + ekran goruntusu
 
 def gpu_info() -> str:
@@ -1261,6 +1361,8 @@ DECLARATIONS = [
                     "belgeler/indirilenler/resimler ya da yol, boşsa masaüstü), create_file (name, text), copy/move (path|index, dest), "
                     "rename (path|index, name). Hiçbir şey ezilmez."),
        {"action": S, "query": S, "path": S, "index": I, "name": S, "text": S, "dest": S}, ["action"]),
+    _d("pc_clipboard", "Pano: read (kopyaladığımı oku; hassas içerik okunmaz), write (text), clear.",
+       {"action": S, "text": S}, ["action"]),
     _d("pc_status", "PC durumu: what = all, cpu, ram, gpu, disk, processes, log.", {"what": S}),
     _d("pc_screenshot", "Ekran görüntüsü alıp Resimler klasörüne kaydeder.", {"target": S, "open_folder": B}),
     _d("pc_command", ("Güvenli komut: name = ip, wifi, gpu, surecler, bilgisayar adi, surum, disk, ag, ping (host). "
@@ -1270,4 +1372,4 @@ DECLARATIONS = [
 
 HANDLERS = {"pc_do": do_tool, "pc_app": app_tool, "pc_window": window_tool, "pc_volume": volume_tool,
             "pc_input": input_tool, "pc_browser": browser_tool, "pc_spotify": spotify_tool, "pc_files": files_tool,
-            "pc_status": status_tool, "pc_screenshot": screenshot_tool, "pc_command": command_tool}
+            "pc_clipboard": clipboard_tool, "pc_status": status_tool, "pc_screenshot": screenshot_tool, "pc_command": command_tool}
