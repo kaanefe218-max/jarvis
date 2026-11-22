@@ -63,3 +63,14 @@ Kalan: sesli başlatma, yeniden planlama, planlı otomasyon.
 - DİKKAT: yer ayrılmış servisleri henüz hiçbir özellik kullanmıyor; kaydetmek onları devreye sokmaz, sadece hazır bekletir. Şu an gerçekten gereken tek anahtar Gemini.
 - Test: `tests/test_api_anahtar.py` (21), tam paket 450 OK. Panel/test sayıları 13→14 modül olarak güncellendi.
 - Genişletme (aynı gün, kullanıcı isteği "ücretsiz bütün API'leri ekle"): katalog 22 servise çıktı, 7 gruba ayrıldı (Finnhub, Alpha Vantage, CoinGecko, GNews, Tavily, OpenWeather, OpenRouteService, AviationStack, 17TRACK, ElevenLabs, Spotify id/secret, Pexels, Pixabay, YouTube, Telegram, GitHub, NASA, TMDB, football-data). Başka LLM anahtarı bilerek yok (beyin yalnız Gemini). Testler 24; kayıt koşulları servislerce değişebilir, doğrulanmadı.
+
+## 2026-11-23 — Reels: animasyonlu video (`gelistirme/yeni-ozellikler`)
+- Kullanıcı isteği: "reels videosu hazırla dediğimde sadece yazı ve ses olmasın, animasyon da olsun". Önceki video: gradyan arka plan + altyazı.
+- `reels_anim.py` (yeni): her sahneye Gemini'nin seçtiği renkli emoji "kahraman" (hareketli: pop / düşme-zıplama / dönerek giriş, süzülme, her kelime grubunda nabız) +
+  dönen ışınlar / genişleyen halkalar / yörüngede mini ikonlar (sahneye göre dönüşümlü), süzülen ışık lekeleri, yükselen parçacıklar, sahne geçişinde beyaz parlama,
+  başlığın kayarak girmesi, kapakta ikon. Yeni bağımlılık yok (Pillow+numpy); emoji yazı tipi Windows `seguiemj.ttf`, yoksa parlayan küre yedeği.
+- `reels.py`: komut istemine sahne başına `emoji` alanı; `assign_emojis` (model emojisi geçersizse metinden anahtar kelime, o da yoksa tona göre); `Renderer` ikonu çizer,
+  başlık üste, altyazı alta (H*0.70) taşındı. `JARVIS_REELS_STATIC=1` eski yazılı videoyu verir; animasyon modülü bozulursa video yine yazılı çıkar.
+- Gerçek görüntü kontrolü: 12 kareli kontak sayfası ve kapak elle incelendi; ek maliyet ≈33 ms/kare (eskiden toplam ≈75 ms/kare, ffmpeg dahil).
+- Sınırlar: ikonlar emoji (yapay zekâ görseli/stok video değil; Pexels anahtarı eklenirse gerçek stok video sonraki adım olabilir). ZWJ/ten rengi emojiler tek karaktere iner.
+- Test: `tests/test_reels_anim.py` (19).

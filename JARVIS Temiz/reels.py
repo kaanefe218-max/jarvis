@@ -178,10 +178,12 @@ KURALLAR:
 - Bilgi dogru olsun; finans/saglik konularinda kesin vaat verme, uydurma istatistik verme.
 - Sonda akilda kalan bir kapanis ve kisa bir takip/yorum cagrisi olsun.
 - 5 ile 8 arasi sahne yaz. Her sahnenin "ekran" alani ekranda buyuk yazacak 1-4 kelimelik baslik.
+- Her sahnenin "emoji" alani, o sahneyi gorsel olarak anlatan TEK bir emoji olsun (ekranda buyuk, hareketli ikon
+  olarak cikacak). Sahneden sahneye farkli, konuyla ilgili ve basit emojiler sec (ornek: para -> 💰, zaman -> ⏰).
 
 SADECE asagidaki JSON'u yaz, baska hicbir sey yazma:
 {{"baslik": "en fazla 60 karakter, merak uyandiran baslik",
- "sahneler": [{{"metin": "seslendirilecek cumle(ler)", "ekran": "KISA BASLIK"}}],
+ "sahneler": [{{"metin": "seslendirilecek cumle(ler)", "ekran": "KISA BASLIK", "emoji": "💡"}}],
  "aciklama": "1-2 cumlelik video aciklamasi",
  "hashtagler": ["#reels", "#..."]}}
 """
@@ -235,7 +237,8 @@ def normalize_script(obj: Optional[dict], raw: str, topic: str) -> dict:
                 continue
             text = _clean_line(str(s.get("metin") or s.get("text") or ""))
             if text:
-                scenes.append({"text": text, "screen": _clean_line(str(s.get("ekran") or s.get("screen") or ""))[:40]})
+                scenes.append({"text": text, "screen": _clean_line(str(s.get("ekran") or s.get("screen") or ""))[:40],
+                               "emoji": str(s.get("emoji") or s.get("simge") or "")[:8]})
     if not scenes:  # free text fallback: one scene per sentence pair
         body = re.sub(r"(?im)^\s*(baslik|başlık|aciklama|açıklama|hashtag\w*)\s*:.*$", "", raw)
         sentences = [x for x in (_clean_line(p) for p in re.split(r"(?<=[.!?])\s+|\n+", body)) if len(x) > 3]
@@ -262,7 +265,19 @@ def write_script(topic: str, tone: str, seconds: int) -> dict:
     if obj is None:  # small local models sometimes chat first; ask once more for JSON only
         raw2 = llm(script_prompt(topic, tone, seconds) + "\nONEMLI: Cevabin { ile baslayip } ile bitsin.", 0.6)
         obj, raw = _extract_json(raw2), raw2
-    return normalize_script(obj, raw, topic)
+    sc = normalize_script(obj, raw, topic)
+    assign_emojis(sc["scenes"], tone)
+    return sc
+
+
+def assign_emojis(scenes: list[dict], tone: str) -> None:
+    """Her sahneye animasyonlu ikon: modelin emojisi gecerliyse o, degilse metinden/tondan turetilir."""
+    try:
+        import reels_anim
+    except Exception:  # noqa: BLE001 - animasyon modulu yoksa video sadece yazili olur
+        return
+    for s in scenes:
+        s["emoji"] = reels_anim.pick_emoji(s.get("emoji"), s.get("text", ""), s.get("screen", ""), tone)
 
 
 def ideas(topic: str = "") -> list[str]:
@@ -383,7 +398,8 @@ def caption_chunks(text: str, start: float, dur: float, max_words: int = 3) -> l
 def build_timeline(scenes: list[dict], durations: list[float]) -> tuple[list[dict], list[dict]]:
     chunks, spans, t = [], [], 0.0
     for idx, (s, d) in enumerate(zip(scenes, durations)):
-        spans.append({"start": t, "end": t + d, "screen": s.get("screen", ""), "index": idx})
+        spans.append({"start": t, "end": t + d, "screen": s.get("screen", ""), "index": idx,
+                      "emoji": s.get("emoji", "")})
         chunks += caption_chunks(s["text"], t, d)
         t += d
     return chunks, spans
@@ -502,6 +518,24 @@ class Renderer:
         self.title_text = title
         self.title = _text_block(title, 74, W - 160, (255, 255, 255), accent=self.accent, stroke_w=8, max_lines=4)
         self.Image = Image
+        self.motion = None   # hareketli gorsel katmani (reels_anim); yuklenemezse video eskisi gibi sadece yazili olur
+        if os.environ.get("JARVIS_REELS_STATIC") != "1":
+            try:
+                import reels_anim
+
+                emojis = [str(s.get("emoji") or "") for s in spans]
+                self.motion = reels_anim.Motion(self.accent, spans, emojis, [c["start"] for c in chunks])
+            except Exception as exc:  # noqa: BLE001
+                log.warning("reels animasyonu kapali (%s): video sadece yazili uretilecek", exc)
+
+    @staticmethod
+    def _paste_fade(img, sprite, xy: tuple, opacity: float) -> None:
+        if opacity >= 0.98:
+            img.paste(sprite, xy, sprite)
+        elif opacity > 0.01:
+            import reels_anim
+
+            img.paste(sprite, xy, sprite.getchannel("A").point(reels_anim.lut(opacity)))
 
     def _caps(self, i: int):
         if i not in self.cap_cache:
@@ -526,21 +560,31 @@ class Renderer:
         off = int((self.bg.height - H) * min(1.0, t / self.total))
         img = self.bg.crop((0, off, W, off + H))
         j = max(0, bisect.bisect_right(self.span_starts, t) - 1)
+        mot = self.motion
+        if mot is not None:  # arka katmanlar: lekeler, parcaciklar, efekt, hareketli ikon
+            mot.under(img, t, j)
+        ts = t - self.spans[j]["start"]
+        top = 170 if mot is not None else 300      # ikon varken basliklar ustte kalir
         if t < 2.2 and j == 0:  # opening title card above the first captions
             a = self.title
-            img.paste(a, ((W - a.width) // 2, 300), a)
+            self._paste_fade(img, a, ((W - a.width) // 2, top + 30), 1.0 if t < 1.9 else (2.2 - t) / 0.3)
         else:
             head = self._head(j)
             if head is not None:
-                img.paste(head, ((W - head.width) // 2, 330), head)
+                slide = (1 - min(1.0, ts / 0.35)) ** 3 if mot is not None else 0.0
+                self._paste_fade(img, head, ((W - head.width) // 2, int(top + 60 + slide * 70)),
+                                 min(1.0, ts / 0.25) if mot is not None else 1.0)
         i = bisect.bisect_right(self.starts, t) - 1
         if 0 <= i < len(self.chunks) and t < self.chunks[i]["end"] + 0.25:
             pops = self._caps(i)
             k = min(len(pops) - 1, int((t - self.chunks[i]["start"]) * FPS))
             c = pops[k]
-            img.paste(c, ((W - c.width) // 2, int(H * 0.56) - c.height // 2), c)
+            cy = int(H * (0.70 if mot is not None else 0.56))
+            img.paste(c, ((W - c.width) // 2, cy - c.height // 2), c)
         d = ImageDraw.Draw(img)
         d.rectangle((0, H - 14, int(W * min(1.0, t / self.total)), H), fill=self.accent)
+        if mot is not None:
+            img = mot.over(img, t, j)
         return img
 
     def cover(self):
@@ -549,9 +593,15 @@ class Renderer:
         img = self.bg.crop((0, 0, W, H))
         a = _text_block(_tr_upper(self.title_text), 118, W - 120, (255, 255, 255), accent=self.accent,
                         stroke_w=14, max_lines=5)
-        img.paste(a, ((W - a.width) // 2, (H - a.height) // 2), a)
+        ty = (H - a.height) // 2 + (150 if self.motion is not None else 0)
+        if self.motion is not None:   # kapakta da ilk sahnenin ikonu
+            hero = self.motion.hero_sprite(0)
+            s = 440 / max(hero.size)
+            hero = hero.resize((max(1, int(hero.width * s)), max(1, int(hero.height * s))), self.Image.LANCZOS)
+            img.paste(hero, ((W - hero.width) // 2, max(60, ty - hero.height - 60)), hero)
+        img.paste(a, ((W - a.width) // 2, ty), a)
         d = ImageDraw.Draw(img)
-        d.rectangle((120, (H + a.height) // 2 + 40, W - 120, (H + a.height) // 2 + 52), fill=self.accent)
+        d.rectangle((120, ty + a.height + 40, W - 120, ty + a.height + 52), fill=self.accent)
         return img
 
 
