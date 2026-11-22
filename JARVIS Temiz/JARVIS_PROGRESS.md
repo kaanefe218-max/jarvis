@@ -85,3 +85,16 @@ Kalan: sesli başlatma, yeniden planlama, planlı otomasyon.
 - Bilinen sınırlar: Commons ile alaka kusurlu (bir denemede "coffee cherry branch" için domuz yavrusu seçildi; Gemini isteminde "emin değilsen 0" sıkılaştırıldı, yine de ara sıra olur); Commons 429 verebilir.
   Pexels/Pixabay anahtarı API sekmesine girilirse otomatik öncelik alır (kod hazır, anahtarla henüz denenmedi). Kaynak gösterimi (CC BY/SA) kullanıcıya düşer.
 - Test: `tests/test_reels_foto.py` (23), `tests/test_reels_anim.py` (19).
+
+## 2026-11-23 — Reels: daha kaliteli foto, altyazı ve seslendirme (`gelistirme/yeni-ozellikler`)
+- Kullanıcı isteği: "güzel ama fotoğraflar, altyazı ve seslendirme daha kaliteli olsun".
+- **Seslendirme** (`reels_ses.py`, yeni): Edge TTS yerine Gemini TTS (ücretsiz anahtarla çalışıyor; v1beta). Doğal tonlama, ton başına stil talimatı, sessizlik kırpma + ses seviyesi dengeleme.
+  Başarısızlıkta tüm iş Edge'e düşer (tek ses). Ses seçenekleri `ses_ornekleri/reels_*.wav` (Puck, Orus, Fenrir hızlı; Charon, Kore, Aoede yavaş) + eski Edge Ahmet örneği.
+- **Altyazı**: kelime zamanlı karaoke vurgusu. Gemini sesi için whisper-small hizalaması (≈0,4x gerçek zaman, CPU), Edge için `WordBoundary`. Parçalar ≤3 kelime/20 harf, noktalamada biter.
+  Parça sonları artık bir sonrakinin başlangıcıyla çakışmıyor/boşluk bırakmıyor.
+- **Fotoğraf**: önizleme→Gemini seçimi→tam boyut (orijinal ≤8 MB); bulanık/küçük elenir; ana özne odağı Ken Burns'ü yönlendirir; sahne başına keskinleştirme+canlılık.
+  Önceki sürüm 1600 px küçük kopya indiriyordu (yumuşak görünüyordu); artık yerel çözünürlük (≈3000-4000 px).
+- Bulunan sorunlar: (1) Wikimedia bu oturumda sık deneme yüzünden 429 verdi (IP sınırı) → 120 sn "dinlenme" devre kesicisi, 2 işçi, ≥0,45 sn aralık, yeniden deneme azaltıldı;
+  (2) standart olmayan küçük resim boyutu (480/3000 px) 400/429 veriyordu → standart 500/1920 px; (3) API sekmesinde kayıtlı **Pexels anahtarı 401 veriyor** (geçersiz/yanlış yapıştırılmış olabilir) →
+  reddedilen anahtar oturum boyunca denenmiyor, Commons'a geçiliyor; kullanıcıya bildirildi.
+- Test: `tests/test_reels_ses.py` (23), `tests/test_reels_foto.py` (28), `tests/test_reels_anim.py` (19).

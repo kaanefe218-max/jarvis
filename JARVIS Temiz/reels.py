@@ -338,17 +338,25 @@ def mp3_duration(data: bytes) -> float:
     return total
 
 
-def tts_mp3(text: str, voice: str, rate: str = "+6%") -> bytes:
+def tts_edge(text: str, voice: str, rate: str = "+6%") -> tuple[bytes, list[tuple[str, float, float]]]:
+    """Edge TTS: (mp3, [(kelime, basla_sn, bit_sn)]). Kelime zamanlari servisin WordBoundary olaylarindan gelir."""
     import asyncio
 
     import edge_tts
 
-    async def fetch() -> bytes:
-        buf = bytearray()
-        async for chunk in edge_tts.Communicate(text, voice, rate=rate).stream():
+    async def fetch():
+        buf, marks = bytearray(), []
+        try:
+            comm = edge_tts.Communicate(text, voice, rate=rate, boundary="WordBoundary")
+        except TypeError:   # eski surum: kelime zamani yok
+            comm = edge_tts.Communicate(text, voice, rate=rate)
+        async for chunk in comm.stream():
             if chunk.get("type") == "audio":
                 buf += chunk["data"]
-        return bytes(buf)
+            elif chunk.get("type") == "WordBoundary":
+                s = float(chunk.get("offset", 0)) / 1e7
+                marks.append((str(chunk.get("text", "")), s, s + float(chunk.get("duration", 0)) / 1e7))
+        return bytes(buf), marks
 
     box: dict = {}
 
@@ -363,12 +371,17 @@ def tts_mp3(text: str, voice: str, rate: str = "+6%") -> bytes:
     t.join(120)
     if "e" in box:
         raise box["e"]
-    if not box.get("v"):
+    if not box.get("v") or not box["v"][0]:
         raise RuntimeError("Seslendirme bos dondu.")
     return box["v"]
 
 
+def tts_mp3(text: str, voice: str, rate: str = "+6%") -> bytes:
+    return tts_edge(text, voice, rate)[0]
+
+
 def voice_scenes(scenes: list[dict], voice: str) -> tuple[bytes, list[float]]:
+    """Eski arayuz (yalniz Edge, kelime zamansiz); narrate() kullanilir."""
     audio, durations = bytearray(), []
     for k, s in enumerate(scenes):
         _stage("seslendiriliyor", progress=int(100 * k / len(scenes)))
@@ -376,6 +389,80 @@ def voice_scenes(scenes: list[dict], voice: str) -> tuple[bytes, list[float]]:
         audio += mp3
         durations.append(max(0.6, mp3_duration(mp3)))
     return bytes(audio), durations
+
+
+def _gemini_voice() -> str:
+    env = os.environ.get("JARVIS_REELS_VOICE", "").strip()
+    if env:
+        return env
+    try:
+        import router
+
+        return str(router.setting_get("reels_voice", "") or "").strip()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def narrate_edge(scenes: list[dict], voice: str) -> dict:
+    audio, durations, words, t = bytearray(), [], [], 0.0
+    for k, s in enumerate(scenes):
+        _stage("seslendiriliyor", progress=int(100 * k / len(scenes)))
+        mp3, marks = tts_edge(s["text"], voice)
+        d = max(0.6, mp3_duration(mp3))
+        toks = s["text"].split()
+        if len(marks) == len(toks):   # servis kelimeleri bizimkilerle ayni sayida: gercek zamanlar
+            w = [{"t": tok, "s": round(t + ms, 3), "e": round(t + max(me, ms + 0.05), 3)}
+                 for tok, (_, ms, me) in zip(toks, marks)]
+        else:                          # sayi tutmadi (sayilar, birlesik sozcukler): orantili tahmin
+            w = [{"t": tok, "s": round(t + a, 3), "e": round(t + b, 3)}
+                 for tok, (a, b) in zip(toks, _estimate(toks, d))]
+        words.append(w)
+        audio += mp3
+        durations.append(d)
+        t += d
+    return {"audio": bytes(audio), "ext": "mp3", "durations": durations, "words": words, "engine": "edge"}
+
+
+def _estimate(toks: list[str], dur: float) -> list[tuple[float, float]]:
+    try:
+        import reels_ses
+
+        return reels_ses.estimate_times(toks, dur)
+    except Exception:  # noqa: BLE001
+        total = float(sum(len(w) + 2 for w in toks)) or 1.0
+        out, t = [], 0.0
+        for w in toks:
+            d = dur * (len(w) + 2) / total
+            out.append((t, t + d))
+            t += d
+        return out
+
+
+def narrate(scenes: list[dict], tone: str, edge_voice: str) -> dict:
+    """Seslendirme: once dogal Gemini TTS (anahtar varsa), olmazsa Edge TTS. Donus:
+    {"audio": bayt, "ext": "wav"|"mp3", "durations": [...], "words": [[{"t","s","e"}]], "engine": ...}"""
+    key = _KEY or os.environ.get("GEMINI_API_KEY", "").strip()
+    engine = os.environ.get("JARVIS_REELS_TTS", "gemini").lower()
+    ses = None
+    if key and engine != "edge":
+        try:
+            import reels_ses as ses
+        except Exception as exc:  # noqa: BLE001
+            log.warning("reels_ses yuklenemedi: %s", exc)
+    if ses is not None:
+        try:
+            _stage("seslendiriliyor", progress=0)
+            res = ses.narrate_gemini(scenes, tone, _gemini_voice(), key, _cancel,
+                                     progress=lambda p: _stage("seslendiriliyor", progress=p))
+            res["audio"], res["ext"] = res.pop("wav"), "wav"
+            return res
+        except ses.Cancelled:
+            raise Cancelled()
+        except Cancelled:
+            raise
+        except Exception as exc:  # noqa: BLE001 - kota/ag: tek ses tutarli kalsin diye hepsini Edge ile yap
+            log.warning("gemini seslendirme olmadi, Edge TTS'e dusuluyor: %s", exc)
+    return narrate_edge(scenes, edge_voice)
 
 
 # ================================================================ subtitles
@@ -402,14 +489,74 @@ def caption_chunks(text: str, start: float, dur: float, max_words: int = 3) -> l
     return out
 
 
-def build_timeline(scenes: list[dict], durations: list[float]) -> tuple[list[dict], list[dict]]:
+def group_words(words: list[dict], max_words: int = 3, max_chars: int = 20) -> list[list[dict]]:
+    """Kelime zamanli listeyi okunakli altyazi gruplarina bol: en fazla 3 kelime/20 harf, noktalamada biter,
+    tek kisa kelime ayri kalmaz."""
+    groups: list[list[dict]] = []
+    cur: list[dict] = []
+    for w in words:
+        if cur and (len(cur) >= max_words or sum(len(x["t"]) + 1 for x in cur) + len(w["t"]) > max_chars):
+            groups.append(cur)
+            cur = []
+        cur.append(w)
+        if re.search(r"[.!?,;:…]$", w["t"]):
+            groups.append(cur)
+            cur = []
+    if cur:
+        groups.append(cur)
+    out: list[list[dict]] = []
+    for g in groups:   # sondaki tek kisa kelimeyi (de, mi, bu...) onceki gruba kat
+        if out and len(g) == 1 and len(g[0]["t"]) <= 3 and len(out[-1]) < 4 and not re.search(r"[.!?]$", out[-1][-1]["t"]):
+            out[-1].append(g[0])
+        else:
+            out.append(g)
+    return out
+
+
+def chunks_from_words(words: list[dict], scene_end: float) -> list[dict]:
+    """Kelime zamanlarindan altyazi parcalari; her parca kelime listesini tasir (karaoke vurgusu icin)."""
+    groups = group_words(words)
+    out = []
+    starts = [max(0.0, g[0]["s"] - 0.04) for g in groups]
+    for gi, g in enumerate(groups):
+        start = starts[gi]
+        nxt = starts[gi + 1] if gi + 1 < len(groups) else None
+        # bir sonraki parca yakinsa ona kadar (cakisma/bosluk yok), uzaksa (duraklama) konusma bitince biraz sonra kapan
+        end = nxt if nxt is not None and nxt - g[-1]["e"] < 0.5 else min(scene_end, g[-1]["e"] + 0.3)
+        out.append({"text": " ".join(x["t"] for x in g).strip(" ,;:"), "start": start, "end": max(end, start + 0.2),
+                    "words": [{"t": x["t"].strip(" ,;:"), "s": x["s"], "e": x["e"]} for x in g]})
+    return out
+
+
+def _fill_word_times(chunk: dict) -> dict:
+    """Kelime zamani olmayan parcaya (eski yol) orantili kelime zamani koy; vurgu yine calissin."""
+    if "words" not in chunk:
+        toks = chunk["text"].split() or [chunk["text"]]
+        total = float(sum(len(w) + 1 for w in toks))
+        t, words = chunk["start"], []
+        for w in toks:
+            d = (chunk["end"] - chunk["start"]) * (len(w) + 1) / total
+            words.append({"t": w, "s": t, "e": t + d})
+            t += d
+        chunk["words"] = words
+    return chunk
+
+
+def build_timeline(scenes: list[dict], durations: list[float],
+                   words: Optional[list[list[dict]]] = None) -> tuple[list[dict], list[dict]]:
+    """Sahne araliklari + altyazi parcalari. `words` (sahne basina kelime zamanlari, mutlak sn) verilirse altyazi
+    gercek zamanlardan, verilmezse metne orantili tahminden uretilir."""
     chunks, spans, t = [], [], 0.0
     for idx, (s, d) in enumerate(zip(scenes, durations)):
         spans.append({"start": t, "end": t + d, "screen": s.get("screen", ""), "index": idx,
-                      "emoji": s.get("emoji", ""), "photo": s.get("photo", "")})
-        chunks += caption_chunks(s["text"], t, d)
+                      "emoji": s.get("emoji", ""), "photo": s.get("photo", ""),
+                      "focus": s.get("photo_focus") or (0.5, 0.5)})
+        if words is not None and idx < len(words) and words[idx]:
+            chunks += chunks_from_words(words[idx], t + d)
+        else:
+            chunks += caption_chunks(s["text"], t, d)
         t += d
-    return chunks, spans
+    return [_fill_word_times(c) for c in chunks], spans
 
 
 def _srt_time(t: float) -> str:
@@ -455,8 +602,9 @@ def _wrap(draw, text: str, font, max_w: int) -> list[str]:
 
 
 def _text_block(text: str, size: int, max_w: int, fill, stroke=(0, 0, 0), accent=None,
-                stroke_w: int = 10, max_lines: int = 3):
-    """RGBA image of centred, outlined, wrapped text. The longest word gets the accent colour."""
+                stroke_w: int = 10, max_lines: int = 3, hi: Optional[int] = None):
+    """RGBA image of centred, outlined, wrapped text. The longest word gets the accent colour
+    (hi verilirse hi. kelime: karaoke vurgusu)."""
     from PIL import Image, ImageDraw
 
     probe = ImageDraw.Draw(Image.new("RGBA", (8, 8)))
@@ -473,14 +621,16 @@ def _text_block(text: str, size: int, max_w: int, fill, stroke=(0, 0, 0), accent
     width = int(max(probe.textlength(l, font=font) for l in lines)) + 2 * pad
     img = Image.new("RGBA", (max(width, 8), lh * len(lines) + 2 * pad), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    key = max(text.split(), key=len) if accent and text.split() else None
+    key = max(text.split(), key=len) if accent and hi is None and text.split() else None
+    wi = 0
     for n, line in enumerate(lines):
         x = (img.width - d.textlength(line, font=font)) / 2
         y = pad + n * lh
         for w in line.split(" "):
-            col = accent if key and w == key else fill
-            d.text((x, y), w, font=font, fill=col, stroke_width=stroke_w, stroke_fill=stroke)
+            on = accent and ((hi is not None and wi == hi) or (key is not None and w == key))
+            d.text((x, y), w, font=font, fill=accent if on else fill, stroke_width=stroke_w, stroke_fill=stroke)
             x += d.textlength(w + " ", font=font)
+            wi += 1
     return img
 
 
@@ -556,6 +706,7 @@ class Renderer:
                 im = raw.convert("RGB")
             s = max(KB_PAD * W / im.width, KB_PAD * H / im.height)
             im = im.resize((max(1, round(im.width * s)), max(1, round(im.height * s))), self.Image.LANCZOS)
+            im = self._enhance(im)
         except Exception as exc:  # noqa: BLE001 - dosya bozuk/silinmis: bu sahne ikonlu animasyona doner
             log.info("sahne fotografi acilamadi (%s): %s", path, exc)
             self.photos[j] = ""
@@ -564,6 +715,15 @@ class Renderer:
             self.src_cache.pop(next(iter(self.src_cache)))
         self.src_cache[j] = im
         return im
+
+    @staticmethod
+    def _enhance(im):
+        """Sahne basina bir kez: hafif keskinlestirme + canlilik (sinema hissi), kareler arasi ek maliyet yok."""
+        from PIL import ImageEnhance, ImageFilter
+
+        im = im.filter(ImageFilter.UnsharpMask(radius=1.6, percent=55, threshold=3))
+        im = ImageEnhance.Contrast(im).enhance(1.06)
+        return ImageEnhance.Color(im).enhance(1.10)
 
     def _photo_frame(self, j: int, t: float, q: Optional[float] = None):
         im = self._photo_src(j)
@@ -576,9 +736,14 @@ class Renderer:
         z = z0 + (z1 - z0) * e
         ww, hh = min(W * KB_PAD / z, float(im.width)), min(H * KB_PAD / z, float(im.height))   # yuvarlama tasmasin
         dx, dy = ((1, 0), (-1, 0), (0, 1), (0, -1))[j % 4]
-        mx, my = max(0.0, (im.width - ww) / 2), max(0.0, (im.height - hh) / 2)
-        cx = im.width / 2 + dx * (e * 2 - 1) * mx * 0.8
-        cy = im.height / 2 + dy * (e * 2 - 1) * my * 0.8
+        fx, fy = (sp.get("focus") or (0.5, 0.5))
+        # pencere ana ozneye (Gemini'nin verdigi odak) ortalanir; kayma, pencerenin goruntu icinde kalacagi kadar
+        cx0 = min(max(fx * im.width, ww / 2), im.width - ww / 2)
+        cy0 = min(max(fy * im.height, hh / 2), im.height - hh / 2)
+        mx = max(0.0, min(cx0 - ww / 2, im.width - ww / 2 - cx0))
+        my = max(0.0, min(cy0 - hh / 2, im.height - hh / 2 - cy0))
+        cx = cx0 + dx * (e * 2 - 1) * mx * 0.8
+        cy = cy0 + dy * (e * 2 - 1) * my * 0.8
         return im.resize((W, H), self.Image.BILINEAR, box=(cx - ww / 2, cy - hh / 2, cx + ww / 2, cy + hh / 2))
 
     def _shade(self):
@@ -647,15 +812,25 @@ class Renderer:
 
             img.paste(sprite, xy, sprite.getchannel("A").point(reels_anim.lut(opacity)))
 
-    def _caps(self, i: int):
-        if i not in self.cap_cache:
+    def _caps(self, i: int, wi: int = 0):
+        """i. altyazi parcasi, wi. kelime vurgulu (karaoke): belirtilen kelime vurgu renginde, digerleri beyaz."""
+        key = (i, wi)
+        if key not in self.cap_cache:
+            if self.cap_cache and next(iter(self.cap_cache))[0] != i:
+                self.cap_cache = {}  # keep memory small: only the current chunk's variants
             base = _text_block(_tr_upper(self.chunks[i]["text"]), 104, W - 140, (255, 255, 255),
-                               accent=self.accent, stroke_w=12, max_lines=3)
+                               accent=self.accent, stroke_w=12, max_lines=3, hi=wi)
             pops = []
             for s in (0.78, 0.9, 1.04, 1.0):  # quick pop-in
                 pops.append(base.resize((max(1, int(base.width * s)), max(1, int(base.height * s)))))
-            self.cap_cache = {i: pops}  # keep memory small: only the current chunk
-        return self.cap_cache[i]
+            self.cap_cache[key] = pops
+        return self.cap_cache[key]
+
+    def _word_index(self, i: int, t: float) -> int:
+        words = self.chunks[i].get("words") or []
+        if not words:
+            return 0
+        return max(0, min(len(words) - 1, bisect.bisect_right([w["s"] for w in words], t + 0.02) - 1))
 
     def _head(self, j: int):
         if j not in self.head_cache:
@@ -692,7 +867,7 @@ class Renderer:
                                  min(1.0, ts / 0.25) if fancy else 1.0)
         i = bisect.bisect_right(self.starts, t) - 1
         if 0 <= i < len(self.chunks) and t < self.chunks[i]["end"] + 0.25:
-            pops = self._caps(i)
+            pops = self._caps(i, self._word_index(i, t))
             k = min(len(pops) - 1, int((t - self.chunks[i]["start"]) * FPS))
             c = pops[k]
             cy = int(H * (0.70 if fancy else 0.56))
@@ -863,6 +1038,29 @@ def write_text_file(folder: Path, topic: str, tone: str, sc: dict, spans: list[d
     return path
 
 
+def save_audio(folder: Path, narr: dict) -> Path:
+    """Seslendirmeyi klasore yaz. Gemini WAV'i varsa ffmpeg ile mp3'e cevirir (olmazsa WAV kalir)."""
+    if narr.get("ext") == "mp3":
+        p = folder / "seslendirme.mp3"
+        p.write_bytes(narr["audio"])
+        return p
+    wav = folder / "seslendirme.wav"
+    wav.write_bytes(narr["audio"])
+    ff = find_ffmpeg()
+    if ff:
+        mp3 = folder / "seslendirme.mp3"
+        try:
+            r = subprocess.run([ff, "-y", "-loglevel", "error", "-i", str(wav), "-codec:a", "libmp3lame", "-b:a", "192k",
+                                str(mp3)], capture_output=True, timeout=120,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if r.returncode == 0 and mp3.is_file() and mp3.stat().st_size > 1000:
+                wav.unlink(missing_ok=True)
+                return mp3
+        except Exception as exc:  # noqa: BLE001
+            log.info("wav->mp3 cevrilemedi: %s", exc)
+    return wav
+
+
 def run_job(topic: str, tone: str, seconds: int, video: bool, voice: str) -> dict:
     """Synchronous pipeline. Returns the job record. Used by the thread and by tests."""
     stamp = dt.datetime.now().strftime("%Y-%m-%d_%H-%M")
@@ -893,13 +1091,15 @@ def run_job(topic: str, tone: str, seconds: int, video: bool, voice: str) -> dic
         photo_thread = threading.Thread(target=_photos, daemon=True, name="jarvis-reels-foto")
         photo_thread.start()
     try:
-        audio, durations = voice_scenes(sc["scenes"], voice)
+        narr = narrate(sc["scenes"], tone, voice)
+        durations = narr["durations"]
     except Cancelled:
         raise
     except Exception as exc:  # noqa: BLE001 - usually no internet
         log.warning("shorts tts failed: %s", exc)
         notes.append("Seslendirme yapılamadı, internet bağlantısını kontrol edin. Metin hazır.")
         return {"folder": folder, "title": sc["title"], "video": None, "notes": notes}
+    log.info("seslendirme: %s, %.1f sn", narr["engine"], sum(durations))
     if photo_thread is not None:
         _stage("fotoğraflar bulunuyor", progress=0)
         photo_thread.join(90)
@@ -907,15 +1107,15 @@ def run_job(topic: str, tone: str, seconds: int, video: bool, voice: str) -> dic
         for s, r in zip(sc["scenes"], found):
             if r:
                 s["photo"] = r["path"]
+                s["photo_focus"] = r.get("focus") or (0.5, 0.5)
         if any(found):
             import reels_foto
 
             sc["credits"] = reels_foto.credits_text(found)
         else:
             notes.append("Gerçek fotoğraf bulunamadı (internet?), sahneler ikonlu animasyonla yapıldı.")
-    mp3 = folder / "seslendirme.mp3"
-    mp3.write_bytes(audio)
-    chunks, spans = build_timeline(sc["scenes"], durations)
+    mp3 = save_audio(folder, narr)
+    chunks, spans = build_timeline(sc["scenes"], durations, narr.get("words"))
     total = sum(durations)
     (folder / "altyazi.srt").write_text(to_srt(chunks), encoding="utf-8")
     write_text_file(folder, topic, tone, sc, spans)

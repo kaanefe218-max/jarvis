@@ -1,0 +1,227 @@
+"""Reels seslendirme + altyazi kalitesi (reels_ses.py, reels.narrate/build_timeline/Renderer karaoke). Ag/Gemini/whisper YOK."""
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+_TD = tempfile.mkdtemp(prefix="jarvis_reels_ses_test_")
+os.environ.setdefault("JARVIS_LOG_FILE", os.path.join(_TD, "j.log"))
+
+import numpy as np  # noqa: E402
+
+import reels  # noqa: E402
+import reels_ses  # noqa: E402
+
+SR = reels_ses.SR
+
+
+def tone_pcm(seconds: float, amp: float = 0.2, lead: float = 0.5, tail: float = 0.7) -> bytes:
+    """Bas ve sonunda sessizligi olan sentetik 'konusma' (modulasyonlu sinus), int16 PCM."""
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+    a = amp * np.sin(2 * np.pi * 220 * t) * (0.6 + 0.4 * np.sin(2 * np.pi * 3 * t))
+    full = np.concatenate([np.zeros(int(lead * SR)), a, np.zeros(int(tail * SR))])
+    return (full * 32767).astype(np.int16).tobytes()
+
+
+class SesIsleme(unittest.TestCase):
+    def test_bas_son_sessizlik_kirpilir(self):
+        out = reels_ses.process_clip(tone_pcm(2.0))
+        self.assertAlmostEqual(out.size / SR, 2.0 + reels_ses.LEAD_S + reels_ses.TAIL_S, delta=0.12)
+
+    def test_seviye_dengelenir_ve_tepe_sinirlanir(self):
+        quiet = reels_ses.process_clip(tone_pcm(1.5, amp=0.03))
+        loud = reels_ses.process_clip(tone_pcm(1.5, amp=0.9))
+        for out in (quiet, loud):
+            self.assertLessEqual(float(np.abs(out).max()), 0.951)
+        rq = float(np.sqrt(np.mean(quiet[np.abs(quiet) > 0.01] ** 2)))
+        rl = float(np.sqrt(np.mean(loud[np.abs(loud) > 0.01] ** 2)))
+        self.assertLess(abs(rq - rl) / max(rq, rl), 0.45)           # iki klip benzer seviyeye gelir
+
+    def test_bos_ve_cok_kisa_girdi_cokmez(self):
+        self.assertEqual(reels_ses.process_clip(b"").size, 0)
+        self.assertEqual(reels_ses.process_clip(b"\x01").size, 0)
+        self.assertGreaterEqual(reels_ses.process_clip(np.zeros(100, dtype=np.int16).tobytes()).size, 0)
+
+    def test_wav_gecerli(self):
+        import io
+        import wave
+        raw = reels_ses.to_wav_bytes(np.zeros(SR // 2, dtype=np.float32))
+        with wave.open(io.BytesIO(raw)) as w:
+            self.assertEqual((w.getnchannels(), w.getsampwidth(), w.getframerate()), (1, 2, SR))
+            self.assertEqual(w.getnframes(), SR // 2)
+
+
+class Hizalama(unittest.TestCase):
+    def test_tahmin_toplami_sureyi_doldurur_ve_artar(self):
+        ts = reels_ses.estimate_times("Merhaba dünya nasılsın, iyi misin?".split(), 4.0)
+        self.assertEqual(len(ts), 5)
+        self.assertAlmostEqual(ts[-1][1], 4.0, places=5)
+        self.assertTrue(all(b[0] >= a[1] - 1e-9 for a, b in zip(ts, ts[1:])))
+
+    def test_dogru_taninan_kelimeler_aynen_eslenir(self):
+        script = "Her gün kahve içerim".split()
+        rec = [("Her", 0.0, 0.4), ("gün", 0.4, 0.7), ("kahve", 0.9, 1.3), ("içerim", 1.3, 1.9)]
+        ts = reels_ses.map_to_script(script, rec, 2.0)
+        self.assertEqual(ts, [(0.0, 0.4), (0.4, 0.7), (0.9, 1.3), (1.3, 1.9)])
+
+    def test_yanlis_taninan_kelime_yine_zamanlanir(self):
+        script = "Bunu biliyor muydun? Evet.".split()
+        rec = [("Bunu", 0.0, 0.3), ("biliyonuydu", 0.3, 1.1), ("Evet", 1.4, 1.8)]
+        ts = reels_ses.map_to_script(script, rec, 2.0)
+        self.assertEqual(len(ts), 4)
+        self.assertGreaterEqual(ts[1][0], 0.29)
+        self.assertLessEqual(ts[2][1], 1.45)                         # 'muydun?' zamanin sinirinda
+        self.assertTrue(all(b[0] >= a[0] for a, b in zip(ts, ts[1:])))   # tek yonlu artan
+
+    def test_hic_taninmadiysa_tahmine_doner_ve_tr_normalizasyon(self):
+        script = "Çok İyi".split()
+        self.assertEqual(len(reels_ses.map_to_script(script, [], 1.0)), 2)
+        self.assertEqual(reels_ses.norm_word("İYİ!"), reels_ses.norm_word("iyi"))
+        self.assertEqual(reels_ses.norm_word("Çığ,"), "cig")
+
+    def test_whisper_yoksa_hizalama_tahmin_kullanir(self):
+        with mock.patch.object(reels_ses, "_asr_model", return_value=None):
+            ts = reels_ses.align_scene(np.zeros(SR * 2, dtype=np.float32) + 0.1, "bir iki üç")
+        self.assertEqual(len(ts), 3)
+
+
+class Altyazi(unittest.TestCase):
+    WORDS = [{"t": w, "s": 0.2 + i * 0.35, "e": 0.2 + i * 0.35 + 0.3}
+             for i, w in enumerate("Her gün içtiğin kahvenin aslında bir meyve olduğunu biliyor muydun?".split())]
+
+    def test_gruplar_kisa_ve_noktalamada_biter(self):
+        groups = reels.group_words(self.WORDS)
+        self.assertTrue(all(1 <= len(g) <= 4 for g in groups))
+        self.assertEqual([w["t"] for g in groups for w in g], [w["t"] for w in self.WORDS])   # kelime kaybi yok
+        self.assertTrue(groups[-1][-1]["t"].endswith("?"))
+
+    def test_tek_kisa_kelime_yalniz_kalmaz(self):
+        words = [{"t": t, "s": i * 0.3, "e": i * 0.3 + 0.25} for i, t in enumerate(["Bugün", "hava", "çok", "güzel", "bu"])]
+        groups = reels.group_words(words)
+        self.assertFalse(any(len(g) == 1 and len(g[0]["t"]) <= 3 for g in groups))
+
+    def test_parcalar_gercek_zamanlardan(self):
+        chunks = reels.chunks_from_words(self.WORDS, 5.0)
+        self.assertAlmostEqual(chunks[0]["start"], max(0.0, self.WORDS[0]["s"] - 0.04), places=3)
+        self.assertTrue(all(c["end"] > c["start"] for c in chunks))
+        self.assertTrue(all(b["start"] >= a["start"] for a, b in zip(chunks, chunks[1:])))
+        self.assertTrue(all(c["words"] for c in chunks))
+        self.assertEqual(chunks[0]["text"].split()[0], "Her")
+
+    def test_zaman_timeline_kelime_zamanlarini_kullanir_yoksa_tahmin(self):
+        scenes = [{"text": "Her gün kahve", "screen": "A"}, {"text": "Bir meyve", "screen": "B"}]
+        words = [[{"t": "Her", "s": 0.3, "e": 0.6}, {"t": "gün", "s": 0.7, "e": 1.0}, {"t": "kahve", "s": 1.1, "e": 1.6}],
+                 [{"t": "Bir", "s": 2.2, "e": 2.4}, {"t": "meyve", "s": 2.5, "e": 3.0}]]
+        chunks, spans = reels.build_timeline(scenes, [2.0, 1.5], words)
+        self.assertAlmostEqual(chunks[0]["start"], 0.26, places=2)
+        self.assertGreaterEqual(chunks[1]["start"], 2.0)
+        chunks2, _ = reels.build_timeline(scenes, [2.0, 1.5])          # kelime zamani yok: eski yol, yine vurgulu
+        self.assertTrue(all(c["words"] for c in chunks2))
+        self.assertIn("-->", reels.to_srt(chunks))
+
+    def test_karaoke_vurgusu_kelime_degisince_degisir(self):
+        from PIL import ImageChops
+        scenes = [{"text": "Her gün içtiğin kahvenin", "screen": "A", "emoji": "☕"}]
+        words = [[{"t": "Her", "s": 0.2, "e": 0.6}, {"t": "gün", "s": 0.7, "e": 1.1},
+                  {"t": "içtiğin", "s": 1.2, "e": 1.8}, {"t": "kahvenin", "s": 1.9, "e": 2.6}]]
+        chunks, spans = reels.build_timeline(scenes, [3.0], words)
+        r = reels.Renderer("Deneme", chunks, spans, 3.0, "bilgi")
+        a, b = r.frame(0.9), r.frame(2.1)
+        box = (0, 1100, reels.W, 1650)
+        self.assertIsNotNone(ImageChops.difference(a.crop(box), b.crop(box)).getbbox())
+        self.assertEqual(r._word_index(0, 0.25), 0)
+        self.assertEqual(r._word_index(0, 0.75), 1)
+        self.assertEqual(r._word_index(0, 1.25), 2)
+
+
+class Anlatim(unittest.TestCase):
+    SC = [{"text": "Bir iki üç dört."}, {"text": "Beş altı yedi sekiz dokuz?"}]
+
+    def test_gemini_anlatimi_sureleri_ve_kelimeleri_dondurur(self):
+        with mock.patch.object(reels_ses, "gemini_tts_clip", side_effect=lambda *a, **k: tone_pcm(2.0)):
+            res = reels_ses.narrate_gemini(self.SC, "bilgi", "Puck", "k", align=False)
+        self.assertEqual(res["engine"], "gemini")
+        self.assertEqual(len(res["durations"]), 2)
+        self.assertAlmostEqual(sum(res["durations"]) , len(res["wav"]) / (2 * SR), delta=0.2)   # ses ile sure tutarli
+        self.assertEqual([len(w) for w in res["words"]], [4, 5])
+        self.assertGreater(res["words"][1][0]["s"], res["durations"][0] - 0.01)                  # ikinci sahne kaymis
+        self.assertEqual(res["words"][0][0]["t"], "Bir")
+
+    def test_bilinmeyen_ses_adi_varsayilana_doner(self):
+        seen = []
+        with mock.patch.object(reels_ses, "gemini_tts_clip", side_effect=lambda t, tone, voice, *a, **k:
+                               seen.append(voice) or tone_pcm(1.0)):
+            reels_ses.narrate_gemini(self.SC[:1], "bilgi", "HalaBirSes", "k", align=False)
+        self.assertEqual(seen, [reels_ses.DEFAULT_VOICE])
+
+    def test_gemini_olmazsa_hepsi_edge_ile_yapilir(self):
+        edge = {"audio": b"mp3", "ext": "mp3", "durations": [1.0, 1.0], "words": [[], []], "engine": "edge"}
+        with mock.patch.object(reels_ses, "narrate_gemini", side_effect=RuntimeError("kota")), \
+                mock.patch.object(reels, "narrate_edge", return_value=edge) as ne, \
+                mock.patch.object(reels, "_KEY", "anahtar"):
+            res = reels.narrate(self.SC, "bilgi", "tr-TR-AhmetNeural")
+        self.assertEqual(res["engine"], "edge")
+        ne.assert_called_once()
+
+    def test_edge_zorlanirsa_gemini_hic_denenmez_ve_anahtarsiz_edge(self):
+        edge = {"audio": b"mp3", "ext": "mp3", "durations": [1.0], "words": [[]], "engine": "edge"}
+        with mock.patch.object(reels_ses, "narrate_gemini") as ng, mock.patch.object(reels, "narrate_edge", return_value=edge), \
+                mock.patch.dict(os.environ, {"JARVIS_REELS_TTS": "edge"}), mock.patch.object(reels, "_KEY", "anahtar"):
+            reels.narrate(self.SC[:1], "bilgi", "v")
+        ng.assert_not_called()
+        with mock.patch.object(reels_ses, "narrate_gemini") as ng, mock.patch.object(reels, "narrate_edge", return_value=edge), \
+                mock.patch.object(reels, "_KEY", ""), mock.patch.dict(os.environ, {"GEMINI_API_KEY": ""}):
+            reels.narrate(self.SC[:1], "bilgi", "v")
+        ng.assert_not_called()
+
+    def test_iptal_gemini_anlatimindan_iptal_olarak_cikar(self):
+        with mock.patch.object(reels_ses, "narrate_gemini", side_effect=reels_ses.Cancelled()), \
+                mock.patch.object(reels, "_KEY", "anahtar"):
+            with self.assertRaises(reels.Cancelled):
+                reels.narrate(self.SC, "bilgi", "v")
+
+    def test_kisa_ses_gecersiz_sayilir(self):
+        class R:
+            class candidates:  # noqa: N801
+                pass
+        fake = mock.MagicMock()
+        fake.candidates = [mock.MagicMock()]
+        fake.candidates[0].content.parts = [mock.MagicMock()]
+        fake.candidates[0].content.parts[0].inline_data.data = b"\x00\x00" * 100        # ~4 ms
+        with mock.patch("google.genai.Client") as cli:
+            cli.return_value.models.generate_content.return_value = fake
+            with self.assertRaises(RuntimeError):
+                reels_ses.gemini_tts_clip("Bu bir deneme cümlesidir", "bilgi", "Puck", "k", models=["m-yok-1"])
+
+    def test_wav_mp3e_cevrilir_ffmpeg_yoksa_wav_kalir(self):
+        d = Path(tempfile.mkdtemp(dir=_TD))
+        wav = reels_ses.to_wav_bytes(np.zeros(SR, dtype=np.float32))
+        with mock.patch.object(reels, "find_ffmpeg", return_value=None):
+            p = reels.save_audio(d, {"audio": wav, "ext": "wav"})
+        self.assertEqual(p.name, "seslendirme.wav")
+        p2 = reels.save_audio(d, {"audio": b"ID3", "ext": "mp3"})
+        self.assertEqual(p2.name, "seslendirme.mp3")
+
+    def test_edge_kelime_sayisi_tutmazsa_tahmine_doner(self):
+        with mock.patch.object(reels, "tts_edge", return_value=(b"x" * 100, [("tek", 0.0, 0.2)])), \
+                mock.patch.object(reels, "mp3_duration", return_value=2.0):
+            res = reels.narrate_edge([{"text": "bir iki üç"}], "v")
+        self.assertEqual(len(res["words"][0]), 3)
+        self.assertAlmostEqual(res["words"][0][-1]["e"], 2.0, places=2)
+
+    def test_edge_gercek_kelime_zamanlari_kullanilir(self):
+        marks = [("bir", 0.1, 0.4), ("iki", 0.5, 0.8), ("üç", 0.9, 1.3)]
+        with mock.patch.object(reels, "tts_edge", return_value=(b"x" * 100, marks)), \
+                mock.patch.object(reels, "mp3_duration", return_value=2.0):
+            res = reels.narrate_edge([{"text": "bir iki üç"}, {"text": "bir iki üç"}], "v")
+        self.assertEqual(res["words"][0][1]["s"], 0.5)
+        self.assertAlmostEqual(res["words"][1][1]["s"], 2.5, places=3)       # ikinci sahne 2 sn kayar
+
+
+if __name__ == "__main__":
+    unittest.main()
