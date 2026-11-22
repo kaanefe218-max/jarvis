@@ -74,3 +74,14 @@ Kalan: sesli başlatma, yeniden planlama, planlı otomasyon.
 - Gerçek görüntü kontrolü: 12 kareli kontak sayfası ve kapak elle incelendi; ek maliyet ≈33 ms/kare (eskiden toplam ≈75 ms/kare, ffmpeg dahil).
 - Sınırlar: ikonlar emoji (yapay zekâ görseli/stok video değil; Pexels anahtarı eklenirse gerçek stok video sonraki adım olabilir). ZWJ/ten rengi emojiler tek karaktere iner.
 - Test: `tests/test_reels_anim.py` (19).
+
+## 2026-11-23 — Reels: gerçek fotoğraflar + geçişler (`gelistirme/yeni-ozellikler`)
+- Kullanıcı isteği: "gerçek fotolar, animasyonlar, geçişler olsun". Emoji animasyonu (21458fc) sonrası bir adım ileri.
+- `reels_foto.py` (yeni): sahne başına arama → Pexels/Pixabay (anahtar varsa) ya da Wikimedia Commons (anahtarsız) → ≤3 aday indir → Gemini (LITE) ana özneye göre seçer → uymazsa
+  sahne fotoğrafsız kalır. Lisans süzgeci (CC0/PD/BY/BY-SA), https+sunucu beyaz listesi, Pillow ile doğrula + yeniden kodla, kaynaklar `metin.txt`'ye.
+- `reels.py`: komut istemine `foto` alanı; foto araması seslendirmeyle paralel; `Renderer` fotoğrafı Ken Burns + karartma ile çizer, sahne sınırlarında 0,4 sn geçiş (push/zoom/wipe/fade).
+  Emoji sahnesindeki eski "beyaz parlama" geçişle değişti. `video=false` yanlış kullanımı için araç açıklaması sıkılaştırıldı (de3cc4c).
+- Gerçek denemeler: 5 sahnelik kahve videosu 59 sn'de, 11,7 MB; kareler elle incelendi. Bulunan hata: dikey fotoğrafta Ken Burns kutusu yuvarlama yüzünden negatif çıkıyordu (testle yakalandı, düzeltildi).
+- Bilinen sınırlar: Commons ile alaka kusurlu (bir denemede "coffee cherry branch" için domuz yavrusu seçildi; Gemini isteminde "emin değilsen 0" sıkılaştırıldı, yine de ara sıra olur); Commons 429 verebilir.
+  Pexels/Pixabay anahtarı API sekmesine girilirse otomatik öncelik alır (kod hazır, anahtarla henüz denenmedi). Kaynak gösterimi (CC BY/SA) kullanıcıya düşer.
+- Test: `tests/test_reels_foto.py` (23), `tests/test_reels_anim.py` (19).

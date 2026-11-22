@@ -106,11 +106,13 @@ class Animasyon(unittest.TestCase):
         plain = static.frame(5.0).crop(box)
         self.assertIsNotNone(ImageChops.difference(animated, plain).getbbox())
 
-    def test_sahne_gecisinde_parlama(self):
-        t0 = self.spans[1]["start"]
-        flash = self.r.frame(t0 + 0.01).convert("L").resize((1, 1)).getpixel((0, 0))
-        calm = self.r.frame(t0 + 1.0).convert("L").resize((1, 1)).getpixel((0, 0))
-        self.assertGreater(flash, calm)
+    def test_sahne_gecisi_iki_sahneyi_karistirir(self):
+        from PIL import ImageChops
+        for k in (1, 2, 3):   # push / zoom / wipe gecisleri
+            t0 = self.spans[k]["start"]
+            mid = self.r.frame(t0)
+            self.assertIsNotNone(ImageChops.difference(mid, self.r.frame(t0 - 0.35)).getbbox())
+            self.assertIsNotNone(ImageChops.difference(mid, self.r.frame(t0 + 0.35)).getbbox())
 
     def test_kapak_ikonlu(self):
         cov = self.r.cover()

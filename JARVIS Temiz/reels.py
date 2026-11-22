@@ -26,6 +26,9 @@ log = logging.getLogger("jarvis.reels")
 
 W, H, FPS = 1080, 1920, 30
 MIN_SEC, MAX_SEC, DEFAULT_SEC = 15, 90, 40
+KB_PAD = 1.22                      # Ken Burns icin fotografin kadrajdan fazla buyuk olma orani
+TRANSITION = 0.4                   # sahne gecis suresi (sn)
+TRANSITIONS = ("push", "zoom", "wipe", "fade")
 
 TONES = {
     "makara": "esprili, samimi, gunluk konusma dili ama kufursuz; abartili benzetmeler ve kucuk bir punchline",
@@ -180,10 +183,13 @@ KURALLAR:
 - 5 ile 8 arasi sahne yaz. Her sahnenin "ekran" alani ekranda buyuk yazacak 1-4 kelimelik baslik.
 - Her sahnenin "emoji" alani, o sahneyi gorsel olarak anlatan TEK bir emoji olsun (ekranda buyuk, hareketli ikon
   olarak cikacak). Sahneden sahneye farkli, konuyla ilgili ve basit emojiler sec (ornek: para -> 💰, zaman -> ⏰).
+- Her sahnenin "foto" alani, o sahne icin GERCEK bir fotograf aratacak 2-4 kelimelik INGILIZCE arama ifadesi olsun.
+  Somut, gorsel bir sey yaz (nesne, yer, hayvan, insan eylemi; ornek: "coffee beans", "vintage car", "busy street");
+  soyut kavram, kisi adi, marka ya da yazi iceren sey yazma. Her sahnenin ifadesi farkli olsun.
 
 SADECE asagidaki JSON'u yaz, baska hicbir sey yazma:
 {{"baslik": "en fazla 60 karakter, merak uyandiran baslik",
- "sahneler": [{{"metin": "seslendirilecek cumle(ler)", "ekran": "KISA BASLIK", "emoji": "💡"}}],
+ "sahneler": [{{"metin": "seslendirilecek cumle(ler)", "ekran": "KISA BASLIK", "emoji": "💡", "foto": "coffee beans"}}],
  "aciklama": "1-2 cumlelik video aciklamasi",
  "hashtagler": ["#reels", "#..."]}}
 """
@@ -238,7 +244,8 @@ def normalize_script(obj: Optional[dict], raw: str, topic: str) -> dict:
             text = _clean_line(str(s.get("metin") or s.get("text") or ""))
             if text:
                 scenes.append({"text": text, "screen": _clean_line(str(s.get("ekran") or s.get("screen") or ""))[:40],
-                               "emoji": str(s.get("emoji") or s.get("simge") or "")[:8]})
+                               "emoji": str(s.get("emoji") or s.get("simge") or "")[:8],
+                               "photo_q": re.sub(r"\s+", " ", str(s.get("foto") or s.get("photo") or "")).strip()[:60]})
     if not scenes:  # free text fallback: one scene per sentence pair
         body = re.sub(r"(?im)^\s*(baslik|başlık|aciklama|açıklama|hashtag\w*)\s*:.*$", "", raw)
         sentences = [x for x in (_clean_line(p) for p in re.split(r"(?<=[.!?])\s+|\n+", body)) if len(x) > 3]
@@ -399,7 +406,7 @@ def build_timeline(scenes: list[dict], durations: list[float]) -> tuple[list[dic
     chunks, spans, t = [], [], 0.0
     for idx, (s, d) in enumerate(zip(scenes, durations)):
         spans.append({"start": t, "end": t + d, "screen": s.get("screen", ""), "index": idx,
-                      "emoji": s.get("emoji", "")})
+                      "emoji": s.get("emoji", ""), "photo": s.get("photo", "")})
         chunks += caption_chunks(s["text"], t, d)
         t += d
     return chunks, spans
@@ -527,6 +534,109 @@ class Renderer:
                 self.motion = reels_anim.Motion(self.accent, spans, emojis, [c["start"] for c in chunks])
             except Exception as exc:  # noqa: BLE001
                 log.warning("reels animasyonu kapali (%s): video sadece yazili uretilecek", exc)
+        # gercek fotograflar (reels_foto) ve sahne gecisleri
+        self.photos = [str(s.get("photo") or "") for s in spans]
+        self.has_photos = any(p and os.path.isfile(p) for p in self.photos)
+        self.src_cache: dict[int, Any] = {}
+        self._shade_mask = None
+        self.transitions = (self.motion is not None or self.has_photos) and os.environ.get("JARVIS_REELS_STATIC") != "1"
+
+    # ---- gercek fotograf: Ken Burns (yavas yakinlasma/uzaklasma + kayma), okunur olsun diye karartma
+    def _scene_at(self, t: float) -> int:
+        return max(0, bisect.bisect_right(self.span_starts, t) - 1)
+
+    def _photo_src(self, j: int):
+        path = self.photos[j] if 0 <= j < len(self.photos) else ""
+        if not path:
+            return None
+        if j in self.src_cache:
+            return self.src_cache[j]
+        try:
+            with self.Image.open(path) as raw:
+                im = raw.convert("RGB")
+            s = max(KB_PAD * W / im.width, KB_PAD * H / im.height)
+            im = im.resize((max(1, round(im.width * s)), max(1, round(im.height * s))), self.Image.LANCZOS)
+        except Exception as exc:  # noqa: BLE001 - dosya bozuk/silinmis: bu sahne ikonlu animasyona doner
+            log.info("sahne fotografi acilamadi (%s): %s", path, exc)
+            self.photos[j] = ""
+            return None
+        while len(self.src_cache) >= 3:
+            self.src_cache.pop(next(iter(self.src_cache)))
+        self.src_cache[j] = im
+        return im
+
+    def _photo_frame(self, j: int, t: float, q: Optional[float] = None):
+        im = self._photo_src(j)
+        sp = self.spans[j]
+        if q is None:
+            q = (t - (sp["start"] - TRANSITION / 2)) / (max(0.5, sp["end"] - sp["start"]) + TRANSITION)
+        q = min(1.0, max(0.0, q))
+        e = q * q * (3 - 2 * q)
+        z0, z1 = (1.0, 1.16) if j % 2 == 0 else (1.16, 1.0)
+        z = z0 + (z1 - z0) * e
+        ww, hh = min(W * KB_PAD / z, float(im.width)), min(H * KB_PAD / z, float(im.height))   # yuvarlama tasmasin
+        dx, dy = ((1, 0), (-1, 0), (0, 1), (0, -1))[j % 4]
+        mx, my = max(0.0, (im.width - ww) / 2), max(0.0, (im.height - hh) / 2)
+        cx = im.width / 2 + dx * (e * 2 - 1) * mx * 0.8
+        cy = im.height / 2 + dy * (e * 2 - 1) * my * 0.8
+        return im.resize((W, H), self.Image.BILINEAR, box=(cx - ww / 2, cy - hh / 2, cx + ww / 2, cy + hh / 2))
+
+    def _shade(self):
+        if self._shade_mask is None:
+            import numpy as np
+
+            y = np.linspace(0, 1, H, dtype=np.float32)[:, None]
+
+            def sm(a, b, x):
+                u = np.clip((x - a) / (b - a), 0, 1)
+                return u * u * (3 - 2 * u)
+
+            a = 0.16 + 0.52 * sm(0.5, 1.0, y) + 0.22 * (1 - sm(0.0, 0.2, y))
+            self._shade_mask = self.Image.fromarray(
+                (np.broadcast_to(a, (H, W)) * 255).astype(np.uint8), "L")
+        return self._shade_mask
+
+    def _backdrop(self, t: float, j: int):
+        """Yazilarin altindaki goruntu: gercek fotograf (varsa) ya da gradyan + ikon animasyonu."""
+        if self.photos[j] and self._photo_src(j) is not None:
+            img = self._photo_frame(j, t)
+            img.paste((0, 0, 0), mask=self._shade())
+            if self.motion is not None:
+                self.motion._particles_draw(img, t)
+            return img
+        off = int((self.bg.height - H) * min(1.0, t / self.total))
+        img = self.bg.crop((0, off, W, off + H))
+        if self.motion is not None:   # lekeler, parcaciklar, efekt, hareketli ikon
+            self.motion.under(img, t, j)
+        return img
+
+    def _mix(self, a, b, p: float, kind: str):
+        """a (giden) -> b (gelen) gecis goruntusu; p 0..1."""
+        e = p * p * (3 - 2 * p)
+        if kind == "push":
+            off = int(e * W)
+            out = self.Image.new("RGB", (W, H))
+            if off < W:
+                out.paste(a.crop((off, 0, W, H)), (0, 0))
+            if off > 0:
+                out.paste(b.crop((0, 0, off, H)), (W - off, 0))
+            return out
+        if kind == "zoom":
+            k = 1 + 0.45 * e
+            cw, ch = W / k, H / k
+            az = a.resize((W, H), self.Image.BILINEAR, box=((W - cw) / 2, (H - ch) / 2, (W + cw) / 2, (H + ch) / 2))
+            return self.Image.blend(az, b, e)
+        if kind == "wipe":
+            y = int(e * H)
+            out = a.copy()
+            if y > 0:
+                out.paste(b.crop((0, 0, W, y)), (0, 0))
+            if 0 < y < H:
+                from PIL import ImageDraw
+
+                ImageDraw.Draw(out).rectangle((0, y - 6, W, y + 6), fill=self.accent)
+            return out
+        return self.Image.blend(a, b, e)
 
     @staticmethod
     def _paste_fade(img, sprite, xy: tuple, opacity: float) -> None:
@@ -557,44 +667,53 @@ class Renderer:
     def frame(self, t: float):
         from PIL import ImageDraw
 
-        off = int((self.bg.height - H) * min(1.0, t / self.total))
-        img = self.bg.crop((0, off, W, off + H))
-        j = max(0, bisect.bisect_right(self.span_starts, t) - 1)
-        mot = self.motion
-        if mot is not None:  # arka katmanlar: lekeler, parcaciklar, efekt, hareketli ikon
-            mot.under(img, t, j)
+        j = self._scene_at(t)
+        fancy = self.transitions
+        img = None
+        if fancy:  # sahne sinirinda ~0,4 sn'lik gecis (kaydirma / yakinlasma / silme / eriyerek)
+            half = TRANSITION / 2
+            jn, jp = self._scene_at(t + half), self._scene_at(t - half)
+            if jn != jp:
+                p = (t - (self.span_starts[jn] - half)) / TRANSITION
+                img = self._mix(self._backdrop(t, jp), self._backdrop(t, jn), min(1.0, max(0.0, p)),
+                                TRANSITIONS[(jn - 1) % len(TRANSITIONS)])
+        if img is None:
+            img = self._backdrop(t, j)
         ts = t - self.spans[j]["start"]
-        top = 170 if mot is not None else 300      # ikon varken basliklar ustte kalir
+        top = 170 if fancy else 300      # ikon/fotograf varken basliklar ustte kalir
         if t < 2.2 and j == 0:  # opening title card above the first captions
             a = self.title
             self._paste_fade(img, a, ((W - a.width) // 2, top + 30), 1.0 if t < 1.9 else (2.2 - t) / 0.3)
         else:
             head = self._head(j)
             if head is not None:
-                slide = (1 - min(1.0, ts / 0.35)) ** 3 if mot is not None else 0.0
+                slide = (1 - min(1.0, ts / 0.35)) ** 3 if fancy else 0.0
                 self._paste_fade(img, head, ((W - head.width) // 2, int(top + 60 + slide * 70)),
-                                 min(1.0, ts / 0.25) if mot is not None else 1.0)
+                                 min(1.0, ts / 0.25) if fancy else 1.0)
         i = bisect.bisect_right(self.starts, t) - 1
         if 0 <= i < len(self.chunks) and t < self.chunks[i]["end"] + 0.25:
             pops = self._caps(i)
             k = min(len(pops) - 1, int((t - self.chunks[i]["start"]) * FPS))
             c = pops[k]
-            cy = int(H * (0.70 if mot is not None else 0.56))
+            cy = int(H * (0.70 if fancy else 0.56))
             img.paste(c, ((W - c.width) // 2, cy - c.height // 2), c)
         d = ImageDraw.Draw(img)
         d.rectangle((0, H - 14, int(W * min(1.0, t / self.total)), H), fill=self.accent)
-        if mot is not None:
-            img = mot.over(img, t, j)
         return img
 
     def cover(self):
         from PIL import ImageDraw
 
-        img = self.bg.crop((0, 0, W, H))
+        on_photo = bool(self.photos and self.photos[0] and self._photo_src(0) is not None)
+        if on_photo:   # kapak: ilk sahnenin gercek fotografi
+            img = self._photo_frame(0, 0.0, 0.5)
+            img.paste((0, 0, 0), mask=self._shade())
+        else:
+            img = self.bg.crop((0, 0, W, H))
         a = _text_block(_tr_upper(self.title_text), 118, W - 120, (255, 255, 255), accent=self.accent,
                         stroke_w=14, max_lines=5)
-        ty = (H - a.height) // 2 + (150 if self.motion is not None else 0)
-        if self.motion is not None:   # kapakta da ilk sahnenin ikonu
+        ty = (H - a.height) // 2 + (150 if self.motion is not None and not on_photo else 0)
+        if self.motion is not None and not on_photo:   # kapakta da ilk sahnenin ikonu
             hero = self.motion.hero_sprite(0)
             s = 440 / max(hero.size)
             hero = hero.resize((max(1, int(hero.width * s)), max(1, int(hero.height * s))), self.Image.LANCZOS)
@@ -737,6 +856,8 @@ def write_text_file(folder: Path, topic: str, tone: str, sc: dict, spans: list[d
         when = f"[{sp['start']:.0f}-{sp['end']:.0f} sn] " if sp else ""
         head = f"({s['screen']}) " if s.get("screen") else ""
         lines.append(f"{when}{head}{s['text']}")
+    if sc.get("credits"):
+        lines += ["", sc["credits"]]
     path = folder / "metin.txt"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
@@ -756,6 +877,21 @@ def run_job(topic: str, tone: str, seconds: int, video: bool, voice: str) -> dic
     if not support["edge_tts"]:
         notes.append("Seslendirme paketi edge-tts yok; sadece metni hazırladım.")
         return {"folder": folder, "title": sc["title"], "video": None, "notes": notes}
+    photo_box: dict = {}
+    photo_thread = None
+    if video and support["video"] and os.environ.get("JARVIS_REELS_NO_PHOTOS") != "1" and any(
+            s.get("photo_q") for s in sc["scenes"]):
+        def _photos() -> None:   # seslendirmeyle paralel: gercek fotograflari ara/indir
+            try:
+                import reels_foto
+
+                photo_box["r"] = reels_foto.find_photos([s.get("photo_q", "") for s in sc["scenes"]], folder, _cancel,
+                                                        key=_KEY or os.environ.get("GEMINI_API_KEY", "").strip())
+            except Exception as exc:  # noqa: BLE001 - fotograf olmazsa emoji animasyonu kullanilir
+                log.warning("reels fotograflari bulunamadi: %s", exc)
+
+        photo_thread = threading.Thread(target=_photos, daemon=True, name="jarvis-reels-foto")
+        photo_thread.start()
     try:
         audio, durations = voice_scenes(sc["scenes"], voice)
     except Cancelled:
@@ -764,6 +900,19 @@ def run_job(topic: str, tone: str, seconds: int, video: bool, voice: str) -> dic
         log.warning("shorts tts failed: %s", exc)
         notes.append("Seslendirme yapılamadı, internet bağlantısını kontrol edin. Metin hazır.")
         return {"folder": folder, "title": sc["title"], "video": None, "notes": notes}
+    if photo_thread is not None:
+        _stage("fotoğraflar bulunuyor", progress=0)
+        photo_thread.join(90)
+        found = photo_box.get("r") or []
+        for s, r in zip(sc["scenes"], found):
+            if r:
+                s["photo"] = r["path"]
+        if any(found):
+            import reels_foto
+
+            sc["credits"] = reels_foto.credits_text(found)
+        else:
+            notes.append("Gerçek fotoğraf bulunamadı (internet?), sahneler ikonlu animasyonla yapıldı.")
     mp3 = folder / "seslendirme.mp3"
     mp3.write_bytes(audio)
     chunks, spans = build_timeline(sc["scenes"], durations)
