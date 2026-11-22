@@ -884,7 +884,8 @@ DECLARATIONS = [
          "topic": {"type": "STRING", "description": "Videonun konusu"},
          "tone": {"type": "STRING", "enum": list(TONES), "description": "makara, ciddi, motivasyon, hikaye, bilgi"},
          "seconds": {"type": "INTEGER", "description": f"Sure, {MIN_SEC}-{MAX_SEC} saniye (varsayilan {DEFAULT_SEC})"},
-         "video": {"type": "BOOLEAN", "description": "false ise sadece metin, ses ve altyazi"}},
+         "video": {"type": "BOOLEAN", "description": ("VARSAYILAN true (animasyonlu video). false YALNIZ kullanici "
+                                                     "acikca 'sadece metin/ses, video olmasin' derse")}},
          "required": ["topic"]}},
     {"name": "reels_status",
      "description": "Hazirlanan Reels videosunun durumunu soyler (ne asamada, bitti mi).",
