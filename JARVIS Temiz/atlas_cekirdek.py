@@ -358,7 +358,7 @@ class CoreRenderer:
         return Image.fromarray(np.clip(lay, 0, 255).astype(np.uint8), "RGB")
 
     # -- tek kare
-    def render(self, size: int, n: int, mode: str, t: float, lvl: float, mic: float):
+    def render(self, size: int, n: int, mode: str, t: float, lvl: float, mic: float, hover=None):
         """mode: idle | listening | speaking | thinking. lvl: konusma seviyesi 0-1, mic: mikrofon seviyesi 0-1."""
         from PIL import Image, ImageChops, ImageDraw
         base = Image.new("RGB", (size, size), BASE_BG)

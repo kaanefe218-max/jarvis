@@ -75,6 +75,8 @@ class Atlas:
         self._wx_busy = False
         self._wx_icons: dict = {}
         self._sig = None
+        self._hov: dict = {}                      # kutucuk -> buyume animasyonu (0-1)
+        self._hov_t = time.monotonic()
         self._text_at = 0.0
         self.renderer = self._pick_renderer()
         self.hover: int | None = None
@@ -257,7 +259,7 @@ class Atlas:
             R = max(60.0, min(150.0, (h - 400) / 2.0))
             cx, cy = COMPACT_W / 2, 70 + R + 6
         elif self.minimal:
-            R = max(150.0, min(420.0, h * 0.43, w * 0.30))
+            R = max(130.0, min(330.0, h * 0.335, w * 0.24))
             cx, cy = w / 2, h / 2
         else:
             R = max(110.0, min(300.0, h * 0.30, (w - 2 * (cw + 60) - 24) / 2))
@@ -265,11 +267,14 @@ class Atlas:
         size = int(2 * R * self.renderer.k)
         self._geo = (cx, cy, R, n)
         fps = {"idle": 20, "listening": 30, "speaking": 44, "thinking": 40}[mode] if fx else 1
-        key = (size, n, mode, int(t * fps), int(lvl * 10), int(a.smooth * 10))
+        hov = self._animate_hover()
+        hkey = tuple(sorted((k_, int(v_ * 12)) for k_, v_ in hov.items()))
+        key = (size, n, mode, int(t * fps), int(lvl * 10), int(a.smooth * 10), hkey)
         if key != self._key:
             from PIL import Image, ImageTk
             rs = size if self.renderer.native else min(size, 640)     # kodla cizilen cekirdek cok buyukse 640 px cizilip buyutulur
-            img = self.renderer.render(rs, n, mode, t if fx else 0.0, lvl, a.smooth if mode == "listening" else 0.0)
+            img = self.renderer.render(rs, n, mode, t if fx else 0.0, lvl, a.smooth if mode == "listening" else 0.0,
+                                       hov if self.renderer.native else None)
             if rs != size:
                 img = img.resize((size, size), Image.Resampling.BICUBIC)
             self._photo = ImageTk.PhotoImage(img)
@@ -371,7 +376,30 @@ class Atlas:
         for x, y, dx, dy in ((10, 8, 1, 1), (w - 10, 8, -1, 1), (10, h - 8, 1, -1), (w - 10, h - 8, -1, -1)):
             c.create_line(x, y + dy * 22, x, y, x + dx * 22, y, fill=col, width=2)
 
+    def _animate_hover(self) -> dict:
+        """Fare ustundeki kutucuk yumusakca buyur, cikinca eski haline doner; acik modulun kutucugu hafif buyuk kalir (yalniz fotograf cekirdegi)."""
+        now = time.monotonic()
+        f = 1.0 - math.exp(-min(0.1, now - self._hov_t) * 14.0)
+        self._hov_t = now
+        targets = {}
+        p = getattr(self.app, "panel", None)
+        if p is not None and p.host_visible and p.current is not None and p.current.ID in self._ids:
+            targets[self._ids.index(p.current.ID)] = 0.5
+        if self.hover is not None:
+            targets[self.hover] = 1.0
+        for k_ in set(self._hov) | set(targets):
+            cur = self._hov.get(k_, 0.0)
+            tgt = targets.get(k_, 0.0)
+            cur += (tgt - cur) * f
+            if tgt == 0.0 and cur < 0.02:
+                self._hov.pop(k_, None)
+            else:
+                self._hov[k_] = cur
+        return dict(self._hov)
+
     def _highlight(self, c, cx, cy, R, n) -> None:
+        if self.renderer.native:                 # fotograf cekirdeginde vurgu kutucugun kendi buyume animasyonu (kare/cerceve cizilmez)
+            return
         p = getattr(self.app, "panel", None)
         active = p.current.ID if (p is not None and p.host_visible and p.current is not None) else None
         hw, hh = ac.tile_geometry(n)

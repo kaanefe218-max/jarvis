@@ -119,6 +119,36 @@ class FotografCekirdek(unittest.TestCase):
         b = np.asarray(self.pc.render(self.size, 14, "speaking", 4.05, 0.8, 0.0)).astype(int)
         self.assertGreater(float(np.abs(a - b)[mid].mean()), 0.2, "ardisik karelerde parcaciklar hareket etmeli")
 
+    def test_hover_kutucugu_buyutur_baska_yeri_degistirmez(self):
+        import numpy as np
+        a = np.asarray(self.pc.render(self.size, 14, "idle", 1.0, 0.0, 0.0)).astype(int)
+        b = np.asarray(self.pc.render(self.size, 14, "idle", 1.0, 0.0, 0.0, {0: 1.0})).astype(int)    # 0 = tepedeki (Ana Sayfa)
+        d = np.abs(a - b)
+        self.assertGreater(int(d.max()), 40, "hover kutucugu gorunur sekilde degismeli")
+        yy, xx = np.mgrid[0:self.size, 0:self.size]
+        far = (np.hypot(xx - self.size / 2, yy - self.size / 2) > 0.45 * self.R) & (yy > self.size / 2)       # alt yarisi
+        self.assertEqual(int(d[far].max()), 0, "uzaktaki kutucuklar degismemeli")
+        none = np.asarray(self.pc.render(self.size, 14, "idle", 1.0, 0.0, 0.0, {0: 0.0})).astype(int)
+        self.assertEqual(int(np.abs(a - none).max()), 0, "miktar 0 ise taban ayni kalmali")
+
+    def test_hover_animasyonu_yumusak_ve_geri_doner(self):
+        app = FakeApp()
+        app.settings = {}
+        at = atlas_ui.Atlas(app)
+        at._ids = list(IDS)
+        at.hover = 3
+        vals = []
+        for _ in range(40):
+            vals.append(at._animate_hover().get(3, 0.0))
+            at._hov_t -= 0.03                                      # kare suresi ~30 ms
+        self.assertTrue(all(b >= a - 1e-9 for a, b in zip(vals, vals[1:])), "buyume tek yonlu artmali")
+        self.assertGreater(vals[-1], 0.9)
+        at.hover = None
+        for _ in range(60):
+            at._animate_hover()
+            at._hov_t -= 0.03
+        self.assertEqual(at._animate_hover(), {}, "fare gidince animasyon biter, kayit silinir")
+
     def test_atlas_varsayilan_foto_ayar_kapatinca_kodla_cizim(self):
         import atlas_foto
         app = FakeApp()

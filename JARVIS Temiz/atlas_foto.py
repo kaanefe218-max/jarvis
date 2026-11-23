@@ -26,6 +26,7 @@ class PhotoCore:
         self._src = None
         self._scaled: dict = {}
         self._lattice = None
+        self._tiles: dict = {}            # buyutulmus kutucuk onbellegi (boyut, kutucuk, miktar)
 
     def available(self) -> bool:
         return os.path.isfile(self.path)
@@ -42,6 +43,7 @@ class PhotoCore:
         img = self._src.resize((size, size), Image.Resampling.LANCZOS)
         img = ImageChops.add(img, Image.new("RGB", (size, size), BASE_BG))      # tuval zemini ile dikissiz
         self._scaled.clear()
+        self._tiles.clear()
         self._scaled[size] = img
         return img
 
@@ -137,9 +139,64 @@ class PhotoCore:
         dots_img = Image.fromarray(np.clip(dots, 0, 255).astype(np.uint8), "RGB")
         return P, ImageChops.add(soft_img, dots_img)
 
-    def render(self, size: int, n: int, mode: str, t: float, lvl: float, mic: float):
+    def _tile_patch(self, src, size: int, n: int, k: int, amt: float):
+        """k. kutucuk (ikonuyla birlikte) fotograftan kesilip `amt` (0-1) kadar yumusakca buyutulur; ikon ve cizgiler hafifce parlar (bloom).
+        Maske yumusak kenarli: buyuyen bolge cevresiyle dikissiz birlesir (kutucugun egri sekline bagimli degil)."""
+        from PIL import Image, ImageChops, ImageDraw, ImageFilter
+        import atlas_cekirdek as ac
+        R = size / 2 / self.k
+        c = size / 2
+        a = ac.tile_angle(k, n)
+        ca, sa = math.cos(a), math.sin(a)
+        tx, ty = -sa, ca
+        ccx, ccy = c + R * ac.TILE_R * ca, c + R * ac.TILE_R * sa
+        hw, hh = ac.tile_geometry(n)
+        hw, hh = hw + 0.035, hh + 0.04          # maske kutucuktan biraz genis: orijinal kenar buyuyen kopyanin altinda kalsin
+        pts = [(ccx + R * (u * tx + v * ca), ccy + R * (u * ty + v * sa)) for u, v in ((-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh))]
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        blur = max(3.0, 0.03 * R)
+        m = int(blur * 3) + 2
+        box = (int(min(xs)) - m, int(min(ys)) - m, int(max(xs)) + m + 1, int(max(ys)) + m + 1)
+        box = (max(0, box[0]), max(0, box[1]), min(size, box[2]), min(size, box[3]))
+        w_, h_ = box[2] - box[0], box[3] - box[1]
+        mask = Image.new("L", (w_, h_), 0)
+        ImageDraw.Draw(mask).polygon([(x - box[0], y - box[1]) for x, y in pts], fill=255)
+        mask = mask.filter(ImageFilter.GaussianBlur(blur))
+        crop = src.crop(box)
+        sc = 1.0 + 0.2 * amt
+        nw, nh = max(2, int(w_ * sc)), max(2, int(h_ * sc))
+        crop_s = crop.resize((nw, nh), Image.Resampling.BICUBIC)
+        mask_s = mask.resize((nw, nh), Image.Resampling.BICUBIC)
+        # bloom: yalniz parlak kisimlar (ikon, kenar cizgisi) bulaniklasip eklenir
+        bright = crop_s.convert("L").point([0] * 90 + [int((v - 90) * 1.6) for v in range(90, 256)])
+        halo = bright.filter(ImageFilter.GaussianBlur(max(2.0, 0.012 * R * 2)))
+        tint = Image.merge("RGB", (halo.point([int(v * 0.35 * amt) for v in range(256)]),
+                                   halo.point([int(v * 0.95 * amt) for v in range(256)]),
+                                   halo.point([int(v * 1.0 * amt) for v in range(256)])))
+        crop_s = ImageChops.add(crop_s, tint)
+        px = int(round(ccx - box[0] - (ccx - box[0]) * sc)) + box[0]
+        py = int(round(ccy - box[1] - (ccy - box[1]) * sc)) + box[1]
+        return crop_s, mask_s, (px, py)
+
+    def _grow_tile(self, img, src, size: int, n: int, k: int, amt: float) -> None:
+        key = (size, n, k, int(round(amt * 12)))
+        patch = self._tiles.get(key)
+        if patch is None:
+            if len(self._tiles) > 120:
+                self._tiles.clear()
+            patch = self._tiles[key] = self._tile_patch(src, size, n, k, key[3] / 12.0)
+        crop_s, mask_s, pos = patch
+        img.paste(crop_s, pos, mask_s)
+
+    def render(self, size: int, n: int, mode: str, t: float, lvl: float, mic: float, hover=None):
+        """hover: {kutucuk_no: 0-1} animasyon miktari (buyume). Kure canli cizilir; halka/kutucuk/ikon tabandir."""
         from PIL import ImageChops
-        base = self._base(size).copy()
+        src = self._base(size)
+        base = src.copy()
+        if hover:
+            for k, amt in hover.items():
+                if amt > 0.01:
+                    self._grow_tile(base, src, size, n, k, min(1.0, amt))
         R = size / 2 / self.k
         P, patch = self.sphere_patch(R, mode, t, lvl)
         c = size // 2
