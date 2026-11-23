@@ -13,6 +13,24 @@ import math
 import os
 
 BASE_BG = (2, 6, 8)
+GAP = (0, 6, 7)                    # kure bolgesinin tabandaki rengi (tuval zemini HARIC; zemin tondan sonra eklenir)
+TONES = {"red": (0.22, 0.25), "amber": (0.78, 0.08)}     # hata / uyari: (G, B) kanal karisimi
+
+
+def tint_image(img, tone):
+    """PIL RGB'ye ton uygular (8 bit PIL islemleri, hizli); tone = (tur, miktar) ya da None."""
+    if not tone or tone[1] <= 0.001:
+        return img
+    from PIL import Image, ImageChops
+    kind, amt = tone
+    g, b = TONES[kind]
+    r_, g_, b_ = img.split()
+    v = ImageChops.lighter(ImageChops.lighter(r_, g_), b_)
+    m = ImageChops.darker(ImageChops.darker(r_, g_), b_)
+    d = ImageChops.subtract(v, m)
+    out = Image.merge("RGB", (v, ImageChops.add(m, d.point([int(i * g) for i in range(256)])),
+                              ImageChops.add(m, d.point([int(i * b) for i in range(256)]))))
+    return Image.blend(img, out, min(1.0, amt))
 
 
 class PhotoCore:
@@ -27,6 +45,7 @@ class PhotoCore:
         self._scaled: dict = {}
         self._lattice = None
         self._tiles: dict = {}            # buyutulmus kutucuk onbellegi (boyut, kutucuk, miktar)
+        self._masks: dict = {}            # kure daire maskesi (P)
 
     def available(self) -> bool:
         return os.path.isfile(self.path)
@@ -37,11 +56,10 @@ class PhotoCore:
     def _base(self, size: int):
         if size in self._scaled:
             return self._scaled[size]
-        from PIL import Image, ImageChops
+        from PIL import Image
         if self._src is None:
             self._src = Image.open(self.path).convert("RGB")
-        img = self._src.resize((size, size), Image.Resampling.LANCZOS)
-        img = ImageChops.add(img, Image.new("RGB", (size, size), BASE_BG))      # tuval zemini ile dikissiz
+        img = self._src.resize((size, size), Image.Resampling.LANCZOS)          # zemin rengi YOK (ton uygulandiktan sonra eklenir)
         self._scaled.clear()
         self._tiles.clear()
         self._scaled[size] = img
@@ -131,11 +149,10 @@ class PhotoCore:
         ok = (sx >= 0) & (sx < side - 1) & (sy >= 0) & (sy < side - 1)
         sx, sy, val, cr, cg, cb = sx[ok], sy[ok], val[ok], cr[ok], cg[ok], cb[ok]
         dots = np.zeros((side, side, 3), np.float32)
-        flat = dots.reshape(-1, 3)
+        cols = np.stack([cr, cg, cb], 1) * val[:, None]
         for ox, oy, kk in ((0, 0, 0.9), (1, 0, 0.45), (0, 1, 0.45)):
-            idx = (sy + oy) * side + (sx + ox)
-            for ch, col in enumerate((cr, cg, cb)):
-                np.maximum.at(flat[:, ch], idx, col * val * kk)
+            cur = dots[sy + oy, sx + ox]
+            dots[sy + oy, sx + ox] = np.maximum(cur, cols * kk)        # ayni piksele dusenlerde sonuncusu kalir (gorsel fark yok)
         dots_img = Image.fromarray(np.clip(dots, 0, 255).astype(np.uint8), "RGB")
         return P, ImageChops.add(soft_img, dots_img)
 
@@ -188,17 +205,49 @@ class PhotoCore:
         crop_s, mask_s, pos = patch
         img.paste(crop_s, pos, mask_s)
 
-    def render(self, size: int, n: int, mode: str, t: float, lvl: float, mic: float, hover=None):
-        """hover: {kutucuk_no: 0-1} animasyon miktari (buyume). Kure canli cizilir; halka/kutucuk/ikon tabandir."""
-        from PIL import ImageChops
+    # ---- akici cizim icin iki katman: sabit taban (nadiren yenilenir) + kure (her karede, kucuk RGBA)
+    @staticmethod
+    def _with_bg(img):
+        """Tuval zemin rengini ekler (tondan SONRA: kirmizi/kehribarda zemin rengi bozulmaz, cekirdek etrafinda kare gorunmez)."""
+        from PIL import Image, ImageChops
+        return ImageChops.add(img, Image.new("RGB", img.size, BASE_BG))
+
+    def base_image(self, size: int, n: int, hover=None, tone=None):
+        """Halka + kutucuklar (kure bos). Yalniz hover/ton degisince yeniden uretilir."""
         src = self._base(size)
         base = src.copy()
         if hover:
             for k, amt in hover.items():
                 if amt > 0.01:
                     self._grow_tile(base, src, size, n, k, min(1.0, amt))
+        return self._with_bg(tint_image(base, tone))
+
+    def sphere_rgba(self, size: int, mode: str, t: float, lvl: float, tone=None):
+        """Canli kure, daire seklinde yumusak kenarli RGBA (tabanin ustune normal birlesir). (RGBA, yari kenar P)."""
+        import numpy as np
+        from PIL import Image, ImageChops
         R = size / 2 / self.k
         P, patch = self.sphere_patch(R, mode, t, lvl)
+        rgb = ImageChops.add(Image.new("RGB", patch.size, GAP), patch)
+        rgb = self._with_bg(tint_image(rgb, tone))
+        mask = self._masks.get(P)
+        if mask is None:
+            yy, xx = np.mgrid[0:2 * P, 0:2 * P]
+            r = np.hypot(xx + 0.5 - P, yy + 0.5 - P)
+            inner, outer = 0.485 * R, min(0.52 * R, P - 1.0)
+            a = np.clip((outer - r) / max(1.0, outer - inner), 0, 1) * 255
+            mask = self._masks[P] = Image.fromarray(a.astype(np.uint8), "L")
+        rgba = rgb.convert("RGBA")
+        rgba.putalpha(mask)
+        return rgba, P
+
+    def render(self, size: int, n: int, mode: str, t: float, lvl: float, mic: float, hover=None, tone=None):
+        """Tek karede (test/yedek yol): taban + kure. Kure tabanin ustune toplamsal eklenir."""
+        from PIL import ImageChops
+        base = self.base_image(size, n, hover, tone)
+        R = size / 2 / self.k
+        P, patch = self.sphere_patch(R, mode, t, lvl)
+        patch = tint_image(patch, tone)
         c = size // 2
         box = (c - P, c - P, c + P, c + P)
         base.paste(ImageChops.add(base.crop(box), patch), box)

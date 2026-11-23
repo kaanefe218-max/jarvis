@@ -131,6 +131,59 @@ class FotografCekirdek(unittest.TestCase):
         none = np.asarray(self.pc.render(self.size, 14, "idle", 1.0, 0.0, 0.0, {0: 0.0})).astype(int)
         self.assertEqual(int(np.abs(a - none).max()), 0, "miktar 0 ise taban ayni kalmali")
 
+    def test_hata_tonu_cekirdegi_kirmizi_uyari_kehribar_yapar(self):
+        import numpy as np
+        base = self.pc.base_image(self.size, 14)
+        red = np.asarray(self.pc.base_image(self.size, 14, None, ("red", 1.0))).astype(int)
+        amber = np.asarray(self.pc.base_image(self.size, 14, None, ("amber", 1.0))).astype(int)
+        norm = np.asarray(base).astype(int)
+        ring = (np.hypot(*np.mgrid[0:self.size, 0:self.size].astype(float) - self.size / 2) > 0.5 * self.R)
+        bright = ring & (norm.sum(2) > 300)
+        self.assertGreater(red[bright][:, 0].mean(), red[bright][:, 2].mean() * 1.6, "hatada kirmizi baskin olmali")
+        self.assertGreater(amber[bright][:, 0].mean(), amber[bright][:, 2].mean() * 1.6)
+        self.assertGreater(amber[bright][:, 1].mean(), red[bright][:, 1].mean() * 1.5, "kehribar kirmizidan daha sari")
+        self.assertGreater(norm[bright][:, 2].mean(), norm[bright][:, 0].mean(), "normalde mavi/camgobegi")
+        half = np.asarray(self.pc.base_image(self.size, 14, None, ("red", 0.5))).astype(int)
+        self.assertTrue(norm[bright][:, 0].mean() < half[bright][:, 0].mean() < red[bright][:, 0].mean() + 1, "yari ton ara deger")
+        self.assertEqual(int(np.abs(np.asarray(self.pc.base_image(self.size, 14, None, ("red", 0.0))).astype(int) - norm).max()), 0)
+
+    def test_kure_katmani_dairesel_alfa(self):
+        rgba, P = self.pc.sphere_rgba(self.size, "idle", 1.0, 0.0)
+        self.assertEqual(rgba.mode, "RGBA")
+        self.assertEqual(rgba.size, (2 * P, 2 * P))
+        self.assertEqual(rgba.getpixel((P, P))[3], 255, "kure ortasi opak")
+        self.assertEqual(rgba.getpixel((1, 1))[3], 0, "kose seffaf (halka ustune binmez)")
+        red, _ = self.pc.sphere_rgba(self.size, "speaking", 2.0, 0.8, ("red", 1.0))
+        px = red.getpixel((P, P - int(0.40 * self.R)))
+        self.assertGreaterEqual(px[0], px[2], "hata tonunda kure de kirmizi")
+
+    def test_ton_mantigi_gecis_ve_geri_donus(self):
+        app = FakeApp("HATA")
+        app.settings = {}
+        at = atlas_ui.Atlas(app)
+        self.assertEqual(at.tone_target(), "red")
+        for _ in range(40):
+            at._animate_tone()
+            at._tone_t -= 0.05
+        self.assertEqual(at._tone_kind, "red")
+        self.assertGreater(at._tone_amt, 0.95)
+        self.assertFalse(at.animating() and at._tone_amt >= 0.98)
+        app.status = "DİNLİYOR"
+        self.assertTrue(at.animating(), "ton geri donerken kare hizi yukselmeli")
+        for _ in range(80):
+            at._animate_tone()
+            at._tone_t -= 0.05
+        self.assertIsNone(at._tone_kind)
+        self.assertEqual(at._tone_amt, 0.0)
+        self.assertFalse(at.animating())
+        app.status = "BAĞLANIYOR"
+        self.assertEqual(at.tone_target(), "amber")
+        app.core.muted = True
+        app.status = "DİNLİYOR"
+        self.assertEqual(at.tone_target(), "amber", "mikrofon sessiz = uyari")
+        app.core.muted = False
+        self.assertIsNone(at.tone_target())
+
     def test_hover_animasyonu_yumusak_ve_geri_doner(self):
         app = FakeApp()
         app.settings = {}

@@ -98,7 +98,8 @@ SYSTEM_PROMPT = (
     "canli gelir; 'bu ne', 'elimdeki ne', 'neye benziyor' gibi sorularda goruntuye bakip neyi gordugunu "
     "net ve kisa soyle, emin degilsen tahminini belirt. Kamera kapaliyken goruyormus gibi yapma. "
     "Instagram Reels / YouTube Shorts videosu hazirlayabilirsin (make_reels): konu, ton ve sure ile. "
-    "Kullanici reels/shorts/kisa video isterse konuyu netlestir (gerekirse tek soru sor) ve araci cagir; "
+    "Kullanici reels/shorts/kisa video isterse HEMEN make_reels cagir: konu soylediyse onunla, soylemediyse topic'i bos birak "
+    "(konuyu sen secersin, soru sorma; reels_status'u yeni video icin kullanma) ve hangi konuyu sectigini soyle; "
     "is arka planda birkac dakika surer, bitince ekranda yazar ve klasor acilir. Fikir isterse kendin 5 fikir oner. "
     "AI Shorts Studio: kullanici bir video (dosya, YouTube linki ya da panodaki link) verip en dikkat cekici anlari "
     "bulmani ya da ondan Shorts hazirlamani isterse studio_analyze (sadece anlari bul ve puanla) ya da studio_make "
@@ -140,6 +141,12 @@ VOICE_STYLE = (
     "tekrarlama. Sayilari, saatleri ve kisaltmalari konusur gibi dogal oku. Uzun cumle kurma: bir nefeste bir fikir."
 )
 SYSTEM_PROMPT += VOICE_STYLE
+# En sona (en guclu etki): konu sorulursa kullanici tekrar "hazirla" diyor, model kafasi karisip reels_status cagiriyordu ve hicbir sey baslamiyordu.
+REELS_RULE = (" REELS KURALI (kesin): Kullanici reels, shorts ya da kisa video hazirlamani isterse ve konu soylemediyse KONU SORMA, "
+              "oneri de sunma: make_reels aracini topic bos birakarak HEMEN cagir; konuyu JARVIS secer. Arac sonucunda hangi "
+              "konuyu sectigini kisaca soyle. Kullanici 'sen sec' ya da 'fark etmez' derse de yine HEMEN make_reels cagir. "
+              "reels_status'u yalniz kullanici hazirlanan videonun durumunu soruyorsa cagir, yeni video isteginde asla.")
+SYSTEM_PROMPT += REELS_RULE
 
 IN_RATE, OUT_RATE, CHUNK = 16000, 24000, 480  # 480 ornek = 30 ms (WebRTC'nin 10 ms karelerinin katı)
 
@@ -1681,6 +1688,8 @@ class App:
             sp = self.core.speaker
             active = self.status in ("KONUŞUYOR", "DÜŞÜNÜYOR") or (sp is not None and sp.busy())                 or time.monotonic() - self._boot_t0 < 8.0           # acilis animasyonu akici olsun
             if active:
+                return 16
+            if self._atlas is not None and self._atlas.animating():         # hover buyumesi / hata rengi gecisi akici olsun
                 return 16
             fps = max(5, min(60, int(self.settings.get("idle_fps", 30))))   # Ayarlar > bosta animasyon hizi
             return max(16, int(1000 / fps))

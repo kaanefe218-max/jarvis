@@ -1174,11 +1174,56 @@ def busy() -> bool:
         return bool(JOB) and not JOB.get("done")
 
 
+# Kullanici konu soylemeden "reels hazirla" derse JARVIS kendisi secer: ilginc, genel kultur, kisa videoya uygun konular.
+GENERIC_TOPICS = {"reels", "reels videosu", "video", "kisa video", "kısa video", "shorts", "bir konu", "herhangi bir konu", "rastgele",
+                  "konu", "bilmiyorum", "sen sec", "sen seç", "fark etmez", "farketmez"}
+AUTO_TOPICS = [
+    "kahvenin tarihi", "uykunun neden gerekli olduğu", "karadeliklerin gizemi", "arıların dansı", "Mısır piramitlerinin sırrı",
+    "insan beyninin %10 efsanesi", "uzayda zamanın yavaşlaması", "okyanusun en derin noktası", "Türk kahvesinin UNESCO hikayesi",
+    "Leonardo da Vinci'nin icatları", "dünyanın en eski şehri", "hafızayı güçlendiren alışkanlıklar", "kuşlar neden göç eder",
+    "yapay zekânın kısa tarihi", "Titanik'in batış nedeni", "paranın kısa tarihi", "denizanasının ölümsüzlüğü", "Mars'ta yaşam var mı",
+    "satrancın doğuşu", "ışık hızı neden aşılamaz", "Göbeklitepe'nin sırları", "kedilerin neden mırladığı", "dünyanın en hızlı hayvanı",
+    "uyku felci nedir", "Tesla ile Edison rekabeti", "yıldızlar neden parlar", "internetin icadı", "Antarktika'nın gizli gölleri",
+    "çikolatanın hikayesi", "dinozorlar neden yok oldu", "ses hızından hızlı uçaklar", "kutup ışıklarının oluşumu",
+    "insan DNA'sının şaşırtıcı gerçekleri", "Ay'a ilk ayak basış", "depremler neden olur", "mavi balinanın dev kalbi",
+    "kitabın ve matbaanın tarihi", "gökkuşağının fiziği", "Fibonacci dizisinin doğadaki yeri", "bir günde ne kadar su içmeli",
+]
+
+
+def _topics_file() -> Path:
+    env = os.environ.get("JARVIS_REELS_TOPICS_FILE")
+    if env:
+        return Path(env)
+    return Path(os.environ.get("APPDATA") or Path.home()) / "JARVIS Temiz" / "reels_konular.json"
+
+
+def pick_topic() -> str:
+    """Son 15 secilenden farkli, listeden rastgele bir konu; secimi kaydeder (hata olursa yine de bir konu doner)."""
+    import random
+    path = _topics_file()
+    recent: list = []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        recent = [str(x) for x in data] if isinstance(data, list) else []
+    except Exception:  # noqa: BLE001
+        recent = []
+    pool = [t for t in AUTO_TOPICS if t not in recent[-15:]] or list(AUTO_TOPICS)
+    topic = random.choice(pool)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps((recent + [topic])[-40:], ensure_ascii=False), encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        log.warning("reels konu gecmisi yazilamadi")
+    return topic
+
+
 def start(topic: str, tone: str = "makara", seconds: int = DEFAULT_SEC, video: bool = True,
           voice: str = "") -> str:
     topic = re.sub(r"\s+", " ", topic or "").strip(" .,:;!?\"'")
-    if len(topic) < 2:
-        return "Konu belirtilmedi. Kullanıcıya hangi konuda Reels istediğini sor."
+    auto = len(topic) < 2 or topic.lower() in GENERIC_TOPICS
+    if auto:                       # konu soylenmedi: sormak yerine JARVIS secer (kullanici "reels hazirla" diyince hemen baslasin)
+        topic = pick_topic()
+        tone = "bilgi"               # secilen konular bilgi iceriklidir; modelin rastgele verdigi ton (motivasyon vb.) uymaz
     tone = tone if tone in TONES else "makara"
     seconds = min(MAX_SEC, max(MIN_SEC, int(seconds or DEFAULT_SEC)))
     voice = voice or VOICES.get(os.environ.get("JARVIS_SHORTS_VOICE", "ahmet"), "tr-TR-AhmetNeural")
@@ -1192,7 +1237,8 @@ def start(topic: str, tone: str = "makara", seconds: int = DEFAULT_SEC, video: b
     threading.Thread(target=_worker, args=(topic, tone, seconds, video, voice), daemon=True,
                      name="jarvis-shorts").start()
     kind = "Reels videosunu" if video else "Reels metnini ve sesini"
-    return (f"Tamam, {topic} hakkında {seconds} saniyelik {tone} tonunda {kind} hazırlıyorum. "
+    pre = f"Konu söylemediğin için ben \"{topic}\" konusunu seçtim. " if auto else ""
+    return (f"{pre}Tamam, {topic} hakkında {seconds} saniyelik {tone} tonunda {kind} hazırlıyorum. "
             "Bu birkaç dakika sürebilir, bitince haber vereceğim.")
 
 
@@ -1227,17 +1273,18 @@ DECLARATIONS = [
     {"name": "make_reels",
      "description": ("Instagram Reels / YouTube Shorts videosu hazirlar: metin, Turkce seslendirme, altyazi ve "
                      "1080x1920 dikey video. Kullanici reels, shorts, kisa video, tiktok videosu hazirlamani "
-                     "istediginde kullan. Konu belirsizse once konuyu sor. Is arka planda birkac dakika surer; "
+                     "istediginde HEMEN bunu cagir. Konu soylemediyse SORMA ve baska arac cagirma: topic'i bos birak, "
+                     "konuyu JARVIS secer (sonucta hangi konuyu sectigini soyle). Is arka planda birkac dakika surer; "
                      "bittiginde kullaniciya haber verilir, sen 'hazirlamaya basladim' de."),
      "parameters": {"type": "OBJECT", "properties": {
-         "topic": {"type": "STRING", "description": "Videonun konusu"},
+         "topic": {"type": "STRING", "description": "Videonun konusu (kullanici soylemediyse bos birak)"},
          "tone": {"type": "STRING", "enum": list(TONES), "description": "makara, ciddi, motivasyon, hikaye, bilgi"},
          "seconds": {"type": "INTEGER", "description": f"Sure, {MIN_SEC}-{MAX_SEC} saniye (varsayilan {DEFAULT_SEC})"},
          "video": {"type": "BOOLEAN", "description": ("VARSAYILAN true (animasyonlu video). false YALNIZ kullanici "
-                                                     "acikca 'sadece metin/ses, video olmasin' derse")}},
-         "required": ["topic"]}},
+                                                     "acikca 'sadece metin/ses, video olmasin' derse")}}}},
     {"name": "reels_status",
-     "description": "Hazirlanan Reels videosunun durumunu soyler (ne asamada, bitti mi).",
+     "description": ("YALNIZ kullanici suan hazirlanan Reels'in durumunu sorarsa ('hazir mi', 'ne durumda'). "
+                     "Yeni reels/video istenince ASLA bunu cagirma, make_reels cagir."),
      "parameters": {"type": "OBJECT", "properties": {}}},
     {"name": "reels_cancel",
      "description": "Hazirlanmakta olan Reels isini iptal eder.",

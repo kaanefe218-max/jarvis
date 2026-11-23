@@ -76,6 +76,13 @@ class Atlas:
         self._wx_icons: dict = {}
         self._sig = None
         self._hov: dict = {}                      # kutucuk -> buyume animasyonu (0-1)
+        self._tone_kind = None                    # 'red' (hata) | 'amber' (uyari) | None; gecis miktari _tone_amt (0-1)
+        self._tone_amt = 0.0
+        self._tone_t = time.monotonic()
+        self._bkey = None
+        self._base_photo = None
+        self._sph_photo = None
+        self._skey = None
         self._hov_t = time.monotonic()
         self._text_at = 0.0
         self.renderer = self._pick_renderer()
@@ -266,19 +273,36 @@ class Atlas:
             cx, cy = w / 2, max(R + 18, h * 0.385)
         size = int(2 * R * self.renderer.k)
         self._geo = (cx, cy, R, n)
-        fps = {"idle": 20, "listening": 30, "speaking": 44, "thinking": 40}[mode] if fx else 1
         hov = self._animate_hover()
         hkey = tuple(sorted((k_, int(v_ * 12)) for k_, v_ in hov.items()))
-        key = (size, n, mode, int(t * fps), int(lvl * 10), int(a.smooth * 10), hkey)
-        if key != self._key:
-            from PIL import Image, ImageTk
-            rs = size if self.renderer.native else min(size, 640)     # kodla cizilen cekirdek cok buyukse 640 px cizilip buyutulur
-            img = self.renderer.render(rs, n, mode, t if fx else 0.0, lvl, a.smooth if mode == "listening" else 0.0,
-                                       hov if self.renderer.native else None)
-            if rs != size:
-                img = img.resize((size, size), Image.Resampling.BICUBIC)
-            self._photo = ImageTk.PhotoImage(img)
-            self._key = key
+        tone = self._animate_tone(state_col)
+        tq = (self._tone_kind, int(round(self._tone_amt * 10))) if self._tone_kind and self._tone_amt > 0.02 else None
+        tone_arg = (tq[0], tq[1] / 10.0) if tq else None
+        from PIL import Image, ImageTk
+        if self.renderer.native:
+            # iki katman: sabit taban (yalniz hover/ton/boyut degisince yenilenir) + her karede yalniz kucuk kure katmani
+            bkey = (size, n, hkey, tq)
+            if bkey != self._bkey:
+                self._base_photo = ImageTk.PhotoImage(self.renderer.base_image(size, n, hov, tone_arg))
+                self._bkey = bkey
+            # bostayken kure cok yavas doner: saniyede 20 yenileme yeter (CPU); konusurken/dusunurken her karede
+            calm = mode in ("idle", "listening") and lvl < 0.02
+            skey = (size, mode, int(lvl * 20), tq, (int(t * 20) if calm else None) if fx else 0)
+            if (fx and not calm) or skey != self._skey:
+                rgba, _p = self.renderer.sphere_rgba(size, mode, t if fx else 0.0, lvl, tone_arg)
+                self._sph_photo = ImageTk.PhotoImage(rgba)
+                self._skey = skey
+            self._photo = None
+        else:
+            fps = {"idle": 20, "listening": 30, "speaking": 44, "thinking": 40}[mode] if fx else 1
+            key = (size, n, mode, int(t * fps), int(lvl * 10), int(a.smooth * 10))
+            if key != self._key:
+                rs = min(size, 640)                  # kodla cizilen cekirdek cok buyukse 640 px cizilip buyutulur
+                img = self.renderer.render(rs, n, mode, t if fx else 0.0, lvl, a.smooth if mode == "listening" else 0.0)
+                if rs != size:
+                    img = img.resize((size, size), Image.Resampling.BICUBIC)
+                self._photo = ImageTk.PhotoImage(img)
+                self._key = key
         if not self.minimal:
             self._corners(c, w, h)
         if fx and not compact and not self.minimal:
@@ -287,7 +311,11 @@ class Atlas:
             ang = t * 0.3
             c.create_oval(cx + r0 * math.cos(ang) - 3, cy + r0 * math.sin(ang) - 3, cx + r0 * math.cos(ang) + 3,
                           cy + r0 * math.sin(ang) + 3, fill=CYAN, outline="")
-        c.create_image(cx, cy, image=self._photo)
+        if self.renderer.native:
+            c.create_image(cx, cy, image=self._base_photo)
+            c.create_image(cx, cy, image=self._sph_photo)
+        else:
+            c.create_image(cx, cy, image=self._photo)
         self._highlight(c, cx, cy, R, n)
         if compact:
             self._draw_compact(c, w, h, t, cx, cy, R, state_text, state_col)
@@ -375,6 +403,36 @@ class Atlas:
         col = "#1d4d59"
         for x, y, dx, dy in ((10, 8, 1, 1), (w - 10, 8, -1, 1), (10, h - 8, 1, -1), (w - 10, h - 8, -1, -1)):
             c.create_line(x, y + dy * 22, x, y, x + dx * 22, y, fill=col, width=2)
+
+    def tone_target(self, state_col=None):
+        """Hata -> 'red', uyari (yeniden baglaniyor, mikrofon sessiz/yok) -> 'amber', normal -> None."""
+        col = state_col if state_col is not None else self.state()[1]
+        return "red" if col == BAD else ("amber" if col == WARN else None)
+
+    def _animate_tone(self, state_col=None):
+        """Cekirdek rengi hata/uyarida yumusakca kirmizi/kehribara doner, durum duzelince eski mavisine geri doner (~0,5 sn)."""
+        now = time.monotonic()
+        f = 1.0 - math.exp(-min(0.1, now - self._tone_t) * 5.0)
+        self._tone_t = now
+        want = self.tone_target(state_col)
+        if want is not None:
+            if self._tone_kind not in (None, want) and self._tone_amt > 0.05:
+                self._tone_amt = max(0.0, self._tone_amt - f * 1.6)          # once eski tondan cik, sonra yeniye gec
+                return self._tone_kind, self._tone_amt
+            self._tone_kind = want
+            self._tone_amt += (1.0 - self._tone_amt) * f
+        else:
+            self._tone_amt += (0.0 - self._tone_amt) * f
+            if self._tone_amt < 0.02:
+                self._tone_amt, self._tone_kind = 0.0, None
+        return self._tone_kind, self._tone_amt
+
+    def animating(self) -> bool:
+        """Gecis animasyonu suruyor mu (kare hizi yukseltilir)."""
+        if self._hov:
+            return True
+        want = self.tone_target()
+        return (want is not None and self._tone_amt < 0.98) or (want is None and self._tone_amt > 0.02)
 
     def _animate_hover(self) -> dict:
         """Fare ustundeki kutucuk yumusakca buyur, cikinca eski haline doner; acik modulun kutucugu hafif buyuk kalir (yalniz fotograf cekirdegi)."""
