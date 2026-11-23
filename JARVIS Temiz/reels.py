@@ -241,6 +241,9 @@ SURE: yaklasik {seconds} saniye, TOPLAM en fazla {words} kelime seslendirme.
 KURALLAR:
 - Ilk cumle izleyiciyi 2 saniyede durduran bir KANCA olsun.
 - Kisa cumleler, dogal ve akici Turkce. Seslendirilecegi icin emoji, madde isareti, parantez kullanma.
+- GERCEKLIK (kesin): yalniz bilimsel/tarihsel olarak kabul gormus bilgileri yaz. Komplo teorisi, "gizli giris", "kayip medeniyet",
+  dogrulanmamis ya da tartismali iddia ve uydurma rakam YAZMA; emin olmadigin cumleyi hic yazma. Merak uyandir ama YANILTMA
+  (kanca gercek ve sasirtici bir bilgiyle olsun).
 - Bilgi dogru olsun; finans/saglik konularinda kesin vaat verme, uydurma istatistik verme.
 - Sonda akilda kalan bir kapanis ve kisa bir takip/yorum/gonderme cagrisi olsun.
 - {lo_hi[0]} ile {lo_hi[1]} arasi sahne yaz. Her sahnenin "ekran" alani ekranda buyuk yazacak 1-4 kelimelik baslik.
@@ -1345,14 +1348,27 @@ def _worker(topic: str, tone: str, seconds: int, video: bool, voice: str) -> Non
         _open_path(Path(res["folder"]))
         _notify(msg)
     except Cancelled:
+        _drop_empty_folder()
         with _lock:
             JOB.update(stage="iptal edildi", done=True, message="Reels işi iptal edildi.")
     except Exception as exc:  # noqa: BLE001
         log.exception("shorts job failed")
+        _drop_empty_folder()
         msg = f"Reels hazırlanamadı: {exc}"
         with _lock:
             JOB.update(stage="hata", done=True, message=msg)
         _notify(msg)
+
+
+def _drop_empty_folder() -> None:
+    """Is basarisiz/iptal olursa masaustunde bos klasor kalmasin (yalniz BOS klasor silinir; icinde dosya varsa dokunulmaz)."""
+    with _lock:
+        folder = JOB.get("folder")
+    try:
+        if folder and Path(folder).is_dir() and not any(Path(folder).iterdir()):
+            Path(folder).rmdir()
+    except OSError:
+        pass
 
 
 def busy() -> bool:

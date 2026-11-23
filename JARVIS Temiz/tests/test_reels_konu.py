@@ -77,6 +77,48 @@ class OtomatikKonu(unittest.TestCase):
         self.assertIn("hazırlanıyor", out)
 
 
+class BosKlasorTemizligi(unittest.TestCase):
+    def setUp(self):
+        reels._cancel.clear()
+        self.root = Path(tempfile.mkdtemp(prefix="reels_bos_"))
+        self.addCleanup(lambda: reels.JOB.clear())
+
+    def _fail(self, exc, files=False):
+        folder = self.root / "is"
+        folder.mkdir()
+        if files:
+            (folder / "metin.txt").write_text("x", encoding="utf-8")
+
+        def fake_run(*a, **k):
+            with reels._lock:
+                reels.JOB.update(folder=str(folder))
+            raise exc
+        with reels._lock:
+            reels.JOB.clear()
+        with mock.patch.object(reels, "run_job", side_effect=fake_run), mock.patch.object(reels, "_notify"):
+            reels._worker("k", "bilgi", 40, True, "v")
+        return folder
+
+    def test_basarisiz_is_bos_klasoru_siler(self):
+        self.assertFalse(self._fail(RuntimeError("Gemini yoğun")).exists())
+
+    def test_iptal_bos_klasoru_siler(self):
+        self.assertFalse(self._fail(reels.Cancelled()).exists())
+
+    def test_icinde_dosya_olan_klasore_dokunmaz(self):
+        folder = self._fail(RuntimeError("seslendirme olmadi"), files=True)
+        self.assertTrue((folder / "metin.txt").exists())
+
+
+class Gerceklik(unittest.TestCase):
+    def test_senaryo_istemi_komplo_ve_uydurmayi_yasaklar(self):
+        p = reels.script_prompt("Antarktika'nın gizli gölleri", "bilgi", 40)
+        self.assertIn("GERCEKLIK", p)
+        for word in ("Komplo", "kayip medeniyet", "YANILTMA"):
+            self.assertIn(word, p)
+        self.assertLess(p.index("GERCEKLIK"), p.index("VIRAL KURALLARI"), "gerceklik viral kurallarindan once gelmeli")
+
+
 class AracTanimi(unittest.TestCase):
     def test_konu_zorunlu_degil_durum_araci_yeni_video_icin_degil(self):
         decl = {d["name"]: d for d in reels.DECLARATIONS}
