@@ -173,11 +173,14 @@ def llm(prompt: str, temperature: float = 0.9) -> str:
         for model in models:
             t0 = time.time()
             try:
-                resp = client.models.generate_content(
-                    model=model, contents=prompt,
-                    config=types.GenerateContentConfig(
-                        temperature=temperature,
-                        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True)))
+                cfg = dict(temperature=temperature,
+                           automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))
+                try:        # yavas/yogun "en iyi" modeller 12 sn'de birakilir (eskiden her biri 40 sn bekliyor, tek isi dakikalar surebiliyordu)
+                    cfg["http_options"] = types.HttpOptions(timeout=modeller.attempt_timeout(model, 40_000))
+                except Exception:  # noqa: BLE001 - eski SDK: istemcinin 40 sn sinirina kalir
+                    pass
+                resp = client.models.generate_content(model=model, contents=prompt,
+                                                      config=types.GenerateContentConfig(**cfg))
                 text = _strip_think(str(getattr(resp, "text", "") or ""))
                 if text:
                     modeller.mark_ok(model)

@@ -120,10 +120,13 @@ class MetinYazmaTekrar(unittest.TestCase):
 
     def _client(self, behaviour):
         calls = []
+        self.timeouts = {}
 
         class Models:
             def generate_content(self_, model, contents, config=None):
                 calls.append(model)
+                http = getattr(config, "http_options", None)
+                self.timeouts[model] = getattr(http, "timeout", None)
                 return behaviour(len(calls), model)
         client = mock.Mock()
         client.models = Models()
@@ -168,6 +171,22 @@ class MetinYazmaTekrar(unittest.TestCase):
         with mock.patch("google.genai.Client", return_value=client):
             with self.assertRaises(reels.Cancelled):
                 reels.llm("x")
+
+    def test_yavas_en_iyi_modeller_kisa_sinirla_denenir(self):
+        import modeller
+
+        def behaviour(n, model):
+            raise RuntimeError("504 DEADLINE_EXCEEDED")
+        client, calls = self._client(behaviour)
+        with mock.patch("google.genai.Client", return_value=client):
+            with self.assertRaises(RuntimeError):
+                reels.llm("x")
+        for model, ms in self.timeouts.items():
+            if model in modeller.BEST:
+                self.assertLessEqual(ms, modeller.BEST_TIMEOUT_MS, f"{model} en fazla {modeller.BEST_TIMEOUT_MS} ms beklemeli")
+            else:
+                self.assertEqual(ms, 40_000, model)
+        self.assertTrue(any(m in modeller.BEST for m in self.timeouts), "en iyi modeller denenmis olmali")
 
     def test_transient_siniflandirma(self):
         for msg in ("503 UNAVAILABLE", "504 Gateway Timeout", "429 RESOURCE_EXHAUSTED", "timed out", "ConnectError reset"):
