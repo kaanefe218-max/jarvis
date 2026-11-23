@@ -239,6 +239,10 @@ class Studio:
         self.rfolder: Optional[str] = None
         self.rfound: list[dict] = []          # "ucretsiz klip bul" adaylari (indirme onay bekler)
         self.rfound_notes: list[str] = []
+        # konu -> YouTube arastirma -> bes Shorts (bes.py)
+        self.byt: Optional[dict] = None       # {"topic","refs","vocab","need_source"}
+        self.bes_result: Optional[dict] = None
+        self.bes_sel = 0
 
     # -- yardimcilar
     def _bump(self) -> None:
@@ -465,6 +469,106 @@ class Studio:
             return f"{len(done)} klipten {n} Shorts hazır (masaüstü/shorts, kaynaklar.txt'de lisans)." + (" Kontrolde sorun çıkan var." if bad else "")
         r = self._run(job, "Klip indirme + Shorts")
         return r or "Onayladığın klipleri indirip Shorts'a çeviriyorum; bitince haber veririm."
+
+    # -- konu sec -> YouTube arastir -> bes Shorts
+    def bes_run_async(self, topic_text: str, count: int = 5) -> str:
+        """Konuyu cozer, YouTube'da gercek referanslari arar, hakki dogrulanmis kaynaklardan en guclu anlari bulup `count` Shorts uretir."""
+        from . import bes, konu, kaynak, yt_ara
+        topic = konu.resolve(topic_text)
+        count = max(1, min(5, int(count or 5)))
+
+        def job(prog: common.Progress) -> str:
+            prog.set(f"araştırma başlıyor: {topic['query']}", 3)
+            refs, st = yt_ara.search(topic["query"], prog)
+            yt_ara.add_transcripts(refs, 4, prog)
+            with self.lock:
+                self.byt = {"topic": topic, "refs": refs, "vocab": yt_ara.title_vocab(refs), "stats": st, "count": count}
+                self.bes_result, self.bes_sel = None, 0
+            self._bump()
+            return self._bes_produce(prog)
+        r = self._run(job, "Shorts araştırması")
+        return r or f"'{topic['label']}' için YouTube'da araştırıp en güçlü anlardan {count} Shorts hazırlıyorum; bitince haber veririm."
+
+    def _bes_produce(self, prog: common.Progress) -> str:
+        from . import bes, kaynak, konu
+        from . import bul
+        byt = self.byt or {}
+        topic, refs, count = byt["topic"], byt["refs"], byt.get("count", 5)
+        all_srcs = kaynak.usable()
+        srcs = [e for e in all_srcs if bes.relevant(e, topic["query"])]
+        if not srcs:
+            prog.set("kurguya alınabilir serbest lisanslı klip aranıyor", 40)
+            try:
+                cands, _notes = bul.search(topic["query"], 6, True, prog)
+            except common.Cancelled:
+                raise
+            except Exception:  # noqa: BLE001
+                cands = []
+            cands = [c for c in cands if bes.relevant({"kind": "x", "title": c["title"]}, topic["query"])]
+            with self.lock:
+                self.byt["need_source"] = True
+                self.byt["cands"] = cands
+            miss = konu.TOPICS[0]["footage"].rstrip(".")
+            ccs = (" Kurguya alınabilir serbest lisanslı klipler buldum: " + "; ".join(
+                f"{i}. {c['title'][:40]} ({c['source']}, {c['duration']:.0f} sn)" for i, c in enumerate(cands[:3], 1))
+                   + ". İndirmem için onay ver (Studio'da işaretleyip indir ya da 'şu numaraları indir de').") if cands else \
+                " Serbest lisanslı uygun klip de bulamadım."
+            skipped = (f" Kayıtlı {len(all_srcs)} kaynağın bu konuyla uyuşmuyor, kullanmadım ({', '.join(e['title'][:30] for e in all_srcs[:2])})."
+                       if all_srcs else "")
+            return (f"Araştırma tamam: {len(refs)} YouTube referansı buldum ama kurguya alınabilecek, hakkı doğrulanmış görüntün yok "
+                    f"(YouTube'da herkese açık olması izin sayılmaz).{skipped} Eksik çekim: {miss}.{ccs} Kendi videolarını da Studio'dan ekleyebilirsin.")
+        stamp = dt.datetime.now().strftime("%Y-%m-%d_%H-%M")
+        folder = out_root() / f"{stamp} - {safe_name(topic['label'])} - Shorts"
+        res = bes.run(topic, refs, srcs, count, folder, prog)
+        with self.lock:
+            self.bes_result, self.byt["need_source"] = res, False
+        n = len(res["shorts"])
+        if n == 0:
+            return "Kaynaklardan Shorts çıkaramadım: " + (res["unavailable"][0]["neden"] if res["unavailable"] else "uygun eylem görüntüsü yok") + "."
+        if n >= 5:
+            return "Beş Shorts hazır. Hangisini beğendin?"
+        return (f"{n} Shorts hazır, {count - n} tane hazırlanamadı (kaynak görüntü yetmedi; ayrıntı özet dosyasında). Hangisini beğendin?")
+
+    def bes_fetch_async(self, ids: list[int]) -> str:
+        """Arastirmada bulunan CC BY referanslarini (kullanici ONAYLADI) indirir, deftere ekler ve Shorts uretimine devam eder."""
+        from . import bul, kaynak
+        byt = self.byt
+        if not byt:
+            return "Önce bir konuyla araştırma yapalım."
+        cands = byt.get("cands") or []
+        picks = [cands[i - 1] for i in ids if 1 <= i <= len(cands)]
+        if not picks:
+            return "İndirilecek klip seçilmedi."
+
+        def job(prog: common.Progress) -> str:
+            for k, c in enumerate(picks):
+                prog.set(f"{k + 1}/{len(picks)} indiriliyor: {c['title'][:30]}", 5 + 20 * k / len(picks))
+                bul.download(c, common.CACHE_DIR / "bulunan", prog)        # ONAYLANDI: indirir, lisansi deftere yazar
+            return self._bes_produce(prog)
+        r = self._run(job, "Klip indirme + Shorts")
+        return r or "Onayladığın CC BY klipleri indirip Shorts'a çeviriyorum; bitince haber veririm."
+
+    def bes_add_user_files(self, paths: list[str]) -> str:
+        from . import kaynak
+        try:
+            e = kaynak.add_user(paths)
+        except RuntimeError as exc:
+            return str(exc)
+        self._bump()
+        return f"{len(e)} video kendi kaynağın olarak eklendi (kurguya alınabilir)."
+
+    def bes_select(self, n: int) -> str:
+        res = self.bes_result
+        sh = next((s for s in (res["shorts"] if res else []) if s["n"] == n), None)
+        if not sh:
+            return "Böyle bir Shorts yok."
+        self.bes_sel = n
+        self._bump()
+        try:
+            os.startfile(sh["file"])  # type: ignore[attr-defined]
+        except Exception:  # noqa: BLE001
+            pass
+        return f"{n}. Shorts'u açtım: {sh['title']}."
 
     def restore_replan(self, **opts) -> str:
         from . import restorasyon

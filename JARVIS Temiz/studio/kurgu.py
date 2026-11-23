@@ -31,6 +31,8 @@ class StoryOptions:
     result_len: float = 3.8       # sonuc kesidi (kuyruk payi dahil)
     layout: str = "auto"          # auto | fill | wide | fit
     topic: str = ""
+    lead: bool = True             # acilista hasar (bekleme) kadrajini de goster; False: dogrudan eylemle ac
+    result: bool = True           # sonuc kesidi ekle
 
 
 # ---------------------------------------------------------------- kadraj
@@ -213,12 +215,16 @@ def plan(analysis: dict, data: "sahne.Data", o: Optional[StoryOptions] = None) -
     else:
         missing.append("Sonucu net gösteren sabit bir final kadrajı bulunamadı: temiz yüzeyi aynı açıdan 4-5 sn çek.")
 
+    if not o.result:
+        res_win = None
+        missing = [m for m in missing if not m.startswith("Sonuc")]
+
     # --- ACILIS: hasar (bekleme) -> ilk temas
     pre = next((c for c in reversed(idles) if c["e"] <= first["s"] + 0.3 and first["s"] - c["e"] < 4.0), None)
     lead = 0.0
-    if pre is not None and pre["dur"] >= 1.0:
+    if pre is not None and pre["dur"] >= 1.0 and o.lead:
         lead = float(min(1.4, pre["dur"] - 0.1))
-    else:
+    elif o.lead:
         missing.append("Hasarı gösteren ayrı, sabit bir yakın plan yok: açılış doğrudan ilk temasla başlıyor; "
                        "hasarı 2-3 sn net çekersen ilk 2 saniye çok daha anlaşılır olur.")
     o_start = first["s"] - lead

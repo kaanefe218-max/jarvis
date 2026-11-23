@@ -241,11 +241,11 @@ class RenderVeKontrol(unittest.TestCase):
         self.assertFalse(reused[2])
 
     def test_ekran_yazisi_eylem_alanini_kapatmaz(self):
-        h = {"box": [0.1, 0.1, 0.9, 0.9], "layout": "fill"}
-        self.assertIsNone(montaj.text_y(h, 200, 1080, 1920))          # her yer eylem: yazi atlanir
-        y = montaj.text_y({"box": [0.1, 0.1, 0.9, 0.35], "layout": "fill"}, 200, 1080, 1920)
-        self.assertEqual(y, 1380)                                     # eylem ustte: yazi altta
-        self.assertGreaterEqual(montaj._text_img("BEFORE")[1].shape[0], 60)
+        from studio import altyazi
+        self.assertEqual(altyazi.bands({"box": [0.1, 0.1, 0.9, 0.9], "layout": "fill"}, 1080, 1920), [])   # her yer eylem: yazi atlanir
+        b = altyazi.bands({"box": [0.1, 0.1, 0.9, 0.35], "layout": "fill"}, 1080, 1920)
+        self.assertEqual([y for y, _ in b], [1380])                   # eylem ustte: yazi altta
+        self.assertEqual(altyazi.bands({"box": [0.1, 0.1, 0.9, 0.9], "layout": "wide"}, 1080, 1920)[0][0], 60)   # bulanik serit
 
     def test_zoom_yok_kadraj_sabit(self):
         import cv2
@@ -517,6 +517,114 @@ class UcretsizKlipBulma(unittest.TestCase):
         res = restorasyon.render(a, rs, folder=_TD / "lisansli", credit="baslik — yazar — Pixabay — lisans — url")
         self.assertIn("lisans", (_TD / "lisansli" / "kaynaklar.txt").read_text(encoding="utf-8"))
         self.assertTrue(any("Kaynak/lisans" in n for n in res["notes"]))
+
+
+
+class VideoyaUyumluAltyazi(unittest.TestCase):
+    def test_renk_zemine_gore(self):
+        from studio import altyazi
+        bright = altyazi.pick_colors({"luma": 215.0, "sat": 0.0, "hue": None})
+        dark = altyazi.pick_colors({"luma": 40.0, "sat": 0.0, "hue": None})
+        mid = altyazi.pick_colors({"luma": 135.0, "sat": 0.0, "hue": None})
+        self.assertEqual(bright["fill"], (24, 24, 24))                  # acik zemin: koyu yazi
+        self.assertEqual(dark["fill"], (255, 255, 255))                 # koyu zemin: beyaz yazi
+        self.assertIsNotNone(mid["pill"])                               # orta ton: yari saydam zemin
+        for st in ({"luma": 215.0, "sat": 0.6, "hue": 0.08}, {"luma": 40.0, "sat": 0.6, "hue": 0.08},
+                   {"luma": 40.0, "sat": 0.6, "hue": 0.6}, {"luma": 215.0, "sat": 0.6, "hue": 0.6}):
+            c = altyazi.pick_colors(st)
+            ref = 60.0 if c["pill"] else st["luma"]
+            self.assertGreaterEqual(altyazi.contrast(c["accent"], ref), 3.0, st)     # vurgu rengi okunur
+            self.assertGreaterEqual(altyazi.contrast(c["fill"], ref), 4.5, st)
+
+    def test_vurgu_sahnenin_tamamlayici_tonundan(self):
+        from studio import altyazi
+        warm = altyazi.pick_colors({"luma": 60.0, "sat": 0.6, "hue": 0.07})["accent"]       # pas/turuncu sahne
+        r, g, b = warm
+        self.assertGreater(b, r)                                                              # camgobegi/mavi yone kayar
+        gray = altyazi.pick_colors({"luma": 60.0, "sat": 0.02, "hue": None})["accent"]
+        self.assertEqual(gray, (255, 214, 0))                                                 # renksiz sahne: altin
+
+    def test_olcum_gercek_pikseller(self):
+        from studio import altyazi
+        img = np.full((1920, 1080, 3), 235, np.uint8)
+        img[400:700] = (20, 60, 200)                                                          # BGR kirmizi/turuncu bant
+        a = altyazi.region_stats(img, 100, 200)
+        b = altyazi.region_stats(img, 450, 200)
+        self.assertGreater(a["luma"], 200)
+        self.assertLess(b["luma"], 110)
+        self.assertIsNone(a["hue"])
+        self.assertIsNotNone(b["hue"])
+
+    def test_boyut_sabit_yalniz_genislige_sigmak_icin_kuculur(self):
+        from studio import altyazi
+        col = altyazi.pick_colors({"luma": 30.0, "sat": 0, "hue": None})
+        short = altyazi.render_text(["Wow"], col, 400)
+        mid = altyazi.render_text("Can we save this".split(), col, 150)          # banda gore degismez
+        long = altyazi.render_text("Can we save this rusted wrench today and tomorrow".split(), col, 400)
+        self.assertEqual(short[2], altyazi.BASE_SIZE)
+        self.assertEqual(mid[2], altyazi.BASE_SIZE)
+        self.assertLessEqual(long[1].shape[1], 1080)                             # ekrana sigar
+        self.assertLessEqual(long[2], altyazi.BASE_SIZE)
+
+    def test_konum_en_sade_bolgeyi_secer(self):
+        from studio import altyazi
+        clip = {"box": [0.3, 0.45, 0.7, 0.55], "layout": "fill"}                 # eylem ortada: ust (200) ve alt (1380) bant bos
+        img = np.full((1920, 1080, 3), 90, np.uint8)
+        rng = np.random.default_rng(0)
+        img[150:500] = rng.integers(0, 255, (350, 1080, 3), dtype=np.uint8)       # ust bant cok karisik
+        lay = altyazi.layer_for(["Hello", "there"], clip, img, 1920, 1080)
+        self.assertEqual(lay[2], 1380)                                           # sade alt bant secildi
+        img2 = np.full((1920, 1080, 3), 90, np.uint8)
+        img2[1350:1700] = rng.integers(0, 255, (350, 1080, 3), dtype=np.uint8)    # simdi alt bant karisik
+        self.assertEqual(altyazi.layer_for(["Hello", "there"], clip, img2, 1920, 1080)[2], 200)
+
+    def test_yazi_isleme_alanini_kapatmaz(self):
+        from studio import altyazi
+        clip = {"box": [0.05, 0.05, 0.95, 0.95], "layout": "fill"}
+        self.assertIsNone(altyazi.layer_for(["Hello"], clip, np.zeros((1920, 1080, 3), np.uint8), 1920, 1080))
+        wide = {"box": [0.3, 0.3, 0.7, 0.7], "layout": "wide"}
+        lay = altyazi.layer_for(["Hello", "there"], wide, np.zeros((1920, 1080, 3), np.uint8), 1920, 1080)
+        self.assertIsNotNone(lay)
+        self.assertLess(lay[2] + lay[1].shape[0], 285)                          # bulanik seridin icinde
+
+    def test_kelime_zamanlari(self):
+        from studio import altyazi
+        w = altyazi.words_from_text("Can this rusted wrench still turn?", 0.3, 2.4)
+        self.assertEqual(len(w), 6)
+        self.assertAlmostEqual(w[0]["s"], 0.3, places=2)
+        self.assertAlmostEqual(w[-1]["e"], 2.7, places=2)
+        self.assertTrue(all(a["e"] <= b["s"] + 1e-6 for a, b in zip(w, w[1:])))
+        self.assertEqual(altyazi.words_from_text("", 0, 1), [])
+
+    @unittest.skipUnless(FF, "ffmpeg yok")
+    def test_anlatimli_surumde_altyazi_basilir_sure_ayni_kalir(self):
+        wav = mk_wav(_TD / "ses2.wav")
+        an = {"v": 1, "mode": "restore", "video": str(SRC["path"]), "name": "k", "key": SRC["key"], "info": SRC["info"],
+              "scene": SRC["scene"], "plan": json.loads(json.dumps(SRC["plan"])), "gemini": "kapalı"}
+        rs_c = restorasyon.RestoreSettings(make_narrated=True, narration_engine="dosya", narration_file=str(wav),
+                                           narration_text="Can this rusted plate still shine?")
+        rs_n = restorasyon.RestoreSettings(make_narrated=True, narration_engine="dosya", narration_file=str(wav),
+                                           narration_text="Can this rusted plate still shine?", narration_captions=False)
+        a = restorasyon.render(json.loads(json.dumps(an)), rs_c, folder=_TD / "alt_a")
+        b = restorasyon.render(json.loads(json.dumps(an)), rs_n, folder=_TD / "alt_b")
+        ra = next(r for r in a["results"] if r["version"] == "anlatim")
+        rb = next(r for r in b["results"] if r["version"] == "anlatim")
+        self.assertTrue(ra["qc"]["ok"], ra["qc"]["sorunlar"])
+        self.assertGreater(ra["captions"]["chunks"], 0)
+        self.assertEqual(rb["captions"], {})
+        self.assertAlmostEqual(ra["duration"], rb["duration"], delta=0.05)
+        import cv2
+        fa, fb = cv2.VideoCapture(ra["file"]), cv2.VideoCapture(rb["file"])
+        for cap in (fa, fb):
+            cap.set(cv2.CAP_PROP_POS_MSEC, 1500)
+        _, xa = fa.read()
+        _, xb = fb.read()
+        diff = np.abs(xa.astype(np.int16) - xb.astype(np.int16)).mean(axis=2)
+        self.assertGreater(float((diff > 60).sum()), 800)                        # altyazi pikselleri var (1,5 sn'de konusuluyor)
+        self.assertLess(float(diff[600:1500].mean()), 3.0)                       # eylem alani (orta) degismedi
+        self.assertEqual(int(fa.get(cv2.CAP_PROP_FRAME_COUNT)), int(fb.get(cv2.CAP_PROP_FRAME_COUNT)))
+        fa.release()
+        fb.release()
 
 
 if __name__ == "__main__":

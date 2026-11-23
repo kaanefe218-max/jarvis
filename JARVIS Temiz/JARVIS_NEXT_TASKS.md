@@ -42,3 +42,10 @@ Durum: `[ ]` bekliyor · `[~]` sürüyor · `[x]` bitti · `[!]` engelli/onay be
 - [!] Gemini görüntü denetimi (`gozlem.py`) varsayılan kapalı: ücretsiz olup olmadığı API'den doğrulanamıyor; açmak kullanıcı kararı
 - [ ] Önizlemede kesit oynatma (sessiz kaynak aralığı + kadraj çerçevesi var; Shorts çıktısını kesit kesit oynatma yok)
 - [ ] Önceki test kırığı: `test_panel.Esdeger.test_arka_planda_cok_gorev` (zamanlama; HEAD'de de kırmızı) — görev süresi/panel açılış süresi dengesi
+
+## Studio: Konu → 5 Shorts (2026-11-24) — açık işler
+- [ ] Kullanıcı videolarıyla (far parlatma, jant temizliği, paslı parça) gerçek doğrulama: kaynak yoksa uygulama eksik çekimi tarif ediyor
+- [ ] Kaynağın yanık altyazısı/başlık kartı tespiti (kırpılan yarım yazılar tüm Shortlarda görüldü): sabit alt bant yazısı algılanıp kadrajdan çıkarılmalı
+- [ ] Canlı Gemini ile sesli akış denemesi ("Shorts hazırlayalım" → konu seç → "beşinci" demek) — gerçek mikrofonlu oturum gerekir
+- [ ] Referans videoların görüntü/ses analizi: yalnız hakkı doğrulanmış kaynaklarda yapılıyor; lisanssız videoyu indirip analiz etmek bilinçli olarak YAPILMIYOR (kullanıcı kararı gerekir)
+

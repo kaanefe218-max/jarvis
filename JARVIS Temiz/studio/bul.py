@@ -189,4 +189,9 @@ def download(c: dict, folder: Path, progress: Optional[common.Progress] = None,
     info = common.probe(common.find_ffmpeg(), p)          # acilamayan dosya burada RuntimeError verir
     if info["duration"] < 3 or not info["width"]:
         raise RuntimeError("İndirilen dosya geçerli bir video değil.")
+    try:
+        from . import kaynak
+        kaynak.add_download(c, p)          # hakki dogrulanmis (serbest lisansli) kaynak defterine
+    except Exception:  # noqa: BLE001
+        log.exception("kaynak defterine yazilamadi")
     return p

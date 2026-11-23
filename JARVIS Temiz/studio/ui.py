@@ -16,6 +16,7 @@ from typing import Optional
 
 from . import common
 from .pipeline import STUDIO, Studio, out_root
+from .ui_bes import BesMixin
 from .ui_restore import RestoreMixin
 
 BG, PANEL, PANEL2, LINE = "#05090d", "#0a141b", "#0e1c25", "#16303b"
@@ -27,7 +28,8 @@ LAYOUTS = {"Otomatik": "auto", "Yüz takipli": "face", "Tam kare": "fit"}
 STYLES = {"Vurgu (sarı kelime)": "vurgu", "Klasik": "klasik", "Kutu": "kutu"}
 LANGS = {"Otomatik": "", "Türkçe": "tr", "English": "en"}
 LLMS = {"Gemini (otomatik)": "auto", "Kapalı (sadece sezgisel)": "off"}
-MODES = {"Restorasyon / ASMR (yerel, konuşmasız)": "restore", "Konuşma / röportaj (Gemini destekli)": "talk"}
+MODES = {"Restorasyon / ASMR (yerel, konuşmasız)": "restore", "Konu seç → YouTube araştır → 5 Shorts": "bes",
+         "Konuşma / röportaj (Gemini destekli)": "talk"}
 
 
 def fmt_t(s: float) -> str:
@@ -129,7 +131,7 @@ class Player:
             self.cap = None
 
 
-class StudioWindow(RestoreMixin):
+class StudioWindow(BesMixin, RestoreMixin):
     def __init__(self, root: tk.Misc, studio: Studio = STUDIO) -> None:
         self.root, self.studio = root, studio
         self.win = tk.Toplevel(root)
@@ -250,6 +252,8 @@ class StudioWindow(RestoreMixin):
 
         self.talk_set = tk.Frame(p, bg=PANEL)
         self.rest_set = tk.Frame(p, bg=PANEL)
+        self.bes_set = tk.Frame(p, bg=PANEL)
+        self._build_bes_settings(self.bes_set, F, PANEL, PANEL2, LINE, TEXT, DIM, GOLD)
         self._build_restore_settings(self.rest_set, F, PANEL, PANEL2, LINE, TEXT, DIM, GOLD)
         self._label(self.talk_set, "AYARLAR", 9, DIM, True).pack(anchor="w", pady=(14, 4), **pad)
         g = tk.Frame(self.talk_set, bg=PANEL)
@@ -290,21 +294,27 @@ class StudioWindow(RestoreMixin):
         return MODES.get(self.v_mode.get(), "restore")
 
     def _apply_mode(self) -> None:
-        restore = self._mode() == "restore"
-        self.talk_set.pack_forget()
-        self.rest_set.pack_forget()
-        (self.rest_set if restore else self.talk_set).pack(fill="x")
-        self.btn_analyze.configure(text="ANALİZ ET  (sahneler + kurgu planı)" if restore else "ANALİZ ET  (en iyi anları bul)")
+        mode = self._mode()
+        restore, bes = mode == "restore", mode == "bes"
+        for fr in (self.talk_set, self.rest_set, self.bes_set):
+            fr.pack_forget()
+        {"restore": self.rest_set, "bes": self.bes_set, "talk": self.talk_set}[mode].pack(fill="x")
+        self.btn_analyze.configure(text="ARAŞTIR + 5 SHORTS HAZIRLA" if bes else
+                                   "ANALİZ ET  (sahneler + kurgu planı)" if restore else "ANALİZ ET  (en iyi anları bul)")
+        if bes:
+            self.btn_auto.pack_forget()
+        else:
+            self.btn_auto.pack(fill="x", padx=16, after=self.btn_analyze)
         self.btn_auto.configure(text="TAM OTOMATİK  (plan + Shorts)" if restore else "TAM OTOMATİK  (analiz + Shorts)")
-        self.btn_render.configure(text="PLANI SHORTS YAP" if restore else "SEÇİLENLERİ SHORTS YAP")
+        self.btn_render.configure(text="SEÇİLEN SHORTS'U SESLİ AÇ" if bes else "PLANI SHORTS YAP" if restore else "SEÇİLENLERİ SHORTS YAP")
         if hasattr(self, "edit_box"):
-            if restore:
+            if restore or bes:
                 self.edit_box.pack_forget()
             else:
                 self.edit_box.pack(fill="x")
         self.aid = None             # kartlar yeniden kurulsun
         if hasattr(self, "empty_title"):
-            self.empty_title.set("KURGU PLANI (kesitler)" if restore else "BULUNAN ÖNEMLİ ANLAR")
+            self.empty_title.set("KONU → ARAŞTIRMA → 5 SHORTS" if bes else "KURGU PLANI (kesitler)" if restore else "BULUNAN ÖNEMLİ ANLAR")
 
     def _build_mid(self, p: tk.Frame) -> None:
         top = tk.Frame(p, bg=PANEL)
@@ -399,6 +409,8 @@ class StudioWindow(RestoreMixin):
         if not src:
             self.stage.set("Önce bir video seç ya da YouTube linki yapıştır.")
             return
+        if self._mode() == "bes":
+            return self._bes_go()
         if self._mode() == "restore":
             msg = self.studio.restore_analyze_async(src, **self._ropts())
             if msg and not msg.startswith("Videoyu"):
@@ -413,6 +425,8 @@ class StudioWindow(RestoreMixin):
         if not src:
             self.stage.set("Önce bir video seç ya da YouTube linki yapıştır.")
             return
+        if self._mode() == "bes":
+            return self._bes_go()
         if self._mode() == "restore":
             msg = self.studio.restore_make_async(src, **self._ropts())
             if msg and "hazırlıyorum" not in msg:
@@ -426,6 +440,8 @@ class StudioWindow(RestoreMixin):
         return [i for i, v in self.checks.items() if v.get()]
 
     def _render(self) -> None:
+        if self._mode() == "bes":
+            return self._bes_open_sel()
         if self._mode() == "restore":
             if not self.studio.ranalysis:
                 self.stage.set("Önce ANALİZ ET'e bas.")
@@ -453,7 +469,8 @@ class StudioWindow(RestoreMixin):
         self.stage.set(self.studio.cancel())
 
     def _open_folder(self) -> None:
-        fol = self.studio.rfolder if self._mode() == "restore" else self.studio.folder
+        fol = (self.studio.bes_result or {}).get("folder") if self._mode() == "bes" else \
+            self.studio.rfolder if self._mode() == "restore" else self.studio.folder
         f = Path(fol) if fol and Path(fol).is_dir() else out_root()
         os.startfile(str(f))  # type: ignore[attr-defined]
 
@@ -461,6 +478,8 @@ class StudioWindow(RestoreMixin):
         return next((r for r in self.studio.results if r["id"] == mid), None)
 
     def _open_file(self) -> None:
+        if self._mode() == "bes":
+            return self._bes_open_sel()
         if self._mode() == "restore":
             r = next((x for x in self.studio.rresults if Path(x["file"]).is_file()), None)
             if r:
@@ -476,6 +495,8 @@ class StudioWindow(RestoreMixin):
 
     # ------------------------------------------------------------------ kartlar
     def _rebuild(self) -> None:
+        if self._mode() == "bes":
+            return self._rebuild_bes()
         if self._mode() == "restore":
             return self._rebuild_restore()
         for c in list(self.inner.winfo_children()):
@@ -555,6 +576,9 @@ class StudioWindow(RestoreMixin):
     def _draw_timeline(self) -> None:
         c = self.tl
         c.delete("all")
+        if self._mode() == "bes":
+            c.create_text(max(c.winfo_width(), 200) // 2, 42, text="Kartlardaki ▶ Önizle ile Shorts'u oynat; JARVIS'e 'üçüncüyü aç' diyebilirsin.", fill=DIM, font=(F, 10))
+            return
         if self._mode() == "restore":
             return self._draw_timeline_restore()
         a = self.studio.analysis
@@ -584,6 +608,8 @@ class StudioWindow(RestoreMixin):
                       anchor="n", font=(F, 8))
 
     def _tl_click(self, e) -> None:
+        if self._mode() == "bes":
+            return
         if self._mode() == "restore":
             ra = self.studio.ranalysis
             if ra and not ra.get("photo_only") and ra["plan"]["clips"]:
@@ -618,6 +644,12 @@ class StudioWindow(RestoreMixin):
             self.btn_cancel.configure(state="normal" if busy else "disabled")
             cur = st.ranalysis if self._mode() == "restore" else st.analysis
             aid = (id(cur) if cur else None, id(st.rfound) if self._mode() == "restore" else None)
+            if self._mode() == "bes":
+                from . import kaynak as _kay
+                aid = (id(st.bes_result), id(st.byt), len(_kay.usable()))
+                if st.bes_sel and st.bes_sel != getattr(self, "_bes_seen", 0) and self.cards:
+                    self._bes_seen = st.bes_sel
+                    self._bes_select(st.bes_sel)
             if aid != self.aid:
                 self.aid = aid
                 self._rebuild()

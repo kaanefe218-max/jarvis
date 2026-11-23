@@ -33,6 +33,7 @@ class RestoreSettings:
     narration_text: str = ""
     narration_engine: str = "dosya"  # dosya | sapi | edge
     narration_file: str = ""
+    narration_captions: bool = True  # anlatim cumlesi altyazi olarak yazilir (renk/boyut/konum videoya uyar)
     hook_text: str = ""             # acilis ekran yazisi; bos = yazi yok
     gemini_vision: bool = False     # varsayilan KAPALI: yalniz yerel analiz
 
@@ -188,7 +189,9 @@ def render(analysis: dict, rs: RestoreSettings, progress: Optional[common.Progre
                 versions.insert(0, ("asmr", None))
     for vi, (version, wav) in enumerate(versions):
         progress.set(f"{'ASMR' if version == 'asmr' else 'Anlatımlı'} sürüm hazırlanıyor", 5 + 45 * vi)
-        r = montaj.render(video or Path("x"), info, plan, folder, analysis["key"], version, wav, progress)
+        cap_text = rs.narration_text if (version == "anlatim" and rs.narration_captions) else ""
+        r = montaj.render(video or Path("x"), info, plan, folder, analysis["key"], version, wav, progress,
+                          caption_text=cap_text)
         q = kontrol.check(Path(r["file"]), plan, folder=folder, expect_audio=bool(info.get("has_audio")) or wav is not None)
         results.append({"version": version, **r, "qc": q})
     # plan + kayit

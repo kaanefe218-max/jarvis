@@ -18,13 +18,13 @@ from typing import Callable, Optional
 
 import numpy as np
 
-from . import captions, common, edit, sesmix
+from . import altyazi, common, edit, sesmix
 
 log = logging.getLogger("jarvis.studio.montaj")
 
 OW, OH, FPS = edit.OW, edit.OH, edit.FPS
 WIDE_H = 1350
-RENDER_V = 3          # parca onbellegi surumu
+RENDER_V = 4          # parca onbellegi surumu (4: videoya uyumlu yazi stili)
 
 
 # ---------------------------------------------------------------- kadraj
@@ -60,64 +60,8 @@ def compose(cv2, fr: np.ndarray, layout: str, cx: float) -> np.ndarray:
     return canvas
 
 
-def _text_img(text: str, size: int = 92):
-    from PIL import Image, ImageDraw
-
-    probe = ImageDraw.Draw(Image.new("RGBA", (8, 8)))
-    while True:
-        font = captions._font(size)
-        lines, cur = [], ""
-        for w in text.split():
-            trial = f"{cur} {w}".strip()
-            if probe.textlength(trial, font=font) <= 900 or not cur:
-                cur = trial
-            else:
-                lines.append(cur)
-                cur = w
-        if cur:
-            lines.append(cur)
-        if len(lines) <= 2 or size <= 64:
-            break
-        size -= 6
-    asc, desc = font.getmetrics()
-    lh = asc + desc + 8
-    W = int(max(probe.textlength(l, font=font) for l in lines)) + 50
-    img = Image.new("RGBA", (W, lh * len(lines) + 40), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    for i, l in enumerate(lines):
-        d.text(((W - d.textlength(l, font=font)) / 2, 20 + i * lh), l, font=font, fill=(255, 255, 255),
-               stroke_width=8, stroke_fill=(0, 0, 0))
-    a = np.asarray(img)
-    return a[:, :, :3].astype(np.float32), a[:, :, 3:4].astype(np.float32) / 255.0
-
-
-def text_y(clip: dict, th: int, H0: int, W0: int) -> Optional[int]:
-    """Yazi icin eylem kutusuna binmeyen bant; yoksa None (yazi atlanir ve plana not dusulur)."""
-    if clip.get("photo"):
-        return 220
-    by0, by1 = clip["box"][1], clip["box"][3]
-    lay = clip["layout"]
-    if lay == "wide":
-        top = (OH - WIDE_H) // 2
-        if top >= th + 60:
-            return max(100, (top - th) // 2)
-        y0, y1 = top + by0 * WIDE_H, top + by1 * WIDE_H
-    elif lay == "fit":
-        fh = OW * H0 / W0
-        top = (OH - fh) // 2 - 40
-        if top >= th + 80:
-            return int(max(100, (top - th) // 2))
-        y0, y1 = top + by0 * fh, top + by1 * fh
-    else:
-        y0, y1 = by0 * OH, by1 * OH
-    for y in (200, 1380):
-        if y + th < y0 - 40 or y > y1 + 40:
-            return y
-    return None
-
-
 def _overlay(canvas: np.ndarray, layer, y: int, t: float, dur: float) -> None:
-    rgb, al = layer
+    rgb, al = layer[0], layer[1]
     k = min(1.0, t / 0.25, max(0.0, (dur - t) / 0.25))
     if k > 0:
         edit._blend(canvas, rgb, al, (OW - al.shape[1]) // 2, y, k)
@@ -152,12 +96,20 @@ def render_segment(video: Path, info: dict, clip: dict, out: Path, ff: str,
     layer = None
     ty = None
     notes: list[str] = []
-    if clip.get("text"):
-        layer = _text_img(clip["text"])
-        ty = text_y(clip, layer[1].shape[0], info["height"], info["width"])
-        if ty is None:
+    style_info: dict = {}
+
+    def make_layer(canvas) -> None:
+        """Yazi: rengi/boyutu/konumu O kesidin goruntusune gore secilir (altyazi.py); uygun bant yoksa atlanir."""
+        nonlocal layer, ty, style_info
+        if not clip.get("text") or layer is not None:
+            return
+        got = altyazi.layer_for(clip["text"].split(), clip, canvas, info["width"], info["height"])
+        if got is None:
             notes.append("ekran yazısı eylem alanını kapatacağı için atlandı")
-            layer = None
+            clip["text"] = ""
+            return
+        layer, ty, style_info = got[:2], got[2], got[3]
+
     total = n + hold
     written = 0
     last = None
@@ -167,6 +119,7 @@ def render_segment(video: Path, info: dict, clip: dict, out: Path, ff: str,
             if img is None:
                 raise RuntimeError("Fotoğraf okunamadı: " + str(clip["photo"]))
             base = compose(cv2, img, "fill", 0.5) if img.shape[1] / img.shape[0] > 0.6 else cv2.resize(img, (OW, OH))
+            make_layer(base)
             for i in range(total):
                 cv = base.copy() if layer is not None else base
                 if layer is not None:
@@ -182,10 +135,11 @@ def render_segment(video: Path, info: dict, clip: dict, out: Path, ff: str,
                 u = _smooth(i / max(1, n - 1))
                 cx = clip["cx0"] + (clip["cx1"] - clip["cx0"]) * u
                 cv = compose(cv2, fr, clip["layout"], cx)
+                make_layer(cv)
+                last = cv.copy() if layer is not None else cv          # yazisiz kare (tutma karelerinde cift karisim olmasin)
                 if layer is not None:
                     _overlay(cv, layer, ty, i / FPS, total / FPS)
                 proc.stdin.write(cv.tobytes())  # type: ignore[union-attr]
-                last = cv
                 written += 1
                 if i % 30 == 0:
                     check()
@@ -210,7 +164,7 @@ def render_segment(video: Path, info: dict, clip: dict, out: Path, ff: str,
         raise
     if written < total * 0.9:
         notes.append(f"kaynak beklenenden kısa: {written}/{total} kare")
-    return {"frames": written, "expected": total, "encoder": enc_name, "notes": notes}
+    return {"frames": written, "expected": total, "encoder": enc_name, "notes": notes, "text_style": style_info}
 
 
 # ---------------------------------------------------------------- tum video
@@ -229,7 +183,8 @@ def _mux(ff: str, video_only: Path, audio: Optional[Path], out: Path) -> None:
 
 
 def render(video: Path, info: dict, plan: dict, out_dir: Path, src_key: str, version: str = "asmr",
-           voice_wav: Optional[Path] = None, progress: Optional[common.Progress] = None, name: str = "") -> dict:
+           voice_wav: Optional[Path] = None, progress: Optional[common.Progress] = None, name: str = "",
+           caption_text: str = "") -> dict:
     """plan['clips'] (enabled olanlar) -> out_dir/<name>.mp4. version: asmr | anlatim."""
     ff = common.find_ffmpeg()
     prog = progress or common.Progress()
@@ -269,6 +224,7 @@ def render(video: Path, info: dict, plan: dict, out_dir: Path, src_key: str, ver
     audio_path: Optional[Path] = None
     arep: dict = {}
     src_silent = (not info.get("has_audio")) or bool(plan.get("source_silent"))
+    cap_words: list[dict] = []
     if not (src_silent and voice_wav is None):
         prog.set("ses işleniyor (ani sesler, kesim tıkları, seviye)", 86)
         bed, arep = sesmix.build_asmr(video, clips, total, ff, source_silent=src_silent)
@@ -276,12 +232,23 @@ def render(video: Path, info: dict, plan: dict, out_dir: Path, src_key: str, ver
             voice = sesmix.load_voice(voice_wav, ff)
             bed, vrep = sesmix.add_voice(bed, voice)
             arep["narration"] = vrep
+            if caption_text.strip():
+                cap_words = altyazi.words_from_text(caption_text, 0.30, len(voice) / sesmix.SR)
         bed, mrep = sesmix.master(bed, tmp=out_dir / "_master.tmp.wav", ffmpeg=ff)
         arep["master"] = mrep
         audio_path = out_dir / "_ses.tmp.wav"
         sesmix.write_wav(bed, audio_path)
     else:
         arep = {"note": "kaynak sessiz: çıktıda ses kanalı yok"}
+    cap_rep: dict = {}
+    if cap_words:
+        prog.set("altyazı videoya uyarlanıyor (renk, boyut, konum)", 90)
+        vc = out_dir / "_video_altyazi.tmp.mp4"
+        src_info = plan.get("source", {})
+        cap_rep = altyazi.caption_pass(vo, vc, cap_words, plan, int(info.get("width") or src_info.get("w") or 1920),
+                                       int(info.get("height") or src_info.get("h") or 1080), ff, prog.check)
+        vo.unlink(missing_ok=True)
+        vo = vc
     final = out_dir / ((name or ("short_anlatim" if version == "anlatim" else "short_asmr")) + ".mp4")
     prog.set("dosya yazılıyor", 94)
     _mux(ff, vo, audio_path, final)
@@ -289,4 +256,4 @@ def render(video: Path, info: dict, plan: dict, out_dir: Path, src_key: str, ver
         if p is not None:
             p.unlink(missing_ok=True)
     return {"file": str(final), "duration": round(total, 2), "segments": reports, "audio": arep, "version": version,
-            "encoder": enc_name}
+            "encoder": enc_name, "captions": cap_rep}

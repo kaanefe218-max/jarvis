@@ -36,7 +36,8 @@ class RestoreMixin:
                    "topic": tk.StringVar(value=rs.topic), "narr": tk.BooleanVar(value=rs.make_narrated),
                    "text": tk.StringVar(value=rs.narration_text), "engine": tk.StringVar(value="Kendi kaydım (önerilen)"),
                    "file": tk.StringVar(value=rs.narration_file), "hook": tk.StringVar(value=rs.hook_text),
-                   "gem": tk.BooleanVar(value=rs.gemini_vision)}
+                   "gem": tk.BooleanVar(value=rs.gemini_vision),
+                   "caps": tk.BooleanVar(value=rs.narration_captions)}
 
         def entry(r, text, var, width=None):
             self._label(g, text).grid(row=r, column=0, sticky="w", pady=1)
@@ -71,8 +72,11 @@ class RestoreMixin:
         row.grid(row=3, column=0, columnspan=2, sticky="w", pady=2)
         self._button(row, "Dosya seç…", self._r_pick_voice).pack(side="left")
         self._button(row, "Örneği dinle", self._r_preview_voice).pack(side="left", padx=6)
+        tk.Checkbutton(g, text="Cümleyi altyazı yaz (renk/boyut videoya uyar)", variable=self.rv["caps"], bg=PANEL, fg=TEXT,
+                       selectcolor=PANEL2, activebackground=PANEL, activeforeground="#5dddef", font=(F, 9),
+                       anchor="w").grid(row=4, column=0, columnspan=2, sticky="w")
         self._label(g, "Doğal ses için kendi kaydını kullan; Windows sesi robotik kalabilir (örneği dinle).", 8, DIM,
-                    wraplength=290, justify="left").grid(row=4, column=0, columnspan=2, sticky="w")
+                    wraplength=290, justify="left").grid(row=5, column=0, columnspan=2, sticky="w")
         g = g2
         tk.Checkbutton(g, text="Gemini görüntü denetimi (isteğe bağlı)", variable=self.rv["gem"], bg=PANEL, fg=TEXT,
                        selectcolor=PANEL2, activebackground=PANEL, activeforeground="#5dddef", font=(F, 9),
@@ -100,7 +104,7 @@ class RestoreMixin:
                     topic=self.rv["topic"].get().strip(), make_narrated=bool(self.rv["narr"].get()),
                     narration_text=self.rv["text"].get().strip(),
                     narration_engine=ENGINE_NAMES.get(self.rv["engine"].get(), "dosya"),
-                    narration_file=self.rv["file"].get().strip(), hook_text=self.rv["hook"].get().strip(),
+                    narration_file=self.rv["file"].get().strip(), narration_captions=bool(self.rv["caps"].get()), hook_text=self.rv["hook"].get().strip(),
                     gemini_vision=bool(self.rv["gem"].get()), make_asmr=True)
 
     def _r_pick_voice(self) -> None:

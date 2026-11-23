@@ -94,6 +94,22 @@ def studio_restore(source: str = "", topic: str = "", find: bool = False, get: s
     return STUDIO.restore_make_async(src, topic=(topic or None))
 
 
+def studio_yt(topic: str = "", count: int = 0, get: str = "", **_) -> str:
+    """Konu seç -> YouTube'da araştır -> güçlü anları bul -> 5 Shorts. Konu boşsa üç konu önerir."""
+    from . import konu
+    _open_ui()
+    if get:
+        return STUDIO.bes_fetch_async([int(x) for x in re.findall(r"\d+", str(get))])
+    if not (topic or "").strip():
+        return konu.suggest_text()
+    return STUDIO.bes_run_async(topic, int(count) if count else konu.parse_count(topic))
+
+
+def studio_yt_open(number: int = 0, **_) -> str:
+    """Hazır Shorts önizlemesini (1-5) açar."""
+    return STUDIO.bes_select(int(number or 0))
+
+
 def studio_render(ids: str = "", **_) -> str:
     nums = [int(x) for x in re.findall(r"\d+", str(ids))] if ids else None
     return STUDIO.render_async(nums or None)
@@ -174,6 +190,12 @@ DECLARATIONS = [
                      "Video yoksa find=true: serbest lisanslı klip arar (indirmez); get='1,2': kullanıcı onayladıysa o adayları indirip yapar."),
      "parameters": {"type": "OBJECT", "properties": {"source": {"type": "STRING"}, "topic": {"type": "STRING"},
                                                       "find": {"type": "BOOLEAN"}, "get": {"type": "STRING"}}}},
+    {"name": "studio_yt",
+     "description": ("'Shorts hazırlayalım' denince topic BOŞ çağır: üç konu önerir (sonucu sesli oku). Konu seçilince/verilince "
+                     "topic ile çağır: YouTube'da araştırıp 5 Shorts üretir. get='1,2': kullanıcı onayladıysa CC BY referansı indirir."),
+     "parameters": {"type": "OBJECT", "properties": {"topic": {"type": "STRING"}, "count": {"type": "INTEGER"}, "get": {"type": "STRING"}}}},
+    {"name": "studio_yt_open", "description": "Hazır Shorts önizlemesini (1-5) açar; kullanıcı 'beşinci' ya da '3' dediğinde.",
+     "parameters": {"type": "OBJECT", "properties": {"number": {"type": "INTEGER"}}}},
     {"name": "studio_render",
      "description": "Analiz edilmiş videodan seçilen (ids, örn. '1,3') ya da tüm bölümleri Shorts'a çevirir.",
      "parameters": {"type": "OBJECT", "properties": {"ids": {"type": "STRING"}}}},
@@ -196,7 +218,7 @@ DECLARATIONS = [
      "parameters": {"type": "OBJECT", "properties": {}}},
 ]
 
-HANDLERS = {"studio_restore": studio_restore, "studio_analyze": studio_analyze, "studio_make": studio_make, "studio_render": studio_render,
+HANDLERS = {"studio_yt": studio_yt, "studio_yt_open": studio_yt_open, "studio_restore": studio_restore, "studio_analyze": studio_analyze, "studio_make": studio_make, "studio_render": studio_render,
             "studio_captions": studio_captions, "studio_settings": studio_settings,
             "studio_status": studio_status, "studio_cancel": studio_cancel, "studio_open": studio_open,
             "studio_open_folder": studio_open_folder}
