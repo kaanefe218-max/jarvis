@@ -111,7 +111,7 @@ class MetinYazmaTekrar(unittest.TestCase):
         import modeller
         modeller.reset()
         self.addCleanup(modeller.reset)
-        self.waits = mock.patch.object(reels, "RETRY_WAITS", (0, 0, 0))
+        self.waits = mock.patch.object(reels, "RETRY_WAITS", (0, 0, 0, 0, 0))
         self.waits.start()
         self.addCleanup(self.waits.stop)
         self.key = mock.patch.object(reels, "_KEY", "test-anahtari")
@@ -187,6 +187,60 @@ class MetinYazmaTekrar(unittest.TestCase):
             else:
                 self.assertEqual(ms, 40_000, model)
         self.assertTrue(any(m in modeller.BEST for m in self.timeouts), "en iyi modeller denenmis olmali")
+
+    def test_kotasi_dolan_model_ayni_cagrida_tekrar_denenmez(self):
+        import modeller
+
+        def behaviour(n, model):
+            if model in modeller.BEST:
+                raise RuntimeError("429 RESOURCE_EXHAUSTED. You exceeded your current quota")
+            raise RuntimeError("503 UNAVAILABLE high demand")
+        client, calls = self._client(behaviour)
+        with mock.patch("google.genai.Client", return_value=client):
+            with self.assertRaises(RuntimeError) as cm:
+                reels.llm("x")
+        for model in modeller.BEST:
+            self.assertLessEqual(calls.count(model), 1, f"{model} kotasi doluyken tekrar denenmemeli")
+        self.assertGreaterEqual(sum(1 for c in calls if c in modeller.LITE), 6, "kalan (lite) modeller sabirla denenmeli")
+        self.assertIn("hem yoğun hem", str(cm.exception))
+
+    def test_yalniz_kota_mesaji(self):
+        def behaviour(n, model):
+            raise RuntimeError("429 RESOURCE_EXHAUSTED quota")
+        client, calls = self._client(behaviour)
+        with mock.patch("google.genai.Client", return_value=client):
+            with self.assertRaises(RuntimeError) as cm:
+                reels.llm("x")
+        self.assertIn("kotası dolu", str(cm.exception))
+        self.assertNotIn("yoğun", str(cm.exception))
+
+    def test_quick_tek_tur_az_model_kisa_sinir(self):
+        def behaviour(n, model):
+            raise RuntimeError("503 UNAVAILABLE")
+        client, calls = self._client(behaviour)
+        with mock.patch("google.genai.Client", return_value=client):
+            with self.assertRaises(RuntimeError):
+                reels.llm("x", quick=True)
+        self.assertLessEqual(len(calls), 3, "quick: en fazla 3 model, tek tur")
+        self.assertTrue(all(ms <= 15_000 for ms in self.timeouts.values()), self.timeouts)
+
+    def test_isteğe_bagli_cagrilar_quick_kullanir(self):
+        import json as _json
+        import viral
+        seen = []
+
+        def fake_llm(prompt, temperature=0.9, quick=False):
+            seen.append(quick)
+            if len(seen) == 1:
+                return _json.dumps({"baslik": "t", "sahneler": [{"metin": "Merhaba arkadaşlar bugün anlatıyorum.", "ekran": ""}]})
+            return _json.dumps({"baslik": "t", "sahneler": [{"metin": "Çoğu kişi bunu yanlış biliyor.", "ekran": "A"}]})
+        with mock.patch.object(reels, "llm", side_effect=fake_llm):
+            reels.write_script("kahve", "bilgi", 40, research=False)
+        self.assertEqual(seen[:2], [False, True], "ilk cagri tam, duzeltme cagrisi quick olmali")
+        with mock.patch.dict(os.environ, {"JARVIS_NO_VIRAL_WEB": ""}), mock.patch.object(reels, "llm", return_value="{}") as m:
+            viral._CACHE.clear()
+            viral.live_brief("x9", lookup=lambda q: "a" * 200)
+        self.assertTrue(m.call_args.kwargs.get("quick"), "canli analiz quick olmali")
 
     def test_transient_siniflandirma(self):
         for msg in ("503 UNAVAILABLE", "504 Gateway Timeout", "429 RESOURCE_EXHAUSTED", "timed out", "ConnectError reset"):

@@ -135,7 +135,7 @@ def _strip_think(text: str) -> str:
     return re.sub(r"^.*?</think>", "", text, flags=re.S).strip()
 
 
-RETRY_WAITS = (4, 8, 15)       # Google "yogun" (503/504/429) derse tur arasi bekleme (sn); toplam 4 tur
+RETRY_WAITS = (4, 8, 15, 25, 40)   # Google "yogun" (503/504) derse tur arasi bekleme (sn); toplam 6 tur (arka plan isi, sabirli)
 
 
 def _transient(exc: object) -> bool:
@@ -147,9 +147,17 @@ def _transient(exc: object) -> bool:
                                   "timed out", "timeout", "connect", "disconnected", "reset"))
 
 
-def llm(prompt: str, temperature: float = 0.9) -> str:
+def _quota(exc: object) -> bool:
+    """Ucretsiz kota/dakika siniri (429): saniyeler icinde duzelmez, ayni cagrida o modele tekrar gidilmez."""
+    msg = (type(exc).__name__ + " " + str(exc)).lower()
+    return "429" in msg or "resource_exhausted" in msg or "quota" in msg
+
+
+def llm(prompt: str, temperature: float = 0.9, quick: bool = False) -> str:
     """Metni Gemini yazar (JARVIS'in anahtariyla, ucretsiz katmandaki metin modelleri).
-    Google gecici olarak yogunsa (503/504/429) tum modeller birlikte dusebilir: vazgecmeden once bekleme araliklarla birkac tur denenir."""
+    Google gecici olarak yogunsa (503/504) tum modeller birlikte dusebilir: vazgecmeden once bekleme araliklarla birkac tur denenir.
+    Kotasi dolan (429) modellere ayni cagrida tekrar gidilmez. quick=True: ek/isteğe bagli cagrilar icin tek tur, en fazla 3 model,
+    15 sn sinir (kota ve sure harcamaz; olmazsa hemen vazgecilir)."""
     key = _KEY or os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
         raise RuntimeError("Gemini anahtari yok.")
@@ -163,12 +171,15 @@ def llm(prompt: str, temperature: float = 0.9) -> str:
     client = genai.Client(api_key=key, http_options=opts)
     import modeller
     errors: list = []
-    rounds = len(RETRY_WAITS) + 1
+    quota_dead: set = set()
+    rounds = 1 if quick else len(RETRY_WAITS) + 1
     for rnd in range(rounds):
         if rnd == 0:
-            models = modeller.text_models(extra_first=os.environ.get("JARVIS_REELS_MODEL", ""))
-        else:   # soguma suresindeki (20 dk) modeller de yeniden denenir: yogunluk saniyeler/dakikalar icinde gecer
-            models = [m for m in modeller.BEST[:2] + modeller.LITE if "gemini-2.5" not in m]
+            models = modeller.text_models(extra_first=os.environ.get("JARVIS_REELS_MODEL", ""), limit=3 if quick else None)
+        else:   # soguma suresindeki (20 dk) modeller de yeniden denenir (yogunluk gecer), kotasi dolanlar denenmez
+            models = [m for m in modeller.BEST[:2] + modeller.LITE if "gemini-2.5" not in m and m not in quota_dead]
+            if not models:
+                break
         transient = False
         for model in models:
             t0 = time.time()
@@ -176,7 +187,7 @@ def llm(prompt: str, temperature: float = 0.9) -> str:
                 cfg = dict(temperature=temperature,
                            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))
                 try:        # yavas/yogun "en iyi" modeller 12 sn'de birakilir (eskiden her biri 40 sn bekliyor, tek isi dakikalar surebiliyordu)
-                    cfg["http_options"] = types.HttpOptions(timeout=modeller.attempt_timeout(model, 40_000))
+                    cfg["http_options"] = types.HttpOptions(timeout=modeller.attempt_timeout(model, 15_000 if quick else 40_000))
                 except Exception:  # noqa: BLE001 - eski SDK: istemcinin 40 sn sinirina kalir
                     pass
                 resp = client.models.generate_content(model=model, contents=prompt,
@@ -189,7 +200,9 @@ def llm(prompt: str, temperature: float = 0.9) -> str:
                 errors.append(f"{model}: bos cevap")
             except Exception as exc:  # noqa: BLE001 - siradaki modeli dene
                 modeller.mark_failed(model, exc)
-                transient = transient or _transient(exc)
+                if _quota(exc):
+                    quota_dead.add(model)
+                transient = transient or (_transient(exc) and not _quota(exc))
                 log.info("metin modeli olmadi: %s (%.1f sn) %s", model, time.time() - t0, str(exc)[:150])
                 errors.append(f"{model}: {str(exc)[:80]}")
         if not transient or rnd == rounds - 1:
@@ -200,7 +213,13 @@ def llm(prompt: str, temperature: float = 0.9) -> str:
         if _cancel.wait(wait):
             raise Cancelled()
     log.warning("metin yazilamadi: %s", errors)
-    if any("503" in e or "504" in e or "UNAVAILABLE" in e.upper() or "429" in e for e in errors):
+    busy = any("503" in e or "504" in e or "UNAVAILABLE" in e.upper() or "DEADLINE" in e.upper() for e in errors)
+    quota = bool(quota_dead) or any("429" in e or "RESOURCE_EXHAUSTED" in e.upper() for e in errors)
+    if quota and busy:
+        raise RuntimeError("Gemini şu an hem yoğun hem ücretsiz kotası dolu görünüyor; birkaç dakika (kota dakikalıksa) ya da yarın tekrar dene.")
+    if quota:
+        raise RuntimeError("Gemini ücretsiz kotası dolu görünüyor; biraz bekleyip tekrar dene (kota dakikalık ya da günlük olabilir).")
+    if busy:
         raise RuntimeError("Gemini şu an çok yoğun (Google tarafında); birkaç dakika sonra tekrar dene.")
     raise RuntimeError("Gemini metin yazamadı (anahtar ya da kota sorunu olabilir).")
 
@@ -337,7 +356,7 @@ def write_script(topic: str, tone: str, seconds: int, research: bool = True) -> 
             log.info("senaryo viral skoru %s; duzeltiliyor: %s", rev["score"], rev["advice"])
             _stage("senaryo iyileştiriliyor")
             try:
-                obj2 = _extract_json(llm(viral.improve_prompt(sc, rev, seconds), 0.7))
+                obj2 = _extract_json(llm(viral.improve_prompt(sc, rev, seconds), 0.7, quick=True))
                 sc2 = normalize_script(obj2, "", topic) if obj2 else None
                 if sc2:
                     rev2 = viral.review(sc2, seconds)

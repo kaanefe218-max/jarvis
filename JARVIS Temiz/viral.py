@@ -189,7 +189,7 @@ def live_brief(topic: str, llm: Optional[Callable] = None, lookup: Optional[Call
             if not web or len(web) < 80:
                 return
             import reels
-            raw = (llm or reels.llm)(brief_prompt(topic, web), 0.4)
+            raw = llm(brief_prompt(topic, web), 0.4) if llm else reels.llm(brief_prompt(topic, web), 0.4, quick=True)
             obj = reels._extract_json(raw)
             if obj and obj.get("acilar"):
                 box["r"] = {"acilar": [str(x)[:140] for x in obj.get("acilar", [])][:3],
