@@ -12,6 +12,7 @@ import bisect
 import datetime as dt
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -26,7 +27,11 @@ log = logging.getLogger("jarvis.reels")
 
 W, H, FPS = 1080, 1920, 30
 MIN_SEC, MAX_SEC, DEFAULT_SEC = 15, 90, 40
-KB_PAD = 1.22                      # Ken Burns icin fotografin kadrajdan fazla buyuk olma orani
+KB_PAD = 1.42                      # Ken Burns icin fotografin kadrajdan fazla buyuk olma orani (genis kamera hareketi icin)
+# Kamera hareketleri (sahne sirasina gore doner): (zoom baslangic, zoom bitis, yatay kayma, dikey kayma)
+CAMERA_MOVES = ((1.0, 1.30, 0.0, 0.0), (1.28, 1.0, 1.0, 0.0), (1.0, 1.26, -1.0, -0.6), (1.26, 1.0, 0.0, 1.0),
+                (1.0, 1.30, 1.0, 0.0), (1.05, 1.28, 0.0, -1.0))
+BEAT_PUNCH = 0.055                 # her altyazi parcasinin basinda kisa yakinlasma vurusu (kadrajin %5,5'i)
 TRANSITION = 0.4                   # sahne gecis suresi (sn)
 TRANSITIONS = ("push", "zoom", "wipe", "fade")
 
@@ -798,25 +803,75 @@ class Renderer:
         return ImageEnhance.Color(im).enhance(1.10)
 
     def _photo_frame(self, j: int, t: float, q: Optional[float] = None):
+        """Kamera hareketi: sahneye gore zoom giris/cikis + kayma (CAMERA_MOVES), her altyazi parcasinda kisa vurus (punch),
+        hafif el titremesi. q verilirse (kapak) hareketsiz tek kare."""
         im = self._photo_src(j)
         sp = self.spans[j]
+        moving = q is None
         if q is None:
             q = (t - (sp["start"] - TRANSITION / 2)) / (max(0.5, sp["end"] - sp["start"]) + TRANSITION)
         q = min(1.0, max(0.0, q))
-        e = q * q * (3 - 2 * q)
-        z0, z1 = (1.0, 1.16) if j % 2 == 0 else (1.16, 1.0)
+        e = q * q * q * (q * (q * 6 - 15) + 10)            # yumusak baslangic/bitis (smootherstep)
+        z0, z1, mdx, mdy = CAMERA_MOVES[j % len(CAMERA_MOVES)]
         z = z0 + (z1 - z0) * e
+        sway_x = sway_y = 0.0
+        if moving:
+            i = bisect.bisect_right(self.starts, t) - 1
+            if 0 <= i < len(self.starts):
+                z *= 1.0 + BEAT_PUNCH * math.exp(-(t - self.starts[i]) / 0.13)       # vurus
+            sway_x, sway_y = 9.0 * math.sin(t * 1.9 + j), 7.0 * math.sin(t * 1.4 + 2 * j)
         ww, hh = min(W * KB_PAD / z, float(im.width)), min(H * KB_PAD / z, float(im.height))   # yuvarlama tasmasin
-        dx, dy = ((1, 0), (-1, 0), (0, 1), (0, -1))[j % 4]
         fx, fy = (sp.get("focus") or (0.5, 0.5))
         # pencere ana ozneye (Gemini'nin verdigi odak) ortalanir; kayma, pencerenin goruntu icinde kalacagi kadar
         cx0 = min(max(fx * im.width, ww / 2), im.width - ww / 2)
         cy0 = min(max(fy * im.height, hh / 2), im.height - hh / 2)
         mx = max(0.0, min(cx0 - ww / 2, im.width - ww / 2 - cx0))
         my = max(0.0, min(cy0 - hh / 2, im.height - hh / 2 - cy0))
-        cx = cx0 + dx * (e * 2 - 1) * mx * 0.8
-        cy = cy0 + dy * (e * 2 - 1) * my * 0.8
+        cx = cx0 + mdx * (e * 2 - 1) * mx * 0.85 + sway_x
+        cy = cy0 + mdy * (e * 2 - 1) * my * 0.85 + sway_y
+        cx = min(max(cx, ww / 2), im.width - ww / 2)
+        cy = min(max(cy, hh / 2), im.height - hh / 2)
         return im.resize((W, H), self.Image.BILINEAR, box=(cx - ww / 2, cy - hh / 2, cx + ww / 2, cy + hh / 2))
+
+    def _sweep_mask(self):
+        """Capraz yumusak isik seridi (3 genislikte, yatay kaydirilarak sahne basinda gecer); bir kez uretilir."""
+        if getattr(self, "_sweep", None) is None:
+            import numpy as np
+
+            ys = np.arange(H, dtype=np.float32)[:, None]
+            xs = np.arange(3 * W, dtype=np.float32)[None, :]
+            d = (xs - W) + 0.55 * ys - W
+            a = np.exp(-(d / 150.0) ** 2) * 255
+            self._sweep = self.Image.fromarray(a.astype(np.uint8), "L")
+        return self._sweep
+
+    def _light_sweep(self, img, ts: float) -> None:
+        """Her sahnenin ilk ~0,55 sn'sinde soldan saga bir isik suprulmesi (hareket hissi)."""
+        if ts >= 0.55:
+            return
+        u = ts / 0.55
+        off = int((1 - u) * 1.7 * W + 0.1 * W)
+        m = self._sweep_mask().crop((off, 0, off + W, H)).point(lambda v: int(v * 0.30 * (1 - u * u)))
+        img.paste((255, 255, 255), mask=m)
+
+    def _sticker(self, img, j: int, ts: float) -> None:
+        """Fotograf sahnesinde: sahnenin emojisi sag ustte yaylanarak belirir, sonra salinir (hareketli cikartma)."""
+        if self.motion is None:
+            return
+        try:
+            sp = self.motion.hero_sprite(j)
+        except Exception:  # noqa: BLE001
+            return
+        u = min(1.0, ts / 0.38)
+        c1 = 1.70158
+        back = 1 + (c1 + 1) * (u - 1) ** 3 + c1 * (u - 1) ** 2        # easeOutBack: biraz tasip yerine oturur
+        scale = max(0.01, back)
+        size = 230 * scale
+        spr = sp.resize((max(2, int(size * sp.width / max(sp.size))), max(2, int(size * sp.height / max(sp.size)))), self.Image.BILINEAR)
+        spr = spr.rotate(8 * math.sin(ts * 2.2) + (1 - u) * 25, resample=self.Image.BICUBIC, expand=True)
+        x = W - 150 - spr.width // 2
+        y = int(560 + 16 * math.sin(ts * 3.1) - spr.height / 2)
+        self._paste_fade(img, spr, (x, y), min(1.0, ts / 0.15))
 
     def _shade(self):
         if self._shade_mask is None:
@@ -885,18 +940,49 @@ class Renderer:
             img.paste(sprite, xy, sprite.getchannel("A").point(reels_anim.lut(opacity)))
 
     def _caps(self, i: int, wi: int = 0):
-        """i. altyazi parcasi, wi. kelime vurgulu (karaoke): belirtilen kelime vurgu renginde, digerleri beyaz."""
+        """i. altyazi parcasi, wi. kelime vurgulu (karaoke); okunurluk icin yumusak golgeli. Onbellekte tek RGBA doner."""
         key = (i, wi)
         if key not in self.cap_cache:
             if self.cap_cache and next(iter(self.cap_cache))[0] != i:
                 self.cap_cache = {}  # keep memory small: only the current chunk's variants
-            base = _text_block(_tr_upper(self.chunks[i]["text"]), 104, W - 140, (255, 255, 255),
+            from PIL import ImageFilter
+
+            base = _text_block(_tr_upper(self.chunks[i]["text"]), 112, W - 120, (255, 255, 255),
                                accent=self.accent, stroke_w=12, max_lines=3, hi=wi)
-            pops = []
-            for s in (0.78, 0.9, 1.04, 1.0):  # quick pop-in
-                pops.append(base.resize((max(1, int(base.width * s)), max(1, int(base.height * s)))))
-            self.cap_cache[key] = pops
+            pad = 26
+            canvas = self.Image.new("RGBA", (base.width + 2 * pad, base.height + 2 * pad), (0, 0, 0, 0))
+            shadow = self.Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+            blur = self.Image.new("L", canvas.size, 0)
+            blur.paste(base.getchannel("A"), (pad, pad + 10))
+            shadow.putalpha(blur.filter(ImageFilter.GaussianBlur(11)).point(lambda v: int(v * 0.7)))
+            canvas.alpha_composite(shadow)
+            canvas.alpha_composite(base, (pad, pad))
+            self.cap_cache[key] = canvas
         return self.cap_cache[key]
+
+    @staticmethod
+    def _pop_scale(tc: float) -> float:
+        """Altyazi parcasi girisi: 0,6'dan yaylanarak (easeOutBack) 1'e, ~0,22 sn."""
+        u = min(1.0, max(0.0, tc / 0.22))
+        c1 = 1.70158
+        return 0.6 + 0.4 * (1 + (c1 + 1) * (u - 1) ** 3 + c1 * (u - 1) ** 2)
+
+    def _caption(self, i: int, t: float):
+        """O anki altyazi karesi: giriste yaylanan buyume + solma, her yeni kelimede kisa nabiz (vurgu)."""
+        ch = self.chunks[i]
+        wi = self._word_index(i, t)
+        base = self._caps(i, wi)
+        tc = t - ch["start"]
+        words = ch.get("words") or []
+        tw = (t - words[wi]["s"]) if words and wi < len(words) else tc
+        s = self._pop_scale(tc) * (1.0 + 0.07 * math.exp(-max(0.0, tw) * 14.0))
+        if abs(s - 1.0) > 0.004:
+            base = base.resize((max(1, int(base.width * s)), max(1, int(base.height * s))), self.Image.BILINEAR)
+        if tc < 0.1 and tc >= 0:
+            a = base.getchannel("A").point(lambda v, k=tc / 0.1: int(v * k))
+            base = base.copy()
+            base.putalpha(a)
+        return base
 
     def _word_index(self, i: int, t: float) -> int:
         words = self.chunks[i].get("words") or []
@@ -937,11 +1023,13 @@ class Renderer:
                 slide = (1 - min(1.0, ts / 0.35)) ** 3 if fancy else 0.0
                 self._paste_fade(img, head, ((W - head.width) // 2, int(top + 60 + slide * 70)),
                                  min(1.0, ts / 0.25) if fancy else 1.0)
+        if fancy:
+            self._light_sweep(img, ts)
+            if self.photos[j] and self._photo_src(j) is not None:
+                self._sticker(img, j, ts)
         i = bisect.bisect_right(self.starts, t) - 1
         if 0 <= i < len(self.chunks) and t < self.chunks[i]["end"] + 0.25:
-            pops = self._caps(i, self._word_index(i, t))
-            k = min(len(pops) - 1, int((t - self.chunks[i]["start"]) * FPS))
-            c = pops[k]
+            c = self._caption(i, t) if fancy else self._caps(i, self._word_index(i, t))
             cy = int(H * (0.70 if fancy else 0.56))
             img.paste(c, ((W - c.width) // 2, cy - c.height // 2), c)
         d = ImageDraw.Draw(img)
