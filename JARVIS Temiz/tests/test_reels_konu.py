@@ -100,3 +100,77 @@ class AracTanimi(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class MetinYazmaTekrar(unittest.TestCase):
+    """Google gecici yogunken (503/504) vazgecmeden once tekrar denenir; yanlis 'kota dolmus' mesaji yok."""
+
+    def setUp(self):
+        reels._cancel.clear()
+        self.addCleanup(reels._cancel.clear)
+        import modeller
+        modeller.reset()
+        self.addCleanup(modeller.reset)
+        self.waits = mock.patch.object(reels, "RETRY_WAITS", (0, 0, 0))
+        self.waits.start()
+        self.addCleanup(self.waits.stop)
+        self.key = mock.patch.object(reels, "_KEY", "test-anahtari")
+        self.key.start()
+        self.addCleanup(self.key.stop)
+
+    def _client(self, behaviour):
+        calls = []
+
+        class Models:
+            def generate_content(self_, model, contents, config=None):
+                calls.append(model)
+                return behaviour(len(calls), model)
+        client = mock.Mock()
+        client.models = Models()
+        return client, calls
+
+    def test_gecici_yogunluktan_sonra_basarir(self):
+        def behaviour(n, model):
+            if n <= 6:
+                raise RuntimeError("503 UNAVAILABLE. This model is currently experiencing high demand")
+            return mock.Mock(text='{"ok": true}')
+        client, calls = self._client(behaviour)
+        with mock.patch("google.genai.Client", return_value=client):
+            self.assertEqual(reels.llm("x"), '{"ok": true}')
+        self.assertGreater(len(calls), 6, "ilk turdan sonra tekrar denenmeli")
+
+    def test_surekli_yogunsa_dogru_mesajla_pes_eder(self):
+        def behaviour(n, model):
+            raise RuntimeError("503 UNAVAILABLE")
+        client, calls = self._client(behaviour)
+        with mock.patch("google.genai.Client", return_value=client):
+            with self.assertRaises(RuntimeError) as cm:
+                reels.llm("x")
+        self.assertIn("yoğun", str(cm.exception))
+        self.assertNotIn("kota dolmuş", str(cm.exception))
+        self.assertGreaterEqual(len(calls), 4 * 2, "4 tur denenmeli")
+
+    def test_gecici_olmayan_hatada_tekrar_yok(self):
+        def behaviour(n, model):
+            raise RuntimeError("404 NOT_FOUND model yok")
+        client, calls = self._client(behaviour)
+        with mock.patch("google.genai.Client", return_value=client):
+            with self.assertRaises(RuntimeError):
+                reels.llm("x")
+        first_round = len(calls)
+        self.assertLessEqual(first_round, 6, "404'te bekleyip tekrar denememeli")
+
+    def test_iptal_edilince_bekleme_kesilir(self):
+        def behaviour(n, model):
+            raise RuntimeError("503 UNAVAILABLE")
+        client, calls = self._client(behaviour)
+        reels._cancel.set()
+        with mock.patch("google.genai.Client", return_value=client):
+            with self.assertRaises(reels.Cancelled):
+                reels.llm("x")
+
+    def test_transient_siniflandirma(self):
+        for msg in ("503 UNAVAILABLE", "504 Gateway Timeout", "429 RESOURCE_EXHAUSTED", "timed out", "ConnectError reset"):
+            self.assertTrue(reels._transient(RuntimeError(msg)), msg)
+        for msg in ("404 NOT_FOUND", "SAFETY blocked", "bos"):
+            self.assertFalse(reels._transient(RuntimeError(msg)), msg)

@@ -130,8 +130,21 @@ def _strip_think(text: str) -> str:
     return re.sub(r"^.*?</think>", "", text, flags=re.S).strip()
 
 
+RETRY_WAITS = (4, 8, 15)       # Google "yogun" (503/504/429) derse tur arasi bekleme (sn); toplam 4 tur
+
+
+def _transient(exc: object) -> bool:
+    """Gecici hata mi (Google yogun, zaman asimi, kota dalgalanmasi)? 404/guvenlik filtresi/bos cevap gecici degildir."""
+    msg = (type(exc).__name__ + " " + str(exc)).lower()
+    if "404" in msg or "not_found" in msg or "not found" in msg:
+        return False
+    return any(x in msg for x in ("503", "unavailable", "504", "deadline", "429", "resource_exhausted", "quota", "overloaded",
+                                  "timed out", "timeout", "connect", "disconnected", "reset"))
+
+
 def llm(prompt: str, temperature: float = 0.9) -> str:
-    """Metni Gemini yazar (JARVIS'in anahtariyla, ucretsiz katmandaki metin modelleri)."""
+    """Metni Gemini yazar (JARVIS'in anahtariyla, ucretsiz katmandaki metin modelleri).
+    Google gecici olarak yogunsa (503/504/429) tum modeller birlikte dusebilir: vazgecmeden once bekleme araliklarla birkac tur denenir."""
     key = _KEY or os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
         raise RuntimeError("Gemini anahtari yok.")
@@ -143,28 +156,45 @@ def llm(prompt: str, temperature: float = 0.9) -> str:
     except Exception:  # noqa: BLE001 - eski SDK
         opts = types.HttpOptions(timeout=40_000)
     client = genai.Client(api_key=key, http_options=opts)
-    errors = []
     import modeller
-    for model in modeller.text_models(extra_first=os.environ.get("JARVIS_REELS_MODEL", "")):
-        t0 = time.time()
-        try:
-            resp = client.models.generate_content(
-                model=model, contents=prompt,
-                config=types.GenerateContentConfig(
-                    temperature=temperature,
-                    automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True)))
-            text = _strip_think(str(getattr(resp, "text", "") or ""))
-            if text:
-                modeller.mark_ok(model)
-                log.info("metin yazildi: %s (%.1f sn)", model, time.time() - t0)
-                return text
-            errors.append(f"{model}: bos cevap")
-        except Exception as exc:  # noqa: BLE001 - siradaki modeli dene
-            modeller.mark_failed(model, exc)
-            log.info("metin modeli olmadi: %s (%.1f sn) %s", model, time.time() - t0, str(exc)[:150])
-            errors.append(f"{model}: {str(exc)[:80]}")
+    errors: list = []
+    rounds = len(RETRY_WAITS) + 1
+    for rnd in range(rounds):
+        if rnd == 0:
+            models = modeller.text_models(extra_first=os.environ.get("JARVIS_REELS_MODEL", ""))
+        else:   # soguma suresindeki (20 dk) modeller de yeniden denenir: yogunluk saniyeler/dakikalar icinde gecer
+            models = [m for m in modeller.BEST[:2] + modeller.LITE if "gemini-2.5" not in m]
+        transient = False
+        for model in models:
+            t0 = time.time()
+            try:
+                resp = client.models.generate_content(
+                    model=model, contents=prompt,
+                    config=types.GenerateContentConfig(
+                        temperature=temperature,
+                        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True)))
+                text = _strip_think(str(getattr(resp, "text", "") or ""))
+                if text:
+                    modeller.mark_ok(model)
+                    log.info("metin yazildi: %s (%.1f sn)", model, time.time() - t0)
+                    return text
+                errors.append(f"{model}: bos cevap")
+            except Exception as exc:  # noqa: BLE001 - siradaki modeli dene
+                modeller.mark_failed(model, exc)
+                transient = transient or _transient(exc)
+                log.info("metin modeli olmadi: %s (%.1f sn) %s", model, time.time() - t0, str(exc)[:150])
+                errors.append(f"{model}: {str(exc)[:80]}")
+        if not transient or rnd == rounds - 1:
+            break
+        wait = RETRY_WAITS[rnd]
+        _stage(f"Gemini yoğun, tekrar deniyorum ({rnd + 2}/{rounds})")
+        log.info("tum metin modelleri mesgul; %s sn sonra tekrar (%s/%s)", wait, rnd + 2, rounds)
+        if _cancel.wait(wait):
+            raise Cancelled()
     log.warning("metin yazilamadi: %s", errors)
-    raise RuntimeError("Gemini metin yazamadı (kota dolmuş olabilir).")
+    if any("503" in e or "504" in e or "UNAVAILABLE" in e.upper() or "429" in e for e in errors):
+        raise RuntimeError("Gemini şu an çok yoğun (Google tarafında); birkaç dakika sonra tekrar dene.")
+    raise RuntimeError("Gemini metin yazamadı (anahtar ya da kota sorunu olabilir).")
 
 
 def script_prompt(topic: str, tone: str, seconds: int) -> str:
