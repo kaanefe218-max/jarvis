@@ -24,6 +24,7 @@ log = logging.getLogger("jarvis.sesler")
 RATE = 44100
 NAMES = ("open", "close", "click", "boot", "shutdown", "scan", "ok", "err")
 MIN_GAP = {"click": 0.07, "open": 0.12, "close": 0.12, "scan": 0.4, "ok": 0.25, "err": 0.25, "boot": 0.0, "shutdown": 0.0}
+BOOST = {"boot": 1.7, "shutdown": 1.5}   # acilis/kapanis sinematik: ayni ses seviyesinde digerlerinden belirgin
 MAX_GAIN = 0.55            # ana ses sinirlayici: %100 ayarda bile cikis tepe degeri bu orana iner (kulagi yormasin)
 
 try:
@@ -68,6 +69,101 @@ def _mix(*parts: tuple[float, np.ndarray]) -> np.ndarray:
     return out
 
 
+def _lowpass(x: np.ndarray, k: int) -> np.ndarray:
+    """Basit hareketli ortalama alcak geciren (k ornek)."""
+    if k <= 1:
+        return x
+    return np.convolve(x, np.ones(k) / k, mode="same")
+
+
+def _echo(y: np.ndarray, taps=((0.07, 0.30), (0.13, 0.20), (0.21, 0.12), (0.33, 0.06)), pad: float = 0.4) -> np.ndarray:
+    """Hafif oda yankisi (reverb hissi): birkac azalan gecikmeli kopya."""
+    out = np.zeros(len(y) + int(RATE * pad))
+    out[:len(y)] += y
+    for d, g in taps:
+        i = int(RATE * d)
+        out[i:i + len(y)] += g * y
+    return out
+
+
+def _smooth_ramp(t: np.ndarray, t0: float, t1: float) -> np.ndarray:
+    """0 (t0'dan once) -> 1 (t1'den sonra) yumusak gecis."""
+    u = np.clip((t - t0) / max(t1 - t0, 1e-6), 0.0, 1.0)
+    return u * u * (3 - 2 * u)
+
+
+def _hum(t: np.ndarray, f: np.ndarray, weights=(1.0, 0.55, 0.3, 0.18)) -> np.ndarray:
+    ph = 2 * np.pi * np.cumsum(f) / RATE
+    return sum(w * np.sin(ph * (i + 1)) for i, w in enumerate(weights))
+
+
+def _sparks(t: np.ndarray, t0: float, t1: float, n: int, seed: int, tone_hz: float = 2200.0) -> np.ndarray:
+    """Yukselen yogunlukta kisa elektrik citirtilari (yuksek frekansli, 6-15 ms)."""
+    rng = np.random.default_rng(seed)
+    out = np.zeros(len(t))
+    u = np.sort(rng.random(n) ** 0.6)                      # sona dogru sikilasan zamanlar
+    for k in range(n):
+        i = int((t0 + (t1 - t0) * u[k]) * RATE)
+        m = int(RATE * rng.uniform(0.006, 0.015))
+        if i + m >= len(out):
+            continue
+        burst = np.diff(rng.standard_normal(m + 1)) * np.exp(-np.arange(m) / (m / 4))   # fark = yuksek geciren
+        burst *= np.sin(2 * np.pi * rng.uniform(0.7, 1.4) * tone_hz * np.arange(m) / RATE)
+        out[i:i + m] += burst * rng.uniform(0.25, 0.8) * (0.4 + 0.6 * u[k])
+    return out
+
+
+def arc_boot() -> np.ndarray:
+    """Ark reaktoru calismaya baslar: alcak vizilti hizlanarak yukselir, elektrik cigligi tirmanir, kivilcimlar siklasir,
+    ~1,5 sn'de ATESLEME (alcak vurus + parlak akor), sonra kararli hafif vizilti. ~3 sn."""
+    T = 3.1
+    t = np.arange(int(T * RATE)) / RATE
+    ign = 1.5
+    # vizilti: 38 -> 96 Hz, ateslemeden sonra 82 Hz'e oturur; nabiz (tremolo) hizlanip yavaslar
+    f = np.where(t < ign, 38 + 58 * (t / ign) ** 1.6, 96 - 14 * _smooth_ramp(t, ign, ign + 0.6))
+    rate = np.where(t < ign, 4 + 12 * (t / ign) ** 1.4, 16 - 11 * _smooth_ramp(t, ign, ign + 1.0))
+    trem = 1 - 0.28 * (0.5 + 0.5 * np.sin(2 * np.pi * np.cumsum(rate) / RATE))
+    amp = _smooth_ramp(t, 0.0, 1.35) * (1 - 0.35 * _smooth_ramp(t, ign + 0.3, 2.6)) * (1 - _smooth_ramp(t, 2.7, T))
+    hum = _hum(t, f) * trem * amp * 0.55
+    # elektrik cigligi: 420 -> 3400 Hz ustel tirmanis (hafif titresim), ateslemede aniden kesilir
+    wf = 420 * (3400 / 420) ** np.clip(t / ign, 0, 1)
+    wf = wf * (1 + 0.012 * np.sin(2 * np.pi * 9 * t))
+    whine = (np.sin(2 * np.pi * np.cumsum(wf) / RATE) + 0.25 * np.sin(4 * np.pi * np.cumsum(wf) / RATE))
+    whine *= (np.clip(t / ign, 0, 1) ** 2.2) * (t < ign + 0.04) * np.exp(-np.maximum(t - ign, 0) * 90) * 0.22
+    # kivilcimlar (ateslemeye dogru sikilasir)
+    sp = _sparks(t, 0.25, ign + 0.05, 46, seed=7) * 0.35
+    # ATESLEME: alcak vurus + parlak, uzun sonumlu akor + hava (kisa gurultu)
+    tt = np.maximum(t - ign, 0) * (t >= ign)
+    thump = np.sin(2 * np.pi * np.cumsum(np.where(t >= ign, 34 + 60 * np.exp(-tt * 18), 0)) / RATE) * np.exp(-tt * 9) * (t >= ign) * 0.95
+    chord = sum(a * np.sin(2 * np.pi * fr * tt) for fr, a in ((196.0, 0.5), (392.0, 0.5), (587.3, 0.35), (784.0, 0.3), (1175.0, 0.16)))
+    chord *= np.exp(-tt * 2.4) * (t >= ign) * np.minimum(1.0, tt / 0.012) * 0.42
+    rng = np.random.default_rng(3)
+    air = _lowpass(rng.standard_normal(len(t)), 5) * np.exp(-tt * 14) * (t >= ign) * 0.30
+    y = hum + whine + sp + thump + chord + air
+    return _echo(y, pad=0.5)[:int(T * RATE) + int(0.5 * RATE)]
+
+
+def arc_shutdown() -> np.ndarray:
+    """Reaktor kapanir: yuksek cigilti dusup sonumlenir, vizilti yavaslayarak sonup gider, sonunda role 'tik' + alcak gurultu. ~2 sn."""
+    T = 2.0
+    t = np.arange(int(T * RATE)) / RATE
+    f = 30 + 66 * np.clip(1 - t / 1.7, 0, 1) ** 0.7                    # 96 -> 30 Hz
+    rate = 3 + 13 * np.clip(1 - t / 1.6, 0, 1)                         # nabiz yavaslar
+    trem = 1 - 0.3 * (0.5 + 0.5 * np.sin(2 * np.pi * np.cumsum(rate) / RATE))
+    amp = np.clip(1 - t / 1.75, 0, 1) ** 1.3 * _smooth_ramp(t, 0.0, 0.02)
+    hum = _hum(t, f) * trem * amp * 0.6
+    wf = 90 * (2600 / 90) ** np.clip(1 - t / 1.25, 0, 1)               # 2600 -> 90 Hz asagi supurme
+    whine = np.sin(2 * np.pi * np.cumsum(wf) / RATE) * (np.clip(1 - t / 1.25, 0, 1) ** 1.6) * (t < 1.3) * 0.28
+    sp = _sparks(t, 0.0, 0.7, 14, seed=11) * 0.22 * np.clip(1 - t / 0.9, 0, 1)
+    k0 = 1.28
+    tt = np.maximum(t - k0, 0) * (t >= k0)
+    rng = np.random.default_rng(5)
+    clunk = (np.sin(2 * np.pi * 68 * tt) * np.exp(-tt * 28) * 0.9 + _lowpass(rng.standard_normal(len(t)), 9) * np.exp(-tt * 60) * 0.5) * (t >= k0)
+    tick = np.sin(2 * np.pi * 1700 * np.maximum(t - 1.36, 0)) * np.exp(-np.maximum(t - 1.36, 0) * 160) * (t >= 1.36) * 0.35
+    y = hum + whine + sp + clunk + tick
+    return _echo(y, taps=((0.06, 0.24), (0.12, 0.14), (0.2, 0.07)), pad=0.3)
+
+
 def synth(name: str) -> np.ndarray:
     """Efekti -1..1 araliginda float dizi olarak uretir (sessizlige normalize edilmemis; tepe ~0.9)."""
     if name == "open":
@@ -78,13 +174,9 @@ def synth(name: str) -> np.ndarray:
     elif name == "click":
         y = _mix((0.0, _tone(1850, 0.045, ((1, 1), (2, 0.4)), decay=95, attack=0.001)))
     elif name == "boot":
-        notes = (330, 495, 660, 990, 1320)
-        y = _mix(*[(0.09 * i, _tone(f, 0.45, ((1, 1), (2, 0.3), (3, 0.12)), decay=7)) for i, f in enumerate(notes)],
-                 (0.0, 0.5 * _sweep(90, 260, 0.55, harmonics=((1, 1),), decay=5)))
+        y = arc_boot()                                          # ark reaktoru calisma sesi
     elif name == "shutdown":
-        notes = (1320, 990, 660, 495, 330)
-        y = _mix(*[(0.085 * i, _tone(f, 0.38, ((1, 1), (2, 0.25)), decay=9)) for i, f in enumerate(notes)],
-                 (0.0, 0.5 * _sweep(260, 70, 0.5, harmonics=((1, 1),), decay=6)))
+        y = arc_shutdown()                                      # reaktor kapanma sesi
     elif name == "scan":
         sec = 0.34
         n = int(RATE * sec)
@@ -102,11 +194,18 @@ def synth(name: str) -> np.ndarray:
     return y / peak * 0.9
 
 
+def length(name: str) -> float:
+    """Efektin suresi (sn): kapanis sesinin yarida kesilmemesi icin pencere buna gore bekler."""
+    return len(synth(name)) / RATE
+
+
 def render(name: str, volume: int) -> bytes:
     """Efekti 0-100 ses seviyesiyle 16 bit mono WAV bayt dizisine cevirir (algilanan siddet icin ussel egri + tepe siniri)."""
     v = max(0, min(100, int(volume))) / 100.0
     gain = MAX_GAIN * (v ** 1.6)
-    pcm = np.clip(synth(name) * gain, -1.0, 1.0)
+    y = synth(name) * gain
+    boost = BOOST.get(name)
+    pcm = np.tanh(y * boost) / np.tanh(boost) if boost else np.clip(y, -1.0, 1.0)     # yumusak sinir: patlama/cizirti yok
     data = (pcm * 32767).astype("<i2").tobytes()
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:

@@ -36,6 +36,9 @@ def rss_bytes():
 class Haberler(unittest.TestCase):
     def setUp(self):
         haber._cache.clear()
+        p = mock.patch.object(haber, "_gnews_key", return_value="")      # gercek GNews anahtarina/aga dokunma
+        p.start()
+        self.addCleanup(p.stop)
 
     def test_rss_ayristirma(self):
         items = haber.parse_rss(rss_bytes(), 8)

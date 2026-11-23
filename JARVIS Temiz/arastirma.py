@@ -253,6 +253,14 @@ def lookup(query: str, k: int = 3) -> str:
     query = (query or "").strip()
     if len(query) < 2:
         return "Ne aranacağını söyle."
+    try:                                                 # Tavily anahtari varsa once o (temiz sonuc + kisa cevap), yoksa DuckDuckGo
+        import tavily_ara
+
+        text = tavily_ara.lookup_text(query)
+        if text:
+            return text
+    except Exception as exc:  # noqa: BLE001
+        log.info("tavily atlandi: %s", type(exc).__name__)
     try:
         found = web_search(query, 6)
     except Exception as exc:  # noqa: BLE001

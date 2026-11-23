@@ -52,11 +52,50 @@ class Sentez(unittest.TestCase):
             y = sesler.synth(name)
             self.assertTrue(np.all(np.isfinite(y)), name)
             self.assertGreater(len(y) / sesler.RATE, 0.03, name)
-            self.assertLess(len(y) / sesler.RATE, 1.5, name)                  # kisa ve zarif
+            self.assertLess(len(y) / sesler.RATE, 4.0 if name in ('boot', 'shutdown') else 1.5, name)   # kisa ve zarif (acilis/kapanis sinematik)
             self.assertLessEqual(float(np.max(np.abs(y))), 0.95, name)
             self.assertGreater(float(np.max(np.abs(y))), 0.5, name)           # sessiz degil
             self.assertAlmostEqual(float(y[0]), 0.0, delta=0.2, msg=name)     # baslangicta 'cit' yok
             self.assertLess(abs(float(y[-1])), 0.05, name)                   # sonda yumusak biter
+
+    @staticmethod
+    def _band(y, t0, t1, f0, f1):
+        seg = y[int(t0 * sesler.RATE):int(t1 * sesler.RATE)]
+        spec = np.abs(np.fft.rfft(seg * np.hanning(len(seg)))) ** 2
+        freqs = np.fft.rfftfreq(len(seg), 1 / sesler.RATE)
+        return float(spec[(freqs >= f0) & (freqs < f1)].sum())
+
+    def test_ark_reaktoru_acilis_sesi_yapisi(self):
+        """Cigilti yukselir (ateslemeden once yuksek frekans enerjisi, sonra yok), ateslemede alcak vurus, sonra kararli alcak vizilti."""
+        y = sesler.synth("boot")
+        self.assertGreater(len(y) / sesler.RATE, 2.2)                         # acilista duyulur bir 'calisma' sesi
+        early = self._band(y, 0.3, 0.7, 1000, 4000)
+        late = self._band(y, 1.1, 1.45, 1000, 4000)
+        after = self._band(y, 2.3, 2.7, 1000, 4000)
+        self.assertGreater(late, early * 2)                                   # cigilti tirmaniyor
+        self.assertGreater(late, after * 5)                                   # ateslemeden sonra cigilti kesilir
+        self.assertGreater(self._band(y, 1.5, 1.75, 20, 120), self._band(y, 0.5, 0.75, 20, 120))   # ateslemede alcak vurus
+        self.assertGreater(self._band(y, 2.0, 2.4, 60, 400), 0)               # kararli vizilti surer
+
+    def test_reaktor_kapanma_sesi_yapisi(self):
+        """Yuksek cigilti asagi iner, vizilti sonuyor, sonda 'tik/vurus' var."""
+        y = sesler.synth("shutdown")
+        self.assertGreater(self._band(y, 0.0, 0.3, 1000, 4000), self._band(y, 0.9, 1.2, 1000, 4000) * 3)
+        self.assertGreater(self._band(y, 1.3, 1.5, 20, 150), self._band(y, 1.75, 1.95, 20, 150))   # vurustan sonra susar
+        self.assertLess(float(np.sqrt(np.mean(y[-int(0.2 * sesler.RATE):] ** 2))), 0.05)            # sonda sessiz
+
+    def test_acilis_kapanis_yumusak_sinirli_ve_uzunluk(self):
+        for name in ("boot", "shutdown"):
+            data = sesler.render(name, 100)
+            with wave.open(io.BytesIO(data)) as w:
+                pcm = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2") / 32768.0
+            self.assertLessEqual(float(np.max(np.abs(pcm))), 1.0)
+            self.assertGreater(float(np.max(np.abs(pcm))), 0.3)
+            self.assertAlmostEqual(sesler.length(name), len(sesler.synth(name)) / sesler.RATE, places=6)
+        def peak(vol):
+            with wave.open(io.BytesIO(sesler.render("boot", vol))) as w:
+                return int(np.max(np.abs(np.frombuffer(w.readframes(w.getnframes()), dtype="<i2"))))
+        self.assertLess(peak(20), peak(80))                                     # ses ayari acilista da etkili
 
     def test_bilinmeyen_efekt(self):
         with self.assertRaises(ValueError):

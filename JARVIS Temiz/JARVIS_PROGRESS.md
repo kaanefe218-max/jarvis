@@ -98,3 +98,44 @@ Kalan: sesli başlatma, yeniden planlama, planlı otomasyon.
   (2) standart olmayan küçük resim boyutu (480/3000 px) 400/429 veriyordu → standart 500/1920 px; (3) API sekmesinde kayıtlı **Pexels anahtarı 401 veriyor** (geçersiz/yanlış yapıştırılmış olabilir) →
   reddedilen anahtar oturum boyunca denenmiyor, Commons'a geçiliyor; kullanıcıya bildirildi.
 - Test: `tests/test_reels_ses.py` (23), `tests/test_reels_foto.py` (28), `tests/test_reels_anim.py` (19).
+
+## 2026-11-23 — API anahtarları: canlı doğrulama (`gelistirme/yeni-ozellikler`)
+- Kullanıcı isteği: "API geçersizse geçersiz ya da doğrulanamadı yazsın, onaylamasın" + "APİ'leri yükledim, bunları nerede kullanacak JARVIS?".
+- `anahtar_dogrula.py` (yeni): 19 servis + Spotify çifti için canlı doğrulama; 3 durum (geçerli / geçersiz / doğrulanamadı); anahtar sızdırmaz (hata metninden temizlenir), yalnız https.
+- `anahtarlar.py`: `verify/verify_all/status`, durum dosyası `anahtar_durum.json` (anahtarsız), anahtar değişince sonuç silinir. Pexels/Pixabay "kullanılıyor" işaretlendi.
+- `panel/m_api.py`: kayıt sonrası "doğrulanıyor…" → sonuç; kart renkleri (✔ yeşil / ✘ GEÇERSİZ kırmızı / ? sarı / ○ doğrulanmadı), kart başına Doğrula, "Tüm anahtarları doğrula", ilk açılışta otomatik doğrulama, menü noktası uyarır.
+- Kullanıcının kayıtlı 11 anahtarı gerçek servislere sorularak denendi (değerler yazdırılmadı): Gemini, Finnhub, Alpha Vantage, GNews, Tavily, AviationStack geçerli; ElevenLabs geçerli
+  (kullanıcı bilgisi izni kapalı); **Spotify (Client ID/Secret) geçersiz, Pexels geçersiz (401), YouTube geçersiz**.
+- Kullanım haritası: yalnız Gemini + Pexels/Pixabay (Reels fotoğrafı) bağlı; kalan geçerli anahtarlar henüz hiçbir araca bağlanmadı (kullanıcıya soruldu: hangileri önce).
+- Test: `tests/test_api_anahtar.py` 53 (29 yeni).
+
+## 2026-11-23 — Finans ve haber araçları: kullanıcının API anahtarları devrede (`gelistirme/yeni-ozellikler`)
+- Kullanıcı seçimi: "Finans ve haber". Geçerli çıkan Finnhub, Alpha Vantage, GNews, Tavily anahtarları artık gerçekten kullanılıyor.
+- `finans.py` (yeni): `get_stock` (Finnhub; şirket adı → sembol araması, ABD ana hissesi seçimi, 60 sn önbellek, Borsa İstanbul için açık ret) ve `get_gold` (Alpha Vantage `GOLD_SILVER_SPOT`;
+  limit dolunca anahtarsız `gold-api.com`; gram TL tahmini). Çıktı her zaman "yatırım tavsiyesi değildir" der. `ajan.SAFE_STEPS`'e eklendi.
+- `tavily_ara.py` (yeni) + `arastirma.lookup`: sesli web araması önce Tavily (2,3 sn, kısa hazır cevap), olmazsa DuckDuckGo. Canlıda "TCMB faiz kararı" doğru ve güncel yanıt verdi.
+- `haber.py`: GNews yedeği. GERÇEK ÖLÇÜM: GNews ücretsiz planı haberleri 3-12 gün gecikmeli veriyor → birincil yapılmadı (Google Haberler gerçek zamanlı), yalnız yedek ve notlu.
+  `get_rates("altın")` artık `get_gold`'a yönlendiriyor.
+- API sekmesi: bu 4 servis "Şu an kullanılıyor" işaretlendi. Gerçek anahtarlarla tüm araçlar canlıda denendi (Apple/Tesla/NVDA, altın/gümüş, Tavily, GNews yedeği).
+- Öğrenilen: Alpha Vantage `CURRENCY_EXCHANGE_RATE` XAU için geçersiz, `GOLD_SILVER_SPOT` doğru; Finnhub BIST 403; AV BIST `GLOBAL_QUOTE` boş. Ücretsiz AV saniyede 1 istek (art arda deneme "Information" döndürdü).
+- Test: `tests/test_finans.py` (34); tam paket 586 OK.
+
+## 2026-11-23 — Ses: Alp Ünlü'nün JARVIS V3'ü gibi (`gelistirme/yeni-ozellikler`)
+- Kullanıcı isteği: "sesi daha doğal yap, Alp Ünlü'nün JARVIS'i hangi sesi kullanmış, ondan kopyala" → "Alp nasıl yaptıysa aynı şekil yap".
+- V3 incelemesi: ses `Charon` (bizim varsayılanla aynı ad), model `gemini-2.5-flash-native-audio-latest`, v1alpha, language_code/VAD/sıkıştırma yok, `personas.py`'de "KONUŞMA TEMPOSU" talimatı, karşılama cümlesi duraklamalı. Başka ses özelliği yok (ses çalma kodu bizimkinden basit).
+- Yapılan: `ayarlar.json` → model 2.5 native audio + Charon; `jarvis.VOICE_STYLE`; duraklamalı karşılama. 6 karşılaştırma örneği `ses_ornekleri/canli/`. Gerçek config ile uçtan uca canlı deneme: araç çağrısı + ses OK.
+- Bilinen bedel: 2.5 native audio ilk sesi daha geç (araçsız 3-4 sn) ve akıl yürütmede zayıf; geri dönüş: `ayarlar.json`'dan `model` satırını sil.
+
+## 2026-11-23 — Açılış/kapanış sesleri: ark reaktörü (`gelistirme/yeni-ozellikler`)
+- `sesler.py`: açılış (~3,6 sn) alçak vızıltı + yükselen elektrik çığlığı + ateşleme + kararlı vızıltı; kapanış (~2,3 sn) çığlık iner, vızıltı söner, röle "tık". `App.quit` kapanış sesinin bitmesini bekler.
+
+## 2026-11-23 — Atlas arayüzü (`gelistirme/yeni-ozellikler`)
+- Kullanıcı isteği: ChatGPT'de tasarladığı "JARVIS-Arayuz-Atlasi.pdf" (43 sayfa) gibi olsun, "biraz bilimkurgu havası ver, olmadıysa geri çevirebileceğimiz şekilde entegre et".
+- Yapılan: `atlas_cekirdek.py` (halkalı çekirdek: noktalı küre, 14 tıklanır modül kutucuğu, dönen yaylar), `atlas_ui.py` (tam ekran + panel açıkken dar sütun düzeni, kartlar), `jarvis.py`/`panel/shell.py` bağlantıları,
+  Ayarlar > "Arayüz teması". Geri dönüş: `ui_theme: "klasik"` + `yedek\atlas-oncesi.zip`. Gerçek ekranda ekran görüntüsüyle doğrulandı (hazır/dinliyor/konuşuyor/düşünüyor/sessiz/anahtar geçersiz, hover, panel açık).
+- Bilinen eksik: modül sayfalarının içi henüz eski holografik çerçevede (atlas'ın düz sayfa tasarımına geçiş sıradaki iş); küçük konum haritası atlas ana ekranında yok.
+- Test: `tests/test_atlas.py` (15).
+- Aynı gün, ikinci iş: kullanıcı `JARVIS-Ana-Ekran.pdf` gönderdi ("ana ekran böyle olsun ama..." — mesaj "ama"da kesildi, devamı bilinmiyor) → yeni varsayılan tema `sade` (çekirdek + CPU/RAM + hava), `hava.current/kind_of`,
+  `atlas_cekirdek.weather_icon`, çekirdek PDF'e yaklaştırıldı (küre küçüldü, ikonlar inceldi, gümüş yaylar). Atlas kartlı ekranı `ui_theme: "atlas"` ile duruyor. Test: `tests/test_atlas.py` 23.
+- Üçüncü iş: kullanıcı "çekirdeğin yapısını bozma, fotoğrafta neyse o olsun, yalnız içindeki parçacıklar konuştukça sese göre hareket etsin" dedi → çekirdek PDF'teki görselin kendisi oldu (`atlas_foto.py`, `gorseller/cekirdek_taban.png`), küre canlı.
+  Bulunan hata: atlas çiziminde `_voice_level` hiç güncellenmiyordu (yalnız klasik çizim güncelliyordu) → düzeltildi (ses seviyesi `atlas_ui.draw` içinde). Test: `tests/test_atlas.py` 27.

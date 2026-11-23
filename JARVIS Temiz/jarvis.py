@@ -42,6 +42,10 @@ import kamera
 import konum
 import sesler
 import yanki
+try:
+    import atlas_ui
+except Exception:  # noqa: BLE001 - yeni (atlas) arayuz yuklenemezse klasik arayuz acilir
+    atlas_ui = None
 
 APP_DIR = Path(os.environ.get("APPDATA") or Path.home()) / "JARVIS Temiz"
 APP_DIR.mkdir(parents=True, exist_ok=True)
@@ -65,7 +69,8 @@ PREFERRED_MODELS = [
     "gemini-2.5-flash-native-audio-preview-12-2025",
     "gemini-2.5-flash-native-audio-preview-09-2025",
 ]
-DEFAULTS = {"idle_fps": 30, "voice": "Charon", "model": "", "api_version": "v1alpha", "barge_in_level": 1800, "echo_start": 2200, "aec": True, "aec_delay_ms": 100, "search": True,
+DEFAULTS = {"ui_theme": "sade",     # "sade" (JARVIS-Ana-Ekran tasarimi: cekirdek + CPU/RAM + hava) | "atlas" (kartli ekran) | "klasik" (eski arayuz)
+            "idle_fps": 30, "voice": "Charon", "model": "", "api_version": "v1alpha", "barge_in_level": 1800, "echo_start": 2200, "aec": True, "aec_delay_ms": 100, "search": True,
             "local_barge": False,       # False: JARVIS konusurken mikrofon gonderilmez (hoparlorde kendi sesinde susmaz)
                                         # True: JARVIS konusurken yuksek ses = soz kesme (kulakliksiz yankiyla yanlis kesiyor)
             "barge_rule": "v3",         # "v3": ham mikrofon seviyesi esigi; "detector": eski AEC+VAD yolu
@@ -127,6 +132,14 @@ SYSTEM_PROMPT = (
     "remember aracini kendiliginden kullan; boylece zamanla ona gore sekillenirsin. "
     "Ama is gerektiren bir soruda (bilgi, ders, plan) once isini duzgun yap, makarayi kisa tut."
 )
+# Sesin dogal duyulmasi icin konusma tarzi (JARVIS V3'teki 'KONUSMA TEMPOSU' fikrinden uyarlandi; model bunu ses tonuna yansitir).
+VOICE_STYLE = (
+    " KONUSMA TEMPOSU: Her zaman dogal, akici ve acelesiz konus; cumleler arasinda kisa duraklamalar ver, kelimeleri "
+    "yutma. Hizli ve mekanik okuma yapma. Insan gibi nefes al, vurguyu onemli kelimeye ver. Tonunu duyguya gore degistir: "
+    "heyecanli konuda canli, ciddi konuda sakin, esprili yerde hafif gulumseyerek. Ayni kalibi ve ayni giris cumlesini "
+    "tekrarlama. Sayilari, saatleri ve kisaltmalari konusur gibi dogal oku. Uzun cumle kurma: bir nefeste bir fikir."
+)
+SYSTEM_PROMPT += VOICE_STYLE
 
 IN_RATE, OUT_RATE, CHUNK = 16000, 24000, 480  # 480 ornek = 30 ms (WebRTC'nin 10 ms karelerinin katı)
 
@@ -630,7 +643,8 @@ class Core:
             return
         from google.genai import types   # SDK dokumani: turns bir types.Content olmali
         content = types.Content(role="user", parts=[types.Part(
-            text="Sadece 'Sistemler hazır.' de, başka bir şey ekleme.")])
+            text="Sadece şunu doğal ve sıcak bir sesle, kelimeler arasında kısa duraklamalarla söyle, başka bir şey ekleme: "
+                 "'Hoş geldin kanka... Tüm sistemler hazır. Bugün ne yapıyoruz?'")])
         asyncio.run_coroutine_threadsafe(
             sess.send_client_content(turns=content, turn_complete=True), loop)
 
@@ -1183,6 +1197,13 @@ class App:
         self.root.overrideredirect(True)
         self.root.bind("<Escape>", lambda _event: self.quit())
         self.settings = load_settings()
+        self._atlas = None            # yeni arayuz cizicisi; None = klasik arayuz
+        self._model_name = ""
+        if atlas_ui is not None and atlas_ui.enabled(self.settings):
+            try:
+                self._atlas = atlas_ui.Atlas(self, minimal=atlas_ui.minimal(self.settings))
+            except Exception:  # noqa: BLE001
+                log.exception("atlas arayuzu baslatilamadi; klasik arayuz kullaniliyor")
         self.events: queue.Queue = queue.Queue()
         self.core = Core(self.events, self.settings)
         self.status = "BAŞLIYOR"
@@ -1262,11 +1283,14 @@ class App:
         self._crypto_top = None   # piyasa listesi (ilk 100)
         self._crypto_page = 0
         self.canvas.bind("<Button-1>", self._on_canvas_click)
-        tk.Button(bar, text="KAPAT", command=self.quit, width=12, **button).pack(
-            side="right", pady=9, ipady=8)
+        self.quit_btn = tk.Button(bar, text="KAPAT", command=self.quit, width=12, **button)
+        self.quit_btn.pack(side="right", pady=9, ipady=8)
         # Tum paneller, Studio, Hafiza penceresi ve API anahtari bu tek dugmenin acilir menusunde (yer kaplamaz)
         self.settings_btn = tk.Button(bar, text="⚙  AYARLAR  (F2)", command=self.toggle_panel, width=18, **button)
         self.settings_btn.pack(side="right", padx=(0, 10), pady=9, ipady=8)
+        self.canvas.bind("<Motion>", self._on_canvas_motion)
+        if self._atlas is not None:
+            self._style_atlas_bars(top, bar)
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
         # Planli otomasyonlar (zamanli.py): sonuc arayuze 'sys' bildirimi olarak gelir; konusmayi bolmez
         try:
@@ -1358,6 +1382,12 @@ class App:
         self.events.put(("map_big", img))
 
     def _on_canvas_click(self, event):
+        if self._atlas is not None and self._crypto is None and time.monotonic() >= self._focus_until:
+            try:
+                if self._atlas.click(event):       # halkadaki modul kutucuklari
+                    return
+            except Exception:  # noqa: BLE001
+                log.exception("atlas tiklama hatasi")
         if self._crypto is not None:               # kripto paneli acikken once onunla ilgilen
             hits = self._crypto_hits
             for x1, y1, x2, y2, idx in hits.get("tabs", []):
@@ -1488,7 +1518,7 @@ class App:
 
     def toggle_mute(self):
         self.core.muted = not self.core.muted
-        self.mute_btn.config(text="○  MİKROFON KAPALI" if self.core.muted else "●  MİKROFON AÇIK")
+        self.mute_btn.config(text=self.mic_text())
         self._update_status_label()
 
     def toggle_camera(self):
@@ -1503,10 +1533,14 @@ class App:
             threading.Thread(target=go, daemon=True).start()
 
     def quit(self):
-        played = sesler.play("shutdown")                       # kapanis sesi (kisa); pencere sesin bitmesini bekler
+        played = sesler.play("shutdown")                       # kapanis sesi (reaktor kapanma); pencere sesin bitmesini bekler
         self.core.camera.stop()
         self.core.stop_flag.set()
-        self.root.after(700 if played else 150, self.root.destroy)
+        try:
+            wait = int(min(3.0, sesler.length("shutdown")) * 1000) + 150 if played else 150
+        except Exception:  # noqa: BLE001
+            wait = 700 if played else 150
+        self.root.after(wait, self.root.destroy)
 
     # ---- events + drawing
     def tick(self):
@@ -1535,7 +1569,9 @@ class App:
                         self._pending_turn_end = False
                     self._update_status_label()
                 elif kind == "model":
-                    self.model_lbl.config(text=val)
+                    self._model_name = str(val)
+                    if self._atlas is None:
+                        self.model_lbl.config(text=val)
                 elif kind == "boot":
                     self._boot[val] = True
                 elif kind == "studio_open":
@@ -1846,6 +1882,10 @@ class App:
             "DİNLİYOR": "#00e5ff",
             "SESSİZ": "#6a8188",
         }
+        if self._atlas is not None:
+            shown, color = self._atlas.top_status()
+            self.status_lbl.config(text=shown, fg=color)
+            return
         color = colors.get(self.status, "#00e5ff")
         shown = "SESSİZ" if self.core.muted else self.status
         self.status_lbl.config(text=shown, fg=color)
@@ -2162,11 +2202,73 @@ class App:
         c.create_text(cx, cy + r + 14, text=name if not (i == 3 and target is None) else "MASAÜSTÜ",
                       fill="#648390", font=("Consolas", 9))
 
+    def _draw_overlays(self, c, w, h, t) -> None:
+        """Her iki arayuzde de en ustte cizilenler: buyuk konum haritasi, kripto paneli, acilis animasyonu."""
+        # Ortada buyuk konum haritasi ("neredeyim" sorusunda, 25 sn ya da tiklayana kadar)
+        if self._focus_img is not None and time.monotonic() < self._focus_until:
+            if self._focus_photo is None:
+                from PIL import ImageTk
+                self._focus_photo = ImageTk.PhotoImage(self._focus_img)
+            fw, fh = self._focus_img.size
+            fx, fy = (w - fw) / 2, (h - fh) / 2
+            c.create_rectangle(fx - 8, fy - 32, fx + fw + 8, fy + fh + 8, fill="#020608", outline="#68ddeb")
+            c.create_text(fx, fy - 22, text="KONUMUN  ·  KAPATMAK İÇİN TIKLA", anchor="nw",
+                          fill="#68ddeb", font=("Consolas", 9, "bold"))
+            c.create_image(fx, fy, image=self._focus_photo, anchor="nw")
+        if self._crypto is not None:
+            self._draw_crypto(c, w, h)
+        # Acilis animasyonu: en ustte, tum sistemler hazir olana kadar (sonra kisa bir sure daha)
+        if self._boot_visible():
+            self._draw_boot(c, w, h, t)
+
+    def mic_text(self) -> str:
+        if self._atlas is not None:
+            return "Mikrofon · Sessiz" if self.core.muted else "Mikrofon · Açık"
+        return "○  MİKROFON KAPALI" if self.core.muted else "●  MİKROFON AÇIK"
+
+    def cam_text(self) -> str:
+        on = self.core.camera.on
+        if self._atlas is not None:
+            return "Kamera · Açık" if on else "Kamera · Kapalı"
+        return "●  KAMERA AÇIK" if on else "○  KAMERA KAPALI"
+
+    def _on_canvas_motion(self, event) -> None:
+        if self._atlas is not None:
+            self._atlas.motion(event)
+
+    def _style_atlas_bars(self, top, bar) -> None:
+        """Atlas tasarimi: duz, koyu, ince kenarli alt dugmeler; ust cubukta halka simgesi + ince cizgiler. Klasik arayuzde cagrilmaz."""
+        tk = self.tk
+        flat = dict(bg="#060d11", fg="#e9f6f9", activebackground="#10222b", activeforeground="#ffffff", font=("Segoe UI", 10),
+                    bd=0, relief="flat", highlightthickness=1, highlightbackground="#29404a", width=0, padx=16)
+        self.mute_btn.configure(text=self.mic_text(), **flat)
+        self.cam_btn.configure(text=self.cam_text(), **flat)
+        self.settings_btn.configure(text="Ayarlar   F2", **flat)
+        self.quit_btn.configure(text="Kapat", **flat)
+        kids = top.winfo_children()
+        if kids:
+            kids[0].configure(font=("Segoe UI Semibold", 17), fg="#ffffff")
+            tk.Label(top, text="◎", bg=BG, fg="#5dddef", font=("Segoe UI Symbol", 20)).pack(side="left", padx=(0, 12), before=kids[0])
+        self.status_lbl.configure(font=("Consolas", 10, "bold"))
+        self.model_lbl.configure(text="GEMİNİ LIVE  /", fg="#9aafb8", font=("Consolas", 9))
+        self.clock_lbl.configure(fg="#ffffff", font=("Segoe UI Semibold", 12))
+        tk.Frame(self.root, bg="#10222b", height=1).pack(fill="x", after=top)
+        tk.Frame(self.root, bg="#10222b", height=1).pack(fill="x", before=bar)
+
     def draw(self):
         c = self.canvas
         c.delete("all")
         w, h = max(c.winfo_width(), 640), max(c.winfo_height(), 480)
         t = time.monotonic() - self.t0
+        if self._atlas is not None:
+            try:
+                self._atlas.draw(c, w, h, t)
+                self._draw_overlays(c, w, h, t)
+                return
+            except Exception:  # noqa: BLE001 - yeni arayuz cizilemezse klasik arayuze don (bir daha denenmez)
+                log.exception("atlas arayuzu cizilemedi; klasik arayuze donuluyor")
+                self._atlas = None
+                c.delete("all")
         self._read_system()
         self.smooth += ((min(1.0, self.core.mic_level / 3000) if not self.core.muted else 0)
                         - self.smooth) * 0.12
@@ -2275,22 +2377,7 @@ class App:
                 from PIL import ImageTk
                 self._map_photo = ImageTk.PhotoImage(self._map_img)
             self._draw_map_panel(c, right, h - 345)
-        # Ortada buyuk konum haritasi ("neredeyim" sorusunda, 25 sn ya da tiklayana kadar)
-        if self._focus_img is not None and time.monotonic() < self._focus_until:
-            if self._focus_photo is None:
-                from PIL import ImageTk
-                self._focus_photo = ImageTk.PhotoImage(self._focus_img)
-            fw, fh = self._focus_img.size
-            fx, fy = (w - fw) / 2, (h - fh) / 2
-            c.create_rectangle(fx - 8, fy - 32, fx + fw + 8, fy + fh + 8, fill="#020608", outline="#68ddeb")
-            c.create_text(fx, fy - 22, text="KONUMUN  ·  KAPATMAK İÇİN TIKLA", anchor="nw",
-                          fill="#68ddeb", font=("Consolas", 9, "bold"))
-            c.create_image(fx, fy, image=self._focus_photo, anchor="nw")
-        if self._crypto is not None:
-            self._draw_crypto(c, w, h)
-        # Acilis animasyonu: en ustte, tum sistemler hazir olana kadar (sonra kisa bir sure daha)
-        if self._boot_visible():
-            self._draw_boot(c, w, h, t)
+        self._draw_overlays(c, w, h, t)
 
         # Ortadaki gercek konusma dokumleri. Metin girisi yok; bu surum sesle calisir.
         transcript_y = h - 58

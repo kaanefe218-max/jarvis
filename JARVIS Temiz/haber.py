@@ -101,6 +101,61 @@ def parse_rss(data: bytes, limit: int = 5) -> list[dict]:
     return out
 
 
+def _gnews_key() -> str:
+    try:
+        import anahtarlar
+
+        st = anahtarlar.status("gnews")
+        if st and st.get("state") == "gecersiz":
+            return ""
+        return anahtarlar.get("gnews") or ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _iso_ago(iso: str) -> str:
+    import datetime as dt
+
+    try:
+        secs = time.time() - dt.datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
+    except Exception:  # noqa: BLE001
+        return ""
+    if secs < 0:
+        return ""
+    if secs < 3600:
+        return f"{max(1, int(secs // 60))} dk önce"
+    if secs < 86400:
+        return f"{int(secs // 3600)} sa önce"
+    return f"{int(secs // 86400)} gün önce"
+
+
+def gnews_items(topic: str, limit: int = 5) -> list[dict]:
+    """GNews (API sekmesindeki anahtar) yedegi: {title, source, ago}. Anahtar yok/gecersiz/hata -> bos liste.
+    Ucretsiz planda haberler gecikmeli oldugu icin Google Haberler basarisiz/bos olunca kullanilir."""
+    key = _gnews_key()
+    if not key:
+        return []
+    params = {"lang": "tr", "country": "tr", "max": max(1, min(10, limit)), "apikey": key}
+    if topic:
+        url = "https://gnews.io/api/v4/search?" + urllib.parse.urlencode({"q": topic, **params})
+    else:
+        url = "https://gnews.io/api/v4/top-headlines?" + urllib.parse.urlencode(params)
+    try:
+        data = json.loads(_get(url).decode("utf-8", "replace"))
+    except Exception as exc:  # noqa: BLE001
+        log.info("gnews alinamadi: %s", type(exc).__name__)
+        return []
+    out = []
+    for a in data.get("articles") or []:
+        if not isinstance(a, dict):
+            continue
+        title = re.sub(r"\s+", " ", str(a.get("title") or "")).strip()
+        if title:
+            out.append({"title": title[:160], "source": str((a.get("source") or {}).get("name") or "")[:40],
+                        "ago": _iso_ago(str(a.get("publishedAt") or ""))})
+    return out
+
+
 def get_news(topic: str = "", count: int = 5, **_) -> str:
     topic = re.sub(r"\s+", " ", (topic or "")).strip()[:80]
     try:
@@ -111,14 +166,26 @@ def get_news(topic: str = "", count: int = 5, **_) -> str:
     url = (f"https://news.google.com/rss/search?q={urllib.parse.quote(topic)}&{tail}" if topic
            else f"https://news.google.com/rss?{tail}")
     items = _cached("news:" + url, NEWS_TTL)
+    note = ""
     if items is None:
+        failed = False
         try:
             items = parse_rss(_get(url), 8)
         except Exception as exc:  # noqa: BLE001
             log.warning("haber alinamadi: %s", exc)
-            return "Haberlere şu anda ulaşamadım."
+            items, failed = [], True
+        from_gnews = False
+        if not items:                                    # Google Haberler olmadiysa GNews anahtari varsa onu dene
+            items = gnews_items(topic, 8)
+            from_gnews = bool(items)
         if items:
             _cache["news:" + url] = (time.monotonic(), items)
+            if from_gnews:
+                _cache["gnews:" + url] = (time.monotonic(), True)
+        elif failed:
+            return "Haberlere şu anda ulaşamadım."
+    if items and _cached("gnews:" + url, NEWS_TTL):
+        note = "\n(Kaynak GNews: ücretsiz planda haberler birkaç gün gecikmeli olabilir.)"
     if not items:
         return f"'{topic}' için haber bulamadım." if topic else "Şu an haber bulamadım."
     lines = []
@@ -126,7 +193,7 @@ def get_news(topic: str = "", count: int = 5, **_) -> str:
         meta = ", ".join(x for x in (h["source"], h["ago"]) if x)
         lines.append(f"{i}. {h['title']}" + (f" ({meta})" if meta else ""))
     head = f"'{topic}' haberleri" if topic else "Manşetler"
-    return head + ":\n" + "\n".join(lines)
+    return head + ":\n" + "\n".join(lines) + note
 
 
 def to_code(word: str, default: str = "") -> str:
@@ -187,6 +254,8 @@ def get_rates(from_cur: str = "", to_cur: str = "", amount: float = 1, **_) -> s
     src, dst = to_code(from_cur, "USD"), to_code(to_cur, "TRY")
     if not src or not dst:
         bad = from_cur if not src else to_cur
+        if _fold(bad).startswith(("altin", "gumus", "ons", "gram")):
+            return f"'{bad}' bir para birimi değil; altın ve gümüş için get_gold aracını kullan (tanıyamadım)."
         return f"'{bad}' para birimini tanıyamadım (dolar, euro, sterlin, frank, yen, TL...)."
     if src == dst:
         return f"{_fmt(amt)} {NAMES.get(src, src)} zaten aynı para birimi."

@@ -17,7 +17,8 @@ from test_panel import PanelTestBase  # noqa: E402
 import tkinter as tk  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-SKIP_IMPORT = {"reels_test", "baslat"}            # betik gibi davranan dosyalar
+# betik gibi davranan dosyalar (iceri alinca calisirlar: ekran_al JARVIS'i tam ekran acip ekran goruntusu alir!)
+SKIP_IMPORT = {"reels_test", "baslat", "ekran_al", "ozet_sayfa"}
 
 
 def py_files():

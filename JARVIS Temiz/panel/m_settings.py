@@ -95,6 +95,15 @@ class SettingsModule(Module):
         kit.lbl(c, "Yüksek: tüm animasyonlar. Orta: yalnız etkileşim animasyonları. Düşük: animasyon yok (zayıf bilgisayar / pil tasarrufu).",
                 8, DIM, bg=PANEL2, wraplength=380, justify="left").pack(anchor="w", padx=12, pady=(0, 8))
 
+        c = kit.card(body, "Arayüz teması")
+        c.pack(fill="x", padx=12, pady=6)
+        r = tk_row(c)
+        self.theme = tk.StringVar(value=str(self._get("ui_theme", "sade")))
+        kit.combo(r, self.theme, ["sade", "atlas", "klasik"], 10).pack(side="left", padx=(0, 8))
+        self.button(r, "apply_theme", "Uygula", self.apply_theme)
+        kit.lbl(c, "Sade: yalnız çekirdek, CPU/RAM ve hava. Atlas: kartlı ana ekran. Klasik: önceki arayüz. Modüller çekirdekteki ikonlardan açılır. Değişiklik JARVIS yeniden açılınca geçerli olur.",
+                8, DIM, bg=PANEL2, wraplength=380, justify="left").pack(anchor="w", padx=12, pady=(0, 8))
+
         c = kit.card(body, "Yedek")
         c.pack(fill="x", padx=12, pady=6)
         self.backup_info = kit.lbl(c, "", 8, DIM, bg=PANEL2, wraplength=380, justify="left")
@@ -178,6 +187,12 @@ class SettingsModule(Module):
         self.app.settings["fx_quality"] = v
         hud.FX._at = 0.0                                     # hemen uygula
         self.say(f"Efekt kalitesi: {v}.", "ok")
+
+    def apply_theme(self):
+        v = self.theme.get() if self.theme.get() in ("sade", "atlas", "klasik") else "sade"
+        self.router.setting_set("ui_theme", v)
+        self.app.settings["ui_theme"] = v
+        self.say(f"Arayüz teması: {v}. JARVIS'i yeniden açınca geçerli olur.", "ok")
 
     def apply_mode(self):
         self.panel.set_window_mode("window" if self.mode.get() == "Pencere" else "fullscreen")

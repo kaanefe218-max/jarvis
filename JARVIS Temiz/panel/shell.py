@@ -25,6 +25,7 @@ TOP = 96        # ust durum seridinin altindan basla
 BOTTOM = 92     # alt dugme cubugunun ustunde bit
 MENU_W = 252
 LEFT_HUD = 335  # ana ekrandaki sol sistem paneli (canvas) genisligi
+ATLAS_LEFT = 470  # atlas arayuzu: panel acikken sol dar sutunun genisligi (atlas_ui.COMPACT_W ile ayni)
 MSG_COLORS = {"info": WHITE, "ok": GOOD, "warn": WARN, "err": BAD}
 
 
@@ -198,6 +199,8 @@ class ControlPanel:
             host_w = max(320, W - LEFT_HUD - 40 - 360)
         if W < 900:
             host_w = max(300, W - 40)
+        elif getattr(self.app, "_atlas", None) is not None:
+            host_w = max(380, W - ATLAS_LEFT - 14)          # atlas tasarimi: solda dar sutun, gerisi modul sayfasi
         return {"W": W, "H": H, "side_w": side_w, "host_w": host_w, "avail_h": avail_h}
 
     def relayout(self) -> None:
@@ -213,9 +216,12 @@ class ControlPanel:
         else:
             self.side.place_forget()
         if self._host_visible or self._closing:
-            x = m["W"] - m["host_w"] - 14
+            hw = m["host_w"]
+            if self.host.minimized and getattr(self.app, "_atlas", None) is not None:
+                hw = min(hw, 460)                              # kucultulmus pencere atlas ana ekranini kapatmasin
+            x = m["W"] - hw - 14
             hh = hud.HEADER_H + 12 if self.host.minimized else m["avail_h"]
-            self.host.place(x=x, y=TOP, width=m["host_w"], height=hh)
+            self.host.place(x=x, y=TOP, width=hw, height=hh)
             self.host.lift()
             wrap = max(240, m["host_w"] - 50)
             self.h_desc.configure(wraplength=wrap)

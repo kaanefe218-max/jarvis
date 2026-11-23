@@ -230,6 +230,12 @@ class CanliModelAyari(unittest.TestCase):
 
 
 class WebLookup(unittest.TestCase):
+    def setUp(self):
+        import tavily_ara
+        p = mock.patch.object(tavily_ara, "lookup_text", return_value=None)   # gercek Tavily anahtarina/aga dokunma
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_sonuclardan_kisa_alinti_dondurur(self):
         import arastirma
         sayfa = "Dolar bugün 50,44 TL. " * 40

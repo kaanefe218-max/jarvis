@@ -74,4 +74,37 @@ def get_weather(location: str = "", **_) -> str:
     return f"{label or 'Bulunduğun konum'} için hava durumu: " + ", ".join(parts) + "."
 
 
+def kind_of(code) -> str:
+    """wttr.in hava kodu -> ekran simgesi turu: clear | partly | cloud | fog | rain | snow | storm."""
+    try:
+        c = int(code)
+    except (TypeError, ValueError):
+        return "cloud"
+    if c == 113:
+        return "clear"
+    if c == 116:
+        return "partly"
+    if c in (119, 122):
+        return "cloud"
+    if c in (143, 248, 260):
+        return "fog"
+    if c in (200, 386, 389, 392, 395):
+        return "storm"
+    if c in (179, 182, 185, 227, 230, 323, 326, 329, 332, 335, 338, 350, 368, 371, 374, 377):
+        return "snow"
+    if c in (176, 263, 266, 281, 284, 293, 296, 299, 302, 305, 308, 311, 314, 317, 320, 353, 356, 359, 362, 365):
+        return "rain"
+    return "cloud"
+
+
+def current(lat: float, lon: float):
+    """Ana ekran icin kisa hava ozeti: (derece, tur) ya da None (alinamazsa). Salt okunur, ses uretmez."""
+    try:
+        cur = (_fetch(f"{lat:.4f},{lon:.4f}").get("current_condition") or [{}])[0]
+        return int(round(float(cur["temp_C"]))), kind_of(cur.get("weatherCode"))
+    except Exception as exc:  # noqa: BLE001
+        log.warning("ana ekran hava bilgisi alinamadi: %s", exc)
+        return None
+
+
 HANDLERS = {"get_weather": get_weather}

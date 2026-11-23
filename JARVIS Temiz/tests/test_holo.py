@@ -503,12 +503,16 @@ class AnaEkran(unittest.TestCase):
             return orig(self, newGeometry)
         cls._orig = orig
         tk.Wm.wm_geometry = tk.Wm.geometry = geo
+        cls._load_settings = jarvis.load_settings              # bu testler KLASIK arayuzun cizimini dener (atlas: test_atlas.py)
+        jarvis.load_settings = lambda: {**cls._load_settings(), "ui_theme": "klasik"}
         cls.app = jarvis.App()
         cls.app.root.geometry("1900x1000+6000+0")
         cls.app.root.update()
 
     @classmethod
     def tearDownClass(cls):
+        import jarvis
+        jarvis.load_settings = cls._load_settings
         tk.Wm.wm_geometry = tk.Wm.geometry = cls._orig
         hud.FX.forced = None
         try:

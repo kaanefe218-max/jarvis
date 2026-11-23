@@ -17,6 +17,7 @@ from pathlib import Path
 APP_DIR = Path(os.environ.get("APPDATA") or Path.home()) / "JARVIS Temiz"
 GEMINI_FILE = Path(os.environ.get("JARVIS_GEMINI_KEY_FILE") or (APP_DIR / "anahtar.dpapi"))
 STORE = Path(os.environ.get("JARVIS_ANAHTAR_FILE") or (APP_DIR / "anahtarlar.dpapi"))
+DURUM_FILE = Path(os.environ.get("JARVIS_ANAHTAR_DURUM_FILE") or (APP_DIR / "anahtar_durum.json"))   # gizli DEGIL
 _lock = threading.Lock()
 
 GROUPS = ["Zorunlu", "Finans ve piyasa", "Haber ve arama", "Hava, konum ve yol", "Ses, müzik ve görüntü",
@@ -37,17 +38,20 @@ CATALOG = [
        "Ücretsiz katmanı var"),
     # --- finans
     _s("finnhub", "Finnhub (hisse senedi)", "FINNHUB_API_KEY", "https://finnhub.io/register",
-       "Hisse fiyatı: 'Apple hissesi kaç dolar?'", "Finans ve piyasa"),
-    _s("alphavantage", "Alpha Vantage (hisse, altın, döviz)", "ALPHAVANTAGE_API_KEY",
-       "https://www.alphavantage.co/support/#api-key", "Hisse, altın (XAU) ve döviz serileri; günlük kota düşüktür",
-       "Finans ve piyasa"),
+       "Hisse fiyatı (yalnız ABD): 'Apple hissesi kaç dolar?' → get_stock aracı", "Finans ve piyasa", used=True),
+    _s("alphavantage", "Alpha Vantage (altın, gümüş)", "ALPHAVANTAGE_API_KEY",
+       "https://www.alphavantage.co/support/#api-key",
+       "Altın/gümüş fiyatı: 'gram altın kaç lira?' → get_gold aracı (günde 25 istek; dolunca anahtarsız yedek)",
+       "Finans ve piyasa", used=True),
     _s("coingecko", "CoinGecko Demo (kripto)", "COINGECKO_API_KEY", "https://www.coingecko.com/en/api/pricing",
        "Kripto verisinde daha yüksek kota (anahtarsız hali zaten çalışıyor)", "Finans ve piyasa"),
     # --- haber / arama
     _s("gnews", "GNews (haber)", "GNEWS_API_KEY", "https://gnews.io/",
-       "Konu bazlı haber araması (anahtarsız Google Haberler zaten çalışıyor)", "Haber ve arama"),
+       "Haber yedeği: Google Haberler çalışmazsa kullanılır (ücretsiz planda haberler birkaç gün gecikmeli)",
+       "Haber ve arama", used=True),
     _s("tavily", "Tavily (yapay zekâ için web araması)", "TAVILY_API_KEY", "https://app.tavily.com/",
-       "Daha temiz internet araması sonuçları", "Haber ve arama"),
+       "Sesli sohbette internet araması: önce Tavily (kısa hazır cevap), olmazsa DuckDuckGo", "Haber ve arama",
+       used=True),
     # --- hava / konum
     _s("openweather", "OpenWeatherMap (hava)", "OPENWEATHER_API_KEY",
        "https://home.openweathermap.org/users/sign_up", "Ayrıntılı hava durumu ve tahmin", "Hava, konum ve yol"),
@@ -66,9 +70,11 @@ CATALOG = [
     _s("spotify_secret", "Spotify · Client Secret", "SPOTIFY_CLIENT_SECRET",
        "https://developer.spotify.com/dashboard", "Yukarıdaki Client ID'nin eşi", "Ses, müzik ve görüntü"),
     _s("pexels", "Pexels (stok video/görsel)", "PEXELS_API_KEY", "https://www.pexels.com/api/",
-       "Reels için arka plan görüntüsü", "Ses, müzik ve görüntü", free="Ücretsiz"),
+       "Reels fotoğrafları: Wikimedia Commons'tan önce denenir, çok daha isabetli", "Ses, müzik ve görüntü",
+       used=True, free="Ücretsiz"),
     _s("pixabay", "Pixabay (stok görsel/video)", "PIXABAY_API_KEY", "https://pixabay.com/api/docs/",
-       "Reels için ek stok görüntü kaynağı", "Ses, müzik ve görüntü", free="Ücretsiz"),
+       "Reels fotoğrafları: Pexels'ten sonra, Wikimedia Commons'tan önce denenir", "Ses, müzik ve görüntü",
+       used=True, free="Ücretsiz"),
     _s("youtube", "YouTube Data API", "YOUTUBE_API_KEY", "https://console.cloud.google.com/apis/credentials",
        "Video bilgisi / trend araştırması. Yükleme için ayrıca hesap girişi gerekir", "Ses, müzik ve görüntü"),
     # --- mesajlasma / hesaplar
@@ -215,6 +221,9 @@ def set_key(sid: str, value: str) -> None:
         data = _load()
         data[sid] = v
         _save(data)
+    _forget_status(sid)          # yeni anahtar: eski dogrulama sonucu gecersiz
+    if sid in ("spotify_id", "spotify_secret"):
+        _forget_status("spotify_id" if sid == "spotify_secret" else "spotify_secret")
 
 
 def delete_key(sid: str) -> bool:
@@ -227,7 +236,81 @@ def delete_key(sid: str) -> bool:
             return False
         del data[sid]
         _save(data)
+    _forget_status(sid)
     return True
+
+
+# ---------------------------------------------------------------- dogrulama durumu (anahtar DEGIL, yalniz sonuc)
+STATE_TEXT = {"gecerli": "Doğrulandı", "gecersiz": "GEÇERSİZ", "dogrulanamadi": "Doğrulanamadı"}
+
+
+def _status_all() -> dict:
+    try:
+        d = json.loads(DURUM_FILE.read_text(encoding="utf-8"))
+        return {k: v for k, v in d.items() if isinstance(v, dict) and v.get("state") in STATE_TEXT} \
+            if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_status(data: dict) -> None:
+    try:
+        DURUM_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = DURUM_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, DURUM_FILE)
+    except OSError:
+        pass
+
+
+def _forget_status(sid: str) -> None:
+    with _lock:
+        d = _status_all()
+        if d.pop(sid, None) is not None:
+            _write_status(d)
+
+
+def status(sid: str):
+    """Son dogrulama sonucu {"state","detail","t"} ya da None (hic dogrulanmadi / anahtar degisti)."""
+    _spec(sid)
+    if not has(sid):
+        return None
+    with _lock:
+        return _status_all().get(sid)
+
+
+def verify(sid: str) -> dict:
+    """Anahtari servise sorarak dogrular (ag istegi; arka plan is parcaciginda cagir). Sonucu saklar ve dondurur.
+    Ortam degiskeninden gelen anahtar da dogrulanir. Anahtar yoksa durum 'dogrulanamadi'."""
+    import time
+
+    import anahtar_dogrula as ad
+
+    _spec(sid)
+    key = get(sid)
+    other = ""
+    if sid == "spotify_id":
+        other = get("spotify_secret")
+    elif sid == "spotify_secret":
+        other = get("spotify_id")
+    state, detail = ad.check(sid, key, other)
+    res = {"state": state, "detail": detail, "t": time.strftime("%Y-%m-%d %H:%M")}
+    if key:
+        with _lock:
+            d = _status_all()
+            d[sid] = res
+            _write_status(d)
+    return res
+
+
+def verify_all(only_missing: bool = False, workers: int = 4) -> dict:
+    """Kayitli tum anahtarlari paralel dogrular. only_missing: yalniz hic dogrulanmamislari."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    ids = [c["id"] for c in CATALOG if has(c["id"]) and not (only_missing and status(c["id"]))]
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        results = list(ex.map(verify, ids))
+    return dict(zip(ids, results))
 
 
 def mask(value: str) -> str:

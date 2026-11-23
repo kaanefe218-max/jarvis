@@ -27,11 +27,13 @@ os.environ["JARVIS_BELLEK_NO_WORKER"] = "1"
 os.environ.setdefault("JARVIS_BELLEK_PENDING", os.path.join(_TD, "bekleyen.json"))      # konusma kuyrugu gercek AppData'ya yazilmasin
 os.environ.setdefault("JARVIS_SHORTS_NO_OPEN", "1")
 os.environ["JARVIS_NO_SCHEDULER"] = "1"          # testlerde arka plan zamanlayicisi baslamaz
+os.environ["JARVIS_NO_WEATHER"] = "1"            # testlerde ana ekran hava durumu aga cikmaz
 os.environ["JARVIS_NO_SOUND"] = "1"          # testlerde gercek ses cikmaz (ses testleri sahte oynatici kullanir)
 os.environ.setdefault("JARVIS_AJAN_FILE", os.path.join(_TD, "ajan_gecmisi.json"))
 os.environ.setdefault("JARVIS_ZAMANLI_FILE", os.path.join(_TD, "zamanli.json"))
 os.environ.setdefault("JARVIS_ANAHTAR_FILE", os.path.join(_TD, "anahtarlar.dpapi"))        # API anahtarlari gercek AppData'ya yazilmasin
 os.environ.setdefault("JARVIS_GEMINI_KEY_FILE", os.path.join(_TD, "anahtar.dpapi"))
+os.environ.setdefault("JARVIS_ANAHTAR_DURUM_FILE", os.path.join(_TD, "anahtar_durum.json"))
 os.environ["JARVIS_NO_ANIM"] = "1"          # animasyonlar testte tek adimda biter (ayri animasyon testleri FX.forced kullanir)
 
 GUI = os.environ.get("JARVIS_TEST_GUI", "1") != "0"
@@ -1274,10 +1276,11 @@ class GercekApp(unittest.TestCase):
                     texts.append(ch.cget("text"))
                 walk(ch)
         walk(self.app.root)
-        self.assertTrue(any("AYARLAR" in t for t in texts), texts)
-        self.assertIn("KAPAT", texts)
+        up = [t.upper() for t in texts]                         # klasik: "KAPAT", atlas: "Kapat" (tema ayarlar.json'dan gelir)
+        self.assertTrue(any("AYARLAR" in t for t in up), texts)
+        self.assertIn("KAPAT", up)
         for gone in ("STUDIO", "HAFIZA", "API ANAHTARI", "PANEL"):
-            self.assertFalse(any(gone in t for t in texts), (gone, texts))
+            self.assertFalse(any(gone in t for t in up), (gone, texts))
         self.assertIs(self.app.panel.settings_btn, self.app.settings_btn)
         self.assertEqual(set(self.app.panel.extra_rows), {"studio", "memory_win", "api_key"})
 

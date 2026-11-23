@@ -37,6 +37,11 @@ Kullanıcıyla Türkçe konuş, adımları basit tut, her seferinde **tek özell
 | `OKU_BENI.txt` | Kullanıcı için kısa kullanım notu. |
 
 ## Gemini Live: öğrenilen kritik noktalar
+- **KULLANICI KARARI (2026-11-23): ses Alp Ünlü'nün JARVIS V3'ü gibi.** V3 `gemini-2.5-flash-native-audio-latest` + `Charon` kullanıyor ve sistem talimatında "KONUŞMA TEMPOSU" (doğal, akıcı, acelesiz, kısa duraklamalar, kelimeleri yutma, mekanik okuma yok) var.
+  Kullanıcının `ayarlar.json`'u artık `"model": "gemini-2.5-flash-native-audio-latest", "voice": "Charon"` (önceki: model otomatik/3.8-live, Puck; yedek `ayarlar.onceki-ses-modeli.json`). Kod değişmedi: `live_config` korunuyor, model `ayarlar.json`'dan geliyor.
+  `jarvis.VOICE_STYLE` (SYSTEM_PROMPT'a eklenir, hash korumasında DEĞİL) V3'ün tempo cümlesini + duyguya göre ton, kalıp tekrarlama yok, sayıları doğal okuma kuralını taşır; karşılama cümlesi "Hoş geldin kanka... Tüm sistemler hazır. Bugün ne yapıyoruz?" (duraklamalı).
+  Gerçek `live_config` (66 araç + google_search) ile 2.5 native audio canlıda denendi: araç çağrısı doğru (`get_weather`), ilk ses 1,5-2,3 sn. Bedel: aynı model akıl yürütmede zayıftı (aşağıdaki 2026-11-18 ölçümü: 3.8/3.1 doğru, 2.5 yanlış) ve araçsız basit soruda ilk ses 3-4 sn'ye çıkabiliyor.
+  Eski davranışa dönmek: `ayarlar.json`'dan `model` satırını sil (otomatik 3.8-live'a döner).
 - Canlı ses için client **`http_options={"api_version": "v1alpha"}`** olmalı; düz `v1`'de canlı modeller 404 verir.
   (Reels metni için düz client kullanılıyor; orada sorun yok.)
 - Model seçimi: `client.models.list()` ile `bidiGenerateContent` destekleyenler bulunur, `PREFERRED_MODELS`
@@ -174,7 +179,7 @@ Gerçek mikrofon/ekran gerektirenler: `tests/EVDE_YAPILACAK_TESTLER.md`. Canlı 
 - Yeni bağımlılık eklenirse `tests/test_butunluk.py` bilinen paket listesine bilinçli ekle. Testlerde gerçek `%APPDATA%`, ses ve ağ kullanılmaz (env yalıtımı: `JARVIS_NO_SOUND`, `JARVIS_NO_ANIM`, `JARVIS_AJAN_FILE`...).
 
 ## Arayüz sesleri (`sesler.py`) ve otonom görev (`ajan.py`)
-`sesler.py`: numpy ile üretilen 8 efekt (open, close, click, boot, shutdown, scan, ok, err); `winsound` ayrı iş parçacığında (PyAudio/Speaker/AEC'e dokunmaz);
+`sesler.py`: numpy ile üretilen 8 efekt (open, close, click, boot, shutdown, scan, ok, err); **boot/shutdown 2026-11-23'te ark reaktörü sesi oldu**: açılış (~3,6 sn) alçak vızıltı hızlanarak yükselir + elektrik çığlığı 420→3400 Hz tırmanır + kıvılcımlar sıklaşır, ~1,5 sn'de ateşleme (alçak vuruş + parlak akor + hava), sonra kararlı vızıltı; kapanış (~2,3 sn) çığlık 2600→90 Hz iner, vızıltı yavaşlayıp söner, sonda röle "tık" + alçak vuruş. `BOOST` ile aynı ses ayarında daha belirgin (tanh yumuşak sınır), `sesler.length()` kapanışta pencerenin sesi kesmeden beklemesi için (`App.quit`). Örnekler `ses_ornekleri/efektler/`; `winsound` ayrı iş parçacığında (PyAudio/Speaker/AEC'e dokunmaz);
 `ayarlar.json` → `ui_sound` (varsayılan açık), `ui_sound_volume` (0-100, varsayılan 35); Gemini konuşurken (`status == "KONUŞUYOR"`) çalmaz; hız sınırı; panelde Ayarlar > Arayüz sesleri.
 `ajan.py`: hedef → Gemini planı (katı JSON doğrulama) → `SAFE_STEPS` beyaz listesinden araç adımları (`router.dispatch`) → Gemini raporu; iptal/duraklat; `ajan_gecmisi.json`.
 `zamanli.py`: planlı otomasyon (her gün/hafta içi/hafta sonu SS:DD, günde 1 kez, ajan beyaz listesi; `JARVIS_NO_SCHEDULER=1` ile kapanır). `panel.hud.decorate_window`: Studio/Hafıza ayrı pencerelerine holografik çerçeve.
@@ -197,6 +202,22 @@ panel açılış animasyonu ≈55 kare/sn. Dikkat: Tk `Variable.__del__` iş par
 `gc.collect()` ana iş parçacığında yapılır (PanelTestBase.tearDown).
 Yapılmayanlar / sınırlar: Studio (`studio/ui.py`) ve Hafıza (`bellek_ui.py`) AYRI pencereleri henüz eski görünümde (yalnız renk teması); Windows
 başlık çubuğu olan alt pencereler holografik kromlu değil; gerçek GPU kullanımı ölçülmedi (tkinter yazılım çizimi, CPU).
+
+## Atlas arayüzü (2026-11-23; `atlas_ui.py`, `atlas_cekirdek.py`) — kullanıcının ChatGPT'de tasarladığı "JARVIS Arayüz Atlası" (43 sayfa PDF)
+**Geri dönüş (iki yol):** `ayarlar.json` → `"ui_theme": "klasik"` (ya da Ayarlar paneli > "Arayüz teması", yeniden açılışta geçerli) eski arayüzü açar; klasik çizim kodu `jarvis.py` içinde AYNEN duruyor
+(`_draw_film_core`, `_draw_ring`... testle korunur). Tam kopya: `%APPDATA%\JARVIS Temiz\yedek\atlas-oncesi.zip` (atlas öncesi tüm kaynak). `atlas_ui` yüklenmezse/çizim hata verirse JARVIS kendiliğinden klasik arayüze döner.
+**Üç tema (`ui_theme`):** `sade` (varsayılan; kullanıcının `JARVIS-Ana-Ekran.pdf` tasarımı: yalnız büyük halkalı çekirdek + sol üstte CPU/RAM halkaları + sağ üstte hava/şehir, kart yok; konuşma yazısı yalnız konuşma sürerken ~9 sn alt ortada; fare ikon üstündeyken üstte modül adı),
+`atlas` (kartlı ana ekran), `klasik` (eski). Hava: `hava.current()` (wttr.in, `app._loc`/`konum.get_location()`, 15 dk önbellek, arka plan iş parçacığı, alınamazsa hiçbir şey çizilmez; testlerde `JARVIS_NO_WEATHER=1`), simge `atlas_cekirdek.weather_icon` (kodla çizilir).
+Sade'de üst/alt tk çubukları (JARVIS durumu, Mikrofon/Kamera/Ayarlar/Kapat) AYNEN duruyor (PDF'te yoklar; otomatik gizleme istenirse ayrı iş). Panel açılınca sade de atlas'ın dar sol sütununa geçer. Çok büyük çekirdek 640 px çizilip büyütülür (CPU).
+| Dosya | Görev |
+|---|---|
+| `atlas_cekirdek.py` | Halkalı çekirdek çizimi (PIL+numpy, ekransız test edilir): noktalı küre (dönen Fibonacci küresi + gezinen parlak şerit), ses çubukları, parlak iç halka + parlama, 14 modül kutucuğu (çizgi ikonlar kodla çizilir, yazı tipi/dosya yok), dönen yaylar + cetvel + 4 yönde artı işareti. Sabit katman (kutucuk/ikon/cetvel) boyut başına bir kez, kare başına yalnız hareketli kısım (≈20 ms @620 px; boşta 20 Hz, konuşurken 44 Hz). Hareket yalnız durum + ses seviyesinden gelir (veri uydurulmaz) |
+| `atlas_foto.py` + `gorseller/cekirdek_taban.png` | **KULLANICI KARARI (2026-11-23): "çekirdeğin yapısını bozma, fotoğrafta neyse o olsun, yalnız içindeki parçacıklar JARVIS konuştukça sesine göre hareket etsin".** Çekirdek artık `JARVIS-Ana-Ekran.pdf`'in kendisi: PDF'in 6000 px çiziminden merkez (2992;1598,5), dış halka yarıçapı 1190 px, ±1320 px kesilip ortadaki küre siyaha boşaltılıp 1500 px PNG yapıldı (halka, kutucuk, ikon, yay, parlama DEĞİŞMEZ ve hareketsiz; testle: küre dışındaki her piksel her karede aynı). `PhotoCore` yalnız küreyi canlı çizer: enlem/boylam noktaları (yüzeyde dalgalanır, sese göre parlar, kürenin yarıçapı nefes alır), kıvrımlı parlak kurdele + kenar parlaması. Ses = `Speaker.level/2600` (yumuşatılmış `app._voice_level`); susunca küre yalnız çok yavaş döner. `ayarlar.json` → `"core_photo": false` ya da PNG yoksa kodla çizilen eski `CoreRenderer` (dönen yaylar vs.) kullanılır. ≈9 ms/kare. Küre görünümü fotoğraftan çıkarılan referansa göre elle ayarlandı (`kure_crop` karşılaştırması); birebir piksel kopyası değil |
+| `atlas_ui.py` | `Atlas`: tam ekran düzeni (sol saat + Sistem + Ses bağlantısı kartları, orta çekirdek + durum + SİSTEM/SEN/JARVIS satırları, sağ Bağlantı + Mikrofon + Kamera kartları; kamera açıksa önizleme kartta), **panel açıkken** sol 470 px dar sütun (küçük çekirdek, durum, son satır, Sistem, Bağlantı) + sağda modül sayfası. Çekirdekteki kutucuğa **tıkla = modülü aç** (açık modüle tekrar tıkla = kapat), üzerine gelince alt yazı modül adını gösterir. Durum eşlemesi: Hazır/Dinliyor (mikrofon seviyesinden, 1 sn tutar)/Konuşuyor/Düşünüyor/Mikrofon sessiz (sarı)/Yeniden bağlanıyor (sarı)/Anahtar geçersiz (kırmızı)/Hata |
+| `jarvis.py` | `App._atlas` (None = klasik), `_style_atlas_bars` (düz alt düğmeler "Mikrofon · Açık", halka simgeli üst çubuk, "GEMİNİ LIVE / saat"), `draw()` atlas çizimini dener, hata olursa klasiğe döner; `_draw_overlays` (büyük harita, kripto paneli, açılış animasyonu) iki arayüzde ortak; `mic_text/cam_text`; Motion/Click bağları |
+| `panel/shell.py` | Atlas'ta panel `W - 470 - 14` genişlikte (`ATLAS_LEFT`), küçültülünce ≤460 px |
+Bilinçli farklar / sınırlar: modül sayfalarının İÇİ (kartlar, düğmeler) henüz eski holografik `HoloWindow` çerçevesinde (atlas'ın düz başlıklı sayfa tasarımı için tek tek yeniden çizim gerekir); sağ alttaki küçük konum haritası atlas ana ekranında yok (büyük "neredeyim" haritası çalışır);
+atlas'ın alt çubuğundaki orta "sayfa seçici" tasarım aracıdır, uygulanmadı. Bilimkurgu katmanı: dönen yaylar, gezinen parlak şerit, ses çubukları, yörünge noktası, köşe parantezleri. Testler `tests/test_atlas.py` (15). Önizleme araçları: `tasarim/ekran_al.py` benzeri betikle tam ekran görüntü alınabilir.
 
 ## Kontrol Paneli (`panel/` paketi; ana HUD'un üstüne, çekirdeğe dokunmadan)
 Geri dönüş etiketi: `geri-donus-panel-oncesi`. **Arayüz düzeni (2026-11-19):** alt çubukta yalnızca MİKROFON, KAMERA, **⚙ AYARLAR (F2)**
@@ -246,7 +267,19 @@ AYARLAR menüsünde 🔑 "API'ler" (14. panel modülü). `anahtarlar.CATALOG` = 
 `used: False` = henüz kullanan özellik yok, sadece yer ayrılmış). Şifreli depo `%APPDATA%\JARVIS Temiz\anahtarlar.dpapi` (DPAPI), ortam değişkeni önceliklidir,
 `anahtarlar.get(id)` ile okunur. Gemini anahtarı hâlâ `anahtar.dpapi` + `jarvis.change_key` (sekmedeki düğme `app.change_key` çağırır; ses çekirdeği değişmedi).
 Anahtar değerleri kayda/mesaja yazılmaz, yedeklenmez. Yeni servis eklemek: `CATALOG`'a kayıt + `tests/test_api_anahtar.py` (servis sayısı testleri bunu yakalar).
-Test izolasyonu: `JARVIS_ANAHTAR_FILE`, `JARVIS_GEMINI_KEY_FILE`.
+Test izolasyonu: `JARVIS_ANAHTAR_FILE`, `JARVIS_GEMINI_KEY_FILE`, `JARVIS_ANAHTAR_DURUM_FILE`.
+**Canlı doğrulama (2026-11-23, `anahtar_dogrula.py`):** kaydetmek artık "tamam" demez. Her servise ucuz salt-okunur bir istek atılır (hepsi https; anahtar başlıkta, yoksa sorguda) ve sonuç 3 durumdan biri olur:
+`gecerli` (✔ Doğrulandı), `gecersiz` (✘ GEÇERSİZ, kırmızı; servis açıkça reddetti), `dogrulanamadi` (? sarı; ağ yok/429/5xx/beklenmeyen yanıt). Kaydedince, "Doğrula"/"Tüm anahtarları doğrula" ile ve
+sekme ilk açılınca (hiç doğrulanmamışlar) arka planda çalışır; sonuç `%APPDATA%\JARVIS Temiz\anahtar_durum.json`'a (anahtar DEĞİL, yalnız durum+tarih) yazılır, anahtar değişince/silinince silinir;
+menüdeki noktası geçersiz anahtarda uyarır. Servise özel kurallar: OpenWeather yeni anahtarı 1-2 saat 401 verir (notu yazar); YouTube için "Data API v3 etkin değil" ayrı bildirilir; ElevenLabs'ta "izin yok" = geçerli;
+GitHub jetonu yazma yetkisi içeriyorsa uyarır; Spotify Client ID+Secret birlikte sınanır; 17TRACK/AviationStack yanıt biçimi canlıda her zaman denenemedi (belirsizse "doğrulanamadı" der, yanlış onay vermez).
+**Anahtarları kullanan kod (2026-11-23):** Gemini (`jarvis.load_key`), Pexels/Pixabay (`reels_foto`) ve finans/haber: `finans.py` (`get_stock` Finnhub, `get_gold` Alpha Vantage `GOLD_SILVER_SPOT` → ücretsiz `gold-api.com` yedeği;
+gram TL = ons/31,1035 × USD/TRY, "ham spot, kuyumcu daha yüksek" notuyla), `tavily_ara.py` (`arastirma.lookup`=`web_lookup` önce Tavily: kısa hazır cevap + temiz sonuç, ≤6 sn; 401/403/429/432 sonrası 1 sa kapanır,
+DuckDuckGo'ya düşer; 5 dk önbellek kredi harcamasın diye), `haber.gnews_items` (Google Haberler boş/hatalı olunca GNews yedeği; **ücretsiz plan haberleri birkaç gün gecikmeli** olduğu için birincil değil, yanıtta not düşülür).
+Hepsi salt okunur; anahtar API sekmesinde "GEÇERSİZ" işaretliyse ya da çalışırken 401 verirse oturum boyunca kullanılmaz ve kullanıcı API sekmesine yönlendirilir. Alpha Vantage ücretsiz: 25 istek/gün, saniyede 1 (kod bekler);
+Finnhub ücretsiz: yalnız ABD hisseleri (Borsa İstanbul 403 → açık mesaj). JARVIS bu verilerle al/sat önermez (araç çıktısı ve tanımı "yatırım tavsiyesi değildir" der). `get_stock/get_gold` `ajan.SAFE_STEPS`'e bilinçli eklendi
+(salt okunur). Henüz bağlanmayanlar: AviationStack, ElevenLabs, Spotify, YouTube (geçersiz çıktı), Telegram, GitHub, NASA, TMDB, football-data. Testler `tests/test_finans.py` (ağsız; gerçek anahtara dokunan eski testler
+`haber._gnews_key` / `tavily_ara.lookup_text` yamasıyla yalıtıldı).
 
 ## Dayanıklılık (telefon işletim sistemi gibi kararlı; `saglamlik.py`, `baslat.py`)
 Hedef: çökmeyen, donmayan, bozulsa kendini toparlayan JARVIS. Katmanlar:
