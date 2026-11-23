@@ -27,7 +27,7 @@ AFPS = 5.0          # analiz kare hizi
 AW = 320            # analiz genisligi
 MW, MH = 40, 24     # eylem/ayrinti haritasi boyutu
 TW, TH = 64, 36     # ilerleme/tekrar kiyasi icin kucuk goruntu
-V = 2               # onbellek surumu
+V = 3               # onbellek surumu (3: simsiyah kareler "bozuk")
 
 
 # ---------------------------------------------------------------- kare taramasi
@@ -206,7 +206,8 @@ def derive(sc: dict) -> dict:
     for i in range(n):                                  # histerezis: baslamak icin thr, surmek icin 0.55*thr
         cur = act_s[i] > (0.55 * thr if cur else thr)
         on[i] = cur
-    state = np.where(shaky | blurry, "bad", np.where(on, "act", "idle"))
+    dark = sc["luma"] < 14                                  # video sonu/gecis karartmasi: kullanilamaz
+    state = np.where(shaky | blurry | dark, "bad", np.where(on, "act", "idle"))
     # tek kare gurultulerini temizle
     st = state.copy()
     for i in range(1, n - 1):

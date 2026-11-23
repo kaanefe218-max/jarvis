@@ -43,6 +43,11 @@ def _source(arg: str) -> str:
     return arg
 
 
+def _clipboard_is_video() -> bool:
+    clip = _clipboard()
+    return bool(clip) and (clip.lower().startswith("http") or Path(clip.strip('"')).suffix.lower() in common.VIDEO_EXT)
+
+
 def _open_ui() -> None:
     if UI_OPEN:
         try:
@@ -73,8 +78,15 @@ def studio_make(source: str = "", count: int = 0, **_) -> str:
     return STUDIO.make_async(src, count=int(count) if count else None)
 
 
-def studio_restore(source: str = "", topic: str = "", **_) -> str:
-    """Restorasyon/ASMR modu: konuşmasız işlem videosundan yerel (ücretsiz) kurgu + Shorts."""
+def studio_restore(source: str = "", topic: str = "", find: bool = False, get: str = "", **_) -> str:
+    """Restorasyon/ASMR modu: konuşmasız işlem videosundan yerel (ücretsiz) kurgu + Shorts.
+    find: örnek video olmadan serbest lisanslı klip ARA (indirmez); get: kullanıcı ONAYLADIKTAN sonra aday numaralarını indirip yap."""
+    if get:
+        _open_ui()
+        return STUDIO.restore_fetch_async([int(x) for x in re.findall(r"\d+", str(get))])
+    if find or (not source and not STUDIO.video and not _clipboard_is_video()):
+        _open_ui()
+        return STUDIO.restore_find_async(topic or None)
     src = _source(source)
     if not src:
         return _need_source()
@@ -158,9 +170,10 @@ DECLARATIONS = [
      "parameters": {"type": "OBJECT", "properties": {
          "source": {"type": "STRING"}, "count": {"type": "INTEGER"}}}},
     {"name": "studio_restore",
-     "description": ("Restorasyon / satisfying / ASMR (konuşmasız işlem) videosundan yerel analiz ve kurguyla Shorts hazırlar; "
-                     "konuşmalı videolar için studio_make."),
-     "parameters": {"type": "OBJECT", "properties": {"source": {"type": "STRING"}, "topic": {"type": "STRING"}}}},
+     "description": ("Restorasyon/ASMR (konuşmasız işlem) videosundan yerel kurguyla Shorts; konuşmalı için studio_make. "
+                     "Video yoksa find=true: serbest lisanslı klip arar (indirmez); get='1,2': kullanıcı onayladıysa o adayları indirip yapar."),
+     "parameters": {"type": "OBJECT", "properties": {"source": {"type": "STRING"}, "topic": {"type": "STRING"},
+                                                      "find": {"type": "BOOLEAN"}, "get": {"type": "STRING"}}}},
     {"name": "studio_render",
      "description": "Analiz edilmiş videodan seçilen (ids, örn. '1,3') ya da tüm bölümleri Shorts'a çevirir.",
      "parameters": {"type": "OBJECT", "properties": {"ids": {"type": "STRING"}}}},

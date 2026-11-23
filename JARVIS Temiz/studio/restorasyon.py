@@ -152,7 +152,7 @@ def apply_clip_edit(plan: dict, clip_id: int, **ch) -> dict:
 # ---------------------------------------------------------------- render + kontrol
 
 def render(analysis: dict, rs: RestoreSettings, progress: Optional[common.Progress] = None,
-           folder: Optional[Path] = None) -> dict:
+           folder: Optional[Path] = None, credit: str = "") -> dict:
     progress = progress or common.Progress()
     pl = _pipeline()
     plan = analysis["plan"]
@@ -196,6 +196,9 @@ def render(analysis: dict, rs: RestoreSettings, progress: Optional[common.Progre
            "settings": asdict(rs), "plan": plan, "results": [{k: v for k, v in r.items() if k != "segments"} for r in results],
            "gemini": analysis.get("gemini", "kapalı")}
     (folder / "plan.json").write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
+    if credit:                                             # indirilen serbest lisansli klip: kaynak + lisans + atif
+        (folder / "kaynaklar.txt").write_text("KULLANILAN KAYNAK VE LİSANS\n" + credit + "\n", encoding="utf-8")
+        notes.append("Kaynak/lisans: " + credit.splitlines()[0])
     summ = write_summary(folder, analysis, plan, results, notes)
     progress.set("hazır", 100)
     return {"folder": str(folder), "results": results, "summary": str(summ), "notes": notes}

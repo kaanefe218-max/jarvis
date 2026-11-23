@@ -23,6 +23,10 @@ class RestoreMixin:
     def _build_restore_settings(self, p: tk.Frame, F: str, PANEL: str, PANEL2: str, LINE: str, TEXT: str, DIM: str,
                                 GOLD: str) -> None:
         pad = dict(padx=16)
+        self._button(p, "🔎  ÜCRETSİZ KLİP BUL  (örnek video gerekmez)", self._r_find).pack(fill="x", pady=(14, 0), **pad)
+        self._label(p, "Serbest lisanslı klipleri (Pixabay / YouTube CC BY) arar. Hiçbir şey indirmez; indirmeden önce "
+                       "kaynak, lisans ve boyutu gösterip onayını ister.", 8, DIM, wraplength=290, justify="left").pack(
+            anchor="w", pady=(2, 0), **pad)
         self._label(p, "RESTORASYON AYARLARI", 9, DIM, True).pack(anchor="w", pady=(14, 4), **pad)
         g = tk.Frame(p, bg=PANEL)
         g.pack(fill="x", **pad)
@@ -121,16 +125,69 @@ class RestoreMixin:
         except Exception as exc:  # noqa: BLE001
             self.stage.set(f"Örnek üretilemedi: {exc}. Anlatımsız ASMR sürümü yine çalışır.")
 
+    def _r_find(self) -> None:
+        msg = self.studio.restore_find_async(self.rv["topic"].get().strip() or None)
+        if msg and "arıyorum" not in msg:
+            self.stage.set(msg)
+
+    def _r_fetch(self) -> None:
+        ids = [i for i, v in self.found_vars.items() if v.get()]
+        if not ids:
+            self.stage.set("İndirmek için en az bir klip işaretle.")
+            return
+        self._r_apply_opts_only()
+        msg = self.studio.restore_fetch_async(ids)
+        if msg and "indirip" not in msg:
+            self.stage.set(msg)
+
+    def _r_apply_opts_only(self) -> None:
+        self.studio._rs(**self._ropts())
+
+    def _found_section(self) -> None:
+        """Bulunan serbest lisansli klipler: kaynak, lisans, boyut gorunur; INDIRME yalniz bu duguyle baslar."""
+        from .ui import CYAN, DIM, F, GOLD, LINE, PANEL2, TEXT
+        fnd = self.studio.rfound
+        self.found_vars = {}
+        if not fnd:
+            return
+        box = tk.Frame(self.inner, bg=PANEL2, highlightthickness=1, highlightbackground=GOLD)
+        box.pack(fill="x", padx=8, pady=(6, 8))
+        self._label(box, "BULUNAN ÜCRETSİZ KLİPLER — indirmeden önce onayın gerekir", 9, GOLD, True, bg=PANEL2).pack(
+            anchor="w", padx=10, pady=(8, 2))
+        for n in self.studio.rfound_notes:
+            self._label(box, "ℹ " + n, 8, DIM, bg=PANEL2, wraplength=520, justify="left").pack(anchor="w", padx=12)
+        total = 0.0
+        for i, c in enumerate(fnd, 1):
+            v = tk.BooleanVar(value=(i <= 1))
+            self.found_vars[i] = v
+            row = tk.Frame(box, bg=PANEL2)
+            row.pack(fill="x", padx=10, pady=2)
+            tk.Checkbutton(row, variable=v, bg=PANEL2, activebackground=PANEL2, selectcolor="#0a141b", fg=CYAN).pack(side="left")
+            mb = f"{c['size'] / 1e6:.0f} MB" if c.get("size") else "boyut ?"
+            self._label(row, f"{i}. {c['title'][:36]}", 10, TEXT, True, bg=PANEL2).pack(side="left")
+            self._label(row, f"  {c['source']} · {c['duration']:.0f} sn · {c['width']} px · {mb}", 9, DIM, bg=PANEL2).pack(side="left")
+            self._label(box, f"      lisans: {c['license']}" + ("  ·  atıf gerekli" if c.get("attribution_needed") else ""), 8,
+                        DIM, bg=PANEL2).pack(anchor="w", padx=10)
+            self._label(box, f"      {c['page']}", 8, "#5dddef", bg=PANEL2).pack(anchor="w", padx=10)
+            total += c.get("size") or 0
+        self._button(box, "SEÇİLENLERİ İNDİR VE SHORTS YAP  (indirme onayı)", self._r_fetch, True).pack(
+            fill="x", padx=10, pady=(8, 4))
+        self._label(box, "Bu düğmeye basman, yukarıda gösterilen kaynaktan seçili dosyaların indirilmesini onaylar. "
+                         "Lisansı kaynak sayfasından doğrulamak sana aittir; atıf gereken klipler kaynaklar.txt'ye yazılır.", 8, DIM,
+                    bg=PANEL2, wraplength=520, justify="left").pack(anchor="w", padx=10, pady=(0, 8))
+
     # ------------------------------------------------------------------ kartlar
     def _rebuild_restore(self) -> None:
         for c in list(self.inner.winfo_children()):
             c.destroy()
         self.cards.clear()
         self.rvars = {}
+        self._found_section()
         a = self.studio.ranalysis
         if not a:
-            self._label(self.inner, "Henüz kurgu planı yok.\nSolda bir video (ya da önce–sonra fotoğrafları; ';' ile ayır) "
-                        "seç ve ANALİZ ET'e bas.", 11, "#7a97a3").pack(pady=60)
+            if not self.studio.rfound:
+                self._label(self.inner, "Henüz kurgu planı yok.\nSolda bir video (ya da önce–sonra fotoğrafları; ';' ile ayır) "
+                            "seç ve ANALİZ ET'e bas — ya da örnek vermeden ÜCRETSİZ KLİP BUL.", 11, "#7a97a3").pack(pady=60)
             self.info.set("")
             return
         p = a["plan"]

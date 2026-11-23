@@ -152,6 +152,7 @@ class StudioWindow(RestoreMixin):
         self.sel = tk.IntVar(value=0)
         self.checks: dict[int, tk.BooleanVar] = {}
         self.rvars: dict[int, dict] = {}
+        self.found_vars: dict[int, tk.BooleanVar] = {}
         self.player: Optional[Player] = None
         self._style()
         self._build()
@@ -616,7 +617,7 @@ class StudioWindow(RestoreMixin):
                 b.configure(state="disabled" if busy else "normal")
             self.btn_cancel.configure(state="normal" if busy else "disabled")
             cur = st.ranalysis if self._mode() == "restore" else st.analysis
-            aid = id(cur) if cur else None
+            aid = (id(cur) if cur else None, id(st.rfound) if self._mode() == "restore" else None)
             if aid != self.aid:
                 self.aid = aid
                 self._rebuild()

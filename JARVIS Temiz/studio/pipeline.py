@@ -237,6 +237,8 @@ class Studio:
         self.ranalysis: Optional[dict] = None
         self.rresults: list[dict] = []
         self.rfolder: Optional[str] = None
+        self.rfound: list[dict] = []          # "ucretsiz klip bul" adaylari (indirme onay bekler)
+        self.rfound_notes: list[str] = []
 
     # -- yardimcilar
     def _bump(self) -> None:
@@ -422,6 +424,48 @@ class Studio:
         r = self._run(job, "Restorasyon analizi")
         return r or "Videoyu sahnelere ayırıp kurgu planı çıkarıyorum; bitince haber veririm."
 
+    def restore_find_async(self, topic: Optional[str] = None) -> str:
+        """Ornek video vermeden: serbest lisansli (Pixabay / YouTube CC BY) restorasyon klibi ARAR. Indirmez."""
+        from . import bul
+        q = (topic if topic is not None else self.rsettings.topic) or ""
+
+        def job(prog: common.Progress) -> str:
+            c, notes = bul.search(q, 8, True, prog)
+            with self.lock:
+                self.rfound, self.rfound_notes = c, notes
+            if not c:
+                return "Uygun ücretsiz klip bulamadım. " + " ".join(notes)
+            top = "; ".join(f"{i}. {x['title'][:40]} ({x['source']}, {x['duration']:.0f} sn)" for i, x in enumerate(c[:3], 1))
+            return (f"{len(c)} serbest lisanslı klip buldum: {top}. İndirmeden önce onayını bekliyorum: "
+                    "Studio'da 'seçilenleri indir' de ya da numarasını söyle.")
+        r = self._run(job, "Klip arama")
+        return r or "Ücretsiz restorasyon klibi arıyorum (indirmeden önce sana soracağım)."
+
+    def restore_fetch_async(self, ids: list[int]) -> str:
+        """ONAYLANAN adaylari indirir, her biri icin analiz + kurgu + render + kontrol yapar (klip basina bir Shorts)."""
+        from . import bul, restorasyon
+        picks = [self.rfound[i - 1] for i in ids if 1 <= i <= len(self.rfound)]
+        if not picks:
+            return "Önce 'ücretsiz klip bul' ile aday listesini çıkar, sonra numara seç."
+        rs = self._rs()
+
+        def job(prog: common.Progress) -> str:
+            done = []
+            for k, c in enumerate(picks):
+                prog.set(f"{k + 1}/{len(picks)} indiriliyor: {c['title'][:30]}", 100 * k / len(picks) + 2)
+                p = bul.download(c, common.CACHE_DIR / "bulunan", prog)
+                a = restorasyon.analyze(str(p), rs, prog)
+                a["name"] = pipeline_safe(c["title"] or p.stem)
+                res = restorasyon.render(a, rs, prog, credit=bul.attribution(c))
+                with self.lock:
+                    self.ranalysis, self.rresults, self.rfolder, self.video = a, res["results"], res["folder"], str(p)
+                done.append(res)
+            n = sum(len(r["results"]) for r in done)
+            bad = sum(1 for r in done for x in r["results"] if not x["qc"]["ok"])
+            return f"{len(done)} klipten {n} Shorts hazır (masaüstü/shorts, kaynaklar.txt'de lisans)." + (" Kontrolde sorun çıkan var." if bad else "")
+        r = self._run(job, "Klip indirme + Shorts")
+        return r or "Onayladığın klipleri indirip Shorts'a çeviriyorum; bitince haber veririm."
+
     def restore_replan(self, **opts) -> str:
         from . import restorasyon
         if not self.ranalysis:
@@ -505,6 +549,10 @@ class Studio:
         if self.analysis:
             return f"Analiz hazır: {len(self.analysis['moments'])} önemli an var."
         return "Studio boşta; bir video bekliyor."
+
+
+def pipeline_safe(s: str) -> str:
+    return safe_name(s)
 
 
 STUDIO = Studio()

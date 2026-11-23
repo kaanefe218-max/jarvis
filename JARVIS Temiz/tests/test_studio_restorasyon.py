@@ -425,5 +425,99 @@ class Arayuz(unittest.TestCase):
             root.destroy()
 
 
+class UcretsizKlipBulma(unittest.TestCase):
+    CAND = {"id": "pixabay-1", "source": "Pixabay", "title": "rust restoration", "url": "https://cdn.pixabay.com/video/x.mp4",
+            "page": "https://pixabay.com/videos/id-1/", "duration": 20.0, "width": 1280, "size": 1000,
+            "license": "Pixabay Lisansı", "author": "u", "attribution_needed": False, "score": 6}
+
+    def test_arama_indirmez_ve_siralar(self):
+        from studio import bul
+        hits = {"hits": [
+            {"id": 1, "tags": "rust, restoration, tool", "duration": 40, "user": "a", "pageURL": "https://pixabay.com/videos/id-1/",
+             "videos": {"large": {"url": "https://cdn.pixabay.com/v/1.mp4", "width": 1920, "size": 5_000_000}}},
+            {"id": 2, "tags": "sunset, beach", "duration": 30, "user": "b", "pageURL": "p2",
+             "videos": {"large": {"url": "https://cdn.pixabay.com/v/2.mp4", "width": 1920, "size": 5_000_000}}},
+            {"id": 3, "tags": "rust, clean", "duration": 12, "user": "c", "pageURL": "p3",
+             "videos": {"large": {"url": "https://evil.example.com/3.mp4", "width": 1920, "size": 5_000_000}}}]}
+        import reels_foto
+        with mock.patch.object(reels_foto, "http_json", return_value=hits), mock.patch("anahtarlar.get", return_value="k"), \
+                mock.patch("urllib.request.urlopen", side_effect=AssertionError("arama indirme yapmamali")):
+            c, notes = bul.search("rust", 5, youtube=False)
+        self.assertEqual([x["id"] for x in c], ["pixabay-1"])           # alakasiz (plaj) ve izinsiz sunucu elendi
+        self.assertFalse(c[0]["attribution_needed"])
+
+    def test_youtube_cc_atif_gerekir(self):
+        from studio import bul
+        a = dict(self.CAND, source="YouTube (CC BY)", license="Creative Commons Attribution license", attribution_needed=True)
+        self.assertIn("ATIF GEREKLİ", bul.attribution(a))
+        self.assertNotIn("ATIF", bul.attribution(self.CAND))
+
+    def test_anahtarsiz_ve_aksayan_kaynak_nazik(self):
+        from studio import bul
+        with mock.patch("anahtarlar.get", return_value=""), mock.patch.object(bul, "_youtube_cc", side_effect=RuntimeError("ag")):
+            c, notes = bul.search("", 5)
+        self.assertEqual(c, [])
+        self.assertTrue(any("anahtar" in n.lower() for n in notes) and any("YouTube" in n for n in notes), notes)
+
+    def test_indirme_izinli_sunucu_ve_dogrulama(self):
+        from studio import bul
+
+        class R:
+            def __init__(s, data):
+                s.d, s.i = data, 0
+            def read(s, n):
+                b = s.d[s.i:s.i + n]
+                s.i += n
+                return b
+            def __enter__(s):
+                return s
+            def __exit__(s, *a):
+                return False
+        data = SRC["path"].read_bytes()
+        p = bul.download(self.CAND, _TD / "indirilen", opener=lambda req, timeout=30: R(data))
+        self.assertTrue(p.is_file())
+        self.assertGreater(common.probe(FF, p)["duration"], 30)
+        with self.assertRaises(RuntimeError):
+            bul.download(dict(self.CAND, url="https://evil.example.com/x.mp4"), _TD / "indirilen")
+        with self.assertRaises(RuntimeError):                            # video olmayan dosya reddedilir
+            bul.download(dict(self.CAND, id="bozuk"), _TD / "indirilen", opener=lambda req, timeout=30: R(b"bu video degil" * 100))
+
+    def test_onay_olmadan_indirme_baslamaz_onayla_baslar(self):
+        import time
+        from studio import bul, pipeline
+        st = pipeline.Studio()
+        with mock.patch.object(bul, "search", return_value=([dict(self.CAND)], [])), \
+                mock.patch.object(bul, "download", side_effect=AssertionError("onaysiz indirme")) as dl:
+            st.restore_find_async("rust")
+            for _ in range(100):
+                time.sleep(0.1)
+                if not st.busy and st.rfound:
+                    break
+            self.assertEqual(len(st.rfound), 1)
+            dl.assert_not_called()
+        self.assertIn("Önce", st.restore_fetch_async([]))                  # secim yoksa hicbir sey indirilmez
+        self.assertIn("Önce", st.restore_fetch_async([5]))
+
+    def test_sesli_arac_yonlendirme(self):
+        from studio import voice
+        with mock.patch.object(voice.STUDIO, "restore_find_async", return_value="aranıyor") as f, \
+                mock.patch.object(voice.STUDIO, "restore_fetch_async", return_value="indiriliyor") as g, \
+                mock.patch.object(voice, "_open_ui"), mock.patch.object(voice, "_clipboard_is_video", return_value=False), \
+                mock.patch.object(voice.STUDIO, "video", None):
+            self.assertEqual(voice.studio_restore(topic="pas"), "aranıyor")      # video yok -> kendisi arar
+            f.assert_called_once()
+            self.assertEqual(voice.studio_restore(get="1, 2"), "indiriliyor")
+            g.assert_called_once_with([1, 2])
+            self.assertEqual(voice.studio_restore(find=True), "aranıyor")
+
+    def test_kaynak_lisans_dosyasi(self):
+        rs = restorasyon.RestoreSettings()
+        a = {"v": 1, "mode": "restore", "video": str(SRC["path"]), "name": "k", "key": SRC["key"], "info": SRC["info"],
+             "scene": SRC["scene"], "plan": json.loads(json.dumps(SRC["plan"])), "gemini": "kapalı"}
+        res = restorasyon.render(a, rs, folder=_TD / "lisansli", credit="baslik — yazar — Pixabay — lisans — url")
+        self.assertIn("lisans", (_TD / "lisansli" / "kaynaklar.txt").read_text(encoding="utf-8"))
+        self.assertTrue(any("Kaynak/lisans" in n for n in res["notes"]))
+
+
 if __name__ == "__main__":
     unittest.main()

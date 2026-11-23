@@ -78,7 +78,8 @@ def choose_layout(feat: dict, W0: int, H0: int, force: str = "auto") -> dict:
     c0, c1 = fit_c(cx_path[0]), fit_c(cx_path[1])
     if abs(c1 - c0) < 0.03:                                                 # kucuk fark: sabit kadraj (titremesin)
         c0 = c1 = fit_c(feat["center"][0])
-    inside = (not act) or need <= win or (c0 - win / 2 <= box[0] + 0.005 and c0 + win / 2 >= box[2] - 0.005)
+    # yakin cekimde (el/alet kareyi dolduruyor) hicbir pencere sigdiramaz: pencerenin %25'i kadar tasma "sigiyor" sayilir
+    inside = (not act) or need <= win * 1.25 or (c0 - win / 2 <= box[0] + 0.005 and c0 + win / 2 >= box[2] - 0.005)
     reason = {"fill": "9:16 kırpma", "wide": "4:5 pencere + bulanık zemin"}[lay]
     if not inside:
         reason += " (eylem kutusu tam sığmıyor)"
@@ -193,7 +194,10 @@ def plan(analysis: dict, data: "sahne.Data", o: Optional[StoryOptions] = None) -
     res_run = None
     tail = [c for c in idles if c["e"] >= D - 0.35 * max(D, 1) and c["sharp"] >= 0.3 and c["s"] > first["s"]]
     if tail:
-        res_run = tail[-1]
+        # sonuc: sonda kararli, yeterince uzun (>=2,5 sn) en son bekleme araligi; yoksa en uzunu. (Video sonu cogu zaman kisa
+        # bir "izlediginiz icin tesekkurler/abone ol" karti olur: kisa son aralik yerine uzun kararli sahne tercih edilir.)
+        long_ok = [c for c in tail if c["dur"] >= 2.5]
+        res_run = long_ok[-1] if long_ok else max(tail, key=lambda c: c["dur"])
     elif acts[-1]["e"] >= D * 0.7:
         res_run = acts[-1]
     res_win = None
