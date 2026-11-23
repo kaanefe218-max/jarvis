@@ -73,6 +73,15 @@ def studio_make(source: str = "", count: int = 0, **_) -> str:
     return STUDIO.make_async(src, count=int(count) if count else None)
 
 
+def studio_restore(source: str = "", topic: str = "", **_) -> str:
+    """Restorasyon/ASMR modu: konuşmasız işlem videosundan yerel (ücretsiz) kurgu + Shorts."""
+    src = _source(source)
+    if not src:
+        return _need_source()
+    _open_ui()
+    return STUDIO.restore_make_async(src, topic=(topic or None))
+
+
 def studio_render(ids: str = "", **_) -> str:
     nums = [int(x) for x in re.findall(r"\d+", str(ids))] if ids else None
     return STUDIO.render_async(nums or None)
@@ -148,6 +157,10 @@ DECLARATIONS = [
                      "(altyazı, kadraj, başlık dahil). Masaüstü/shorts'a kaydeder, hiçbir şey yüklemez."),
      "parameters": {"type": "OBJECT", "properties": {
          "source": {"type": "STRING"}, "count": {"type": "INTEGER"}}}},
+    {"name": "studio_restore",
+     "description": ("Restorasyon / satisfying / ASMR (konuşmasız işlem) videosundan yerel analiz ve kurguyla Shorts hazırlar; "
+                     "konuşmalı videolar için studio_make."),
+     "parameters": {"type": "OBJECT", "properties": {"source": {"type": "STRING"}, "topic": {"type": "STRING"}}}},
     {"name": "studio_render",
      "description": "Analiz edilmiş videodan seçilen (ids, örn. '1,3') ya da tüm bölümleri Shorts'a çevirir.",
      "parameters": {"type": "OBJECT", "properties": {"ids": {"type": "STRING"}}}},
@@ -170,7 +183,7 @@ DECLARATIONS = [
      "parameters": {"type": "OBJECT", "properties": {}}},
 ]
 
-HANDLERS = {"studio_analyze": studio_analyze, "studio_make": studio_make, "studio_render": studio_render,
+HANDLERS = {"studio_restore": studio_restore, "studio_analyze": studio_analyze, "studio_make": studio_make, "studio_render": studio_render,
             "studio_captions": studio_captions, "studio_settings": studio_settings,
             "studio_status": studio_status, "studio_cancel": studio_cancel, "studio_open": studio_open,
             "studio_open_folder": studio_open_folder}

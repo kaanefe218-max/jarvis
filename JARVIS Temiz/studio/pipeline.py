@@ -34,7 +34,7 @@ class Settings:
     layout: str = "auto"
     caption_style: str = "vurgu"
     captions: bool = True
-    zoom: bool = True
+    zoom: bool = False              # otomatik zoom varsayilan KAPALI (nabiz gibi yakinlas-uzaklas rahatsiz ediyordu)
     remove_silence: bool = True
     show_title: bool = True
     language: str = ""              # "" = otomatik
@@ -231,6 +231,12 @@ class Studio:
         self.progress: Optional[common.Progress] = None
         self.notifier: Optional[Callable[[str], None]] = None   # JARVIS'e (ve sesle) haber verir
         self.version = 0     # arayuz degisiklik algilar
+        # restorasyon / ASMR modu (konusmasiz kaynaklar; yerel analiz) -- bkz. restorasyon.py
+        from .restorasyon import RestoreSettings
+        self.rsettings = RestoreSettings()
+        self.ranalysis: Optional[dict] = None
+        self.rresults: list[dict] = []
+        self.rfolder: Optional[str] = None
 
     # -- yardimcilar
     def _bump(self) -> None:
@@ -394,6 +400,95 @@ class Studio:
             return f"Shorts {mid} güncellendi."
         r = self._run(job, "Yeniden oluşturma")
         return r or f"Shorts {mid} yeniden oluşturuluyor."
+
+    # -- restorasyon / ASMR modu
+    def restore_analyze_async(self, src: Optional[str] = None, **opts) -> str:
+        """Sahne analizi + kurgu plani (konusma gerekmez, yerel). Render yapmaz; plan onizlemede duzenlenebilir."""
+        from . import restorasyon
+        src = src or self.video
+        if not src:
+            return "Önce bir video (ya da önce–sonra için fotoğraflar) seç."
+        rs = self._rs(**opts)
+
+        def job(prog: common.Progress) -> str:
+            a = restorasyon.analyze(src, rs, prog)
+            with self.lock:
+                self.ranalysis, self.rresults, self.rfolder = a, [], None
+                if a.get("video"):
+                    self.video = a["video"]
+            p = a["plan"]
+            miss = f" Eksik: {p['missing'][0]}" if p.get("missing") else ""
+            return f"Kurgu planı hazır: {len(p['clips'])} kesit, {p['total']} sn.{miss}"
+        r = self._run(job, "Restorasyon analizi")
+        return r or "Videoyu sahnelere ayırıp kurgu planı çıkarıyorum; bitince haber veririm."
+
+    def restore_replan(self, **opts) -> str:
+        from . import restorasyon
+        if not self.ranalysis:
+            return "Önce videoyu analiz et."
+        rs = self._rs(**opts)
+        restorasyon.replan(self.ranalysis, rs)
+        self.rresults = []
+        self._bump()
+        return f"Plan yeniden kuruldu: {len(self.ranalysis['plan']['clips'])} kesit, {self.ranalysis['plan']['total']} sn."
+
+    def restore_edit_clip(self, clip_id: int, **ch) -> str:
+        from . import restorasyon
+        if not self.ranalysis:
+            return "Önce videoyu analiz et."
+        try:
+            restorasyon.apply_clip_edit(self.ranalysis["plan"], clip_id, **ch)
+        except RuntimeError as exc:
+            return str(exc)
+        self._bump()
+        return f"Kesit {clip_id} güncellendi; yeniden oluştur dediğinde yalnız değişen kesit yeniden üretilir."
+
+    def restore_render_async(self, **opts) -> str:
+        from . import restorasyon
+        if not self.ranalysis:
+            return "Önce videoyu analiz etmem gerekiyor."
+        rs = self._rs(**opts)
+        a = self.ranalysis
+
+        def job(prog: common.Progress) -> str:
+            res = restorasyon.render(a, rs, prog, Path(self.rfolder) if self.rfolder and Path(self.rfolder).is_dir() else None)
+            with self.lock:
+                self.rresults, self.rfolder = res["results"], res["folder"]
+            bad = [r for r in res["results"] if not r["qc"]["ok"]]
+            tail = " Kontrolde sorun çıktı; restorasyon_ozeti.txt'ye bak." if bad else " Kalite kontrolden geçti."
+            return f"{len(res['results'])} Shorts sürümü hazır (masaüstü/shorts).{tail}"
+        r = self._run(job, "Restorasyon Shorts")
+        return r or "Shorts'u hazırlıyorum; bitince haber veririm."
+
+    def restore_make_async(self, src: Optional[str] = None, **opts) -> str:
+        """Analiz + plan + render + kalite kontrol (tam otomatik, yerel)."""
+        from . import restorasyon
+        src = src or self.video
+        if not src:
+            return "Önce bir video (ya da önce–sonra için fotoğraflar) seç."
+        rs = self._rs(**opts)
+
+        def job(prog: common.Progress) -> str:
+            a = restorasyon.analyze(src, rs, prog)
+            with self.lock:
+                self.ranalysis, self.rresults = a, []
+                if a.get("video"):
+                    self.video = a["video"]
+            res = restorasyon.render(a, rs, prog)
+            with self.lock:
+                self.rresults, self.rfolder = res["results"], res["folder"]
+            bad = [r for r in res["results"] if not r["qc"]["ok"]]
+            return (f"{len(res['results'])} Shorts sürümü hazır (masaüstü/shorts)."
+                    + (" Kontrolde sorun çıktı; restorasyon_ozeti.txt'ye bak." if bad else " Kalite kontrolden geçti."))
+        r = self._run(job, "Restorasyon Shorts")
+        return r or "Videoyu analiz edip Shorts'u hazırlıyorum; bitince haber veririm."
+
+    def _rs(self, **opts):
+        from dataclasses import fields
+        names = {f.name for f in fields(self.rsettings)}
+        st = type(self.rsettings)(**{**asdict(self.rsettings), **{k: v for k, v in opts.items() if v is not None and k in names}})
+        self.rsettings = st
+        return st
 
     def cancel(self) -> str:
         with self.lock:

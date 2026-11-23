@@ -18,3 +18,7 @@
 | 14 | Otonom görev motoru yalnız beyaz listeli, salt-okunur/yerel-not araçlarıyla çalışır; tek seferlik plan (sonuca göre yeniden planlama yok) | Tasarım kararı (güvenlik) | T8b |
 | 15 | `jarvis.py` 2300+ satır (Core+App tek dosya) | Teknik borç | Çalışan kod; bölmek ses altyapısını riske atar → ertelendi |
 | 12 | PySceneDetect 12 dk videoda 14+ dk | Kullanılmıyor | Kendi hafif sahne farkımız |
+| 17 | Restorasyon modu gerçek restorasyon görüntüsünde doğrulanmadı (yalnız sentetik + gerçek ama restorasyon olmayan videolar) | Açık | `JARVIS_NEXT_TASKS.md` |
+| 18 | Anlatım TTS: yerelde yalnız Windows Zira (robotik), ticari kullanım koşulu doğrulanamadı; Edge çevrimiçi | Karar: önerilen yol kendi kayıt | Kokoro kurulumu onay bekliyor |
+| 19 | `test_panel.Esdeger.test_arka_planda_cok_gorev` zamanlama testi kırmızı (değişikliklerden önce de) | Açık | Studio ile ilgisiz |
+

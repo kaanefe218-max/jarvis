@@ -16,6 +16,7 @@ from typing import Optional
 
 from . import common
 from .pipeline import STUDIO, Studio, out_root
+from .ui_restore import RestoreMixin
 
 BG, PANEL, PANEL2, LINE = "#05090d", "#0a141b", "#0e1c25", "#16303b"
 CYAN, GOLD, TEXT, DIM, GOOD, BAD = "#5dddef", "#ffc400", "#e5eef5", "#7a97a3", "#4be3a0", "#ff6b7a"
@@ -26,6 +27,7 @@ LAYOUTS = {"Otomatik": "auto", "Yüz takipli": "face", "Tam kare": "fit"}
 STYLES = {"Vurgu (sarı kelime)": "vurgu", "Klasik": "klasik", "Kutu": "kutu"}
 LANGS = {"Otomatik": "", "Türkçe": "tr", "English": "en"}
 LLMS = {"Gemini (otomatik)": "auto", "Kapalı (sadece sezgisel)": "off"}
+MODES = {"Restorasyon / ASMR (yerel, konuşmasız)": "restore", "Konuşma / röportaj (Gemini destekli)": "talk"}
 
 
 def fmt_t(s: float) -> str:
@@ -44,6 +46,7 @@ class Player:
         self.playing = False
         self.photo = None
         self.job = None
+        self.crop = None          # (x0, x1) kaynak genisliginin orani: Shorts'a girecek alan cercevesi
 
     def _frame_to_photo(self, bgr):
         import cv2
@@ -55,13 +58,18 @@ class Player:
         im = Image.fromarray(cv2.cvtColor(cv2.resize(bgr, (nw, nh), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB))
         canvas_im = Image.new("RGB", (PW, PH), (3, 8, 12))
         canvas_im.paste(im, ((PW - nw) // 2, (PH - nh) // 2))
+        if self.crop:
+            from PIL import ImageDraw
+            ox, oy = (PW - nw) // 2, (PH - nh) // 2
+            ImageDraw.Draw(canvas_im).rectangle([ox + self.crop[0] * nw, oy, ox + self.crop[1] * nw, oy + nh - 1],
+                                                outline=(255, 196, 0), width=2)
         return ImageTk.PhotoImage(canvas_im)
 
-    def show(self, path: str, t0: float = 0.0, t1: float = 1e9) -> None:
+    def show(self, path: str, t0: float = 0.0, t1: float = 1e9, crop=None) -> None:
         import cv2
 
         self.stop()
-        self.path, self.t0, self.t1 = path, t0, t1
+        self.path, self.t0, self.t1, self.crop = path, t0, t1, crop
         try:
             if self.cap is not None:
                 self.cap.release()
@@ -121,7 +129,7 @@ class Player:
             self.cap = None
 
 
-class StudioWindow:
+class StudioWindow(RestoreMixin):
     def __init__(self, root: tk.Misc, studio: Studio = STUDIO) -> None:
         self.root, self.studio = root, studio
         self.win = tk.Toplevel(root)
@@ -143,6 +151,7 @@ class StudioWindow:
         self.cards: dict[int, dict] = {}
         self.sel = tk.IntVar(value=0)
         self.checks: dict[int, tk.BooleanVar] = {}
+        self.rvars: dict[int, dict] = {}
         self.player: Optional[Player] = None
         self._style()
         self._build()
@@ -206,10 +215,16 @@ class StudioWindow:
         self.tl.pack(fill="x", padx=18, pady=(10, 14))
         self.tl.bind("<Button-1>", self._tl_click)
         self.tl.bind("<Configure>", lambda e: self._draw_timeline())
+        self._apply_mode()
 
     def _build_left(self, p: tk.Frame) -> None:
         pad = dict(padx=16)
-        self._label(p, "KAYNAK", 9, DIM, True).pack(anchor="w", pady=(14, 4), **pad)
+        self._label(p, "MOD", 9, DIM, True).pack(anchor="w", pady=(14, 4), **pad)
+        self.v_mode = tk.StringVar(value=next(k for k, v in MODES.items() if v == "restore"))
+        mc = ttk.Combobox(p, textvariable=self.v_mode, values=list(MODES), state="readonly")
+        mc.pack(fill="x", **pad)
+        mc.bind("<<ComboboxSelected>>", lambda e: self._apply_mode())
+        self._label(p, "KAYNAK", 9, DIM, True).pack(anchor="w", pady=(10, 4), **pad)
         self.src = tk.StringVar(value=self.studio.video or "")
         e = tk.Entry(p, textvariable=self.src, bg=PANEL2, fg=TEXT, insertbackground=TEXT, relief="flat",
                      font=("Consolas", 10), highlightthickness=1, highlightbackground=LINE, highlightcolor=CYAN)
@@ -232,8 +247,11 @@ class StudioWindow:
         self.btn_cancel = self._button(p, "İptal", self._cancel)
         self.btn_cancel.pack(anchor="w", **pad)
 
-        self._label(p, "AYARLAR", 9, DIM, True).pack(anchor="w", pady=(14, 4), **pad)
-        g = tk.Frame(p, bg=PANEL)
+        self.talk_set = tk.Frame(p, bg=PANEL)
+        self.rest_set = tk.Frame(p, bg=PANEL)
+        self._build_restore_settings(self.rest_set, F, PANEL, PANEL2, LINE, TEXT, DIM, GOLD)
+        self._label(self.talk_set, "AYARLAR", 9, DIM, True).pack(anchor="w", pady=(14, 4), **pad)
+        g = tk.Frame(self.talk_set, bg=PANEL)
         g.pack(fill="x", **pad)
         g.columnconfigure(1, weight=1)
 
@@ -259,7 +277,7 @@ class StudioWindow:
         combo(4, "Altyazı stili", self.v_style, STYLES)
         combo(5, "Kadraj", self.v_layout, LAYOUTS)
         combo(6, "Yapay zekâ", self.v_llm, LLMS)
-        self.v_caps, self.v_zoom = tk.BooleanVar(value=True), tk.BooleanVar(value=True)
+        self.v_caps, self.v_zoom = tk.BooleanVar(value=True), tk.BooleanVar(value=False)
         self.v_sil, self.v_title = tk.BooleanVar(value=True), tk.BooleanVar(value=True)
         for i, (t, v) in enumerate([("Altyazı", self.v_caps), ("Akıllı zoom", self.v_zoom),
                                     ("Sessizlik kırp", self.v_sil), ("Başlık göster", self.v_title)]):
@@ -267,10 +285,31 @@ class StudioWindow:
                            activeforeground=CYAN, font=(F, 10), anchor="w").grid(row=7 + i // 2, column=i % 2,
                                                                                   sticky="w")
 
+    def _mode(self) -> str:
+        return MODES.get(self.v_mode.get(), "restore")
+
+    def _apply_mode(self) -> None:
+        restore = self._mode() == "restore"
+        self.talk_set.pack_forget()
+        self.rest_set.pack_forget()
+        (self.rest_set if restore else self.talk_set).pack(fill="x")
+        self.btn_analyze.configure(text="ANALİZ ET  (sahneler + kurgu planı)" if restore else "ANALİZ ET  (en iyi anları bul)")
+        self.btn_auto.configure(text="TAM OTOMATİK  (plan + Shorts)" if restore else "TAM OTOMATİK  (analiz + Shorts)")
+        self.btn_render.configure(text="PLANI SHORTS YAP" if restore else "SEÇİLENLERİ SHORTS YAP")
+        if hasattr(self, "edit_box"):
+            if restore:
+                self.edit_box.pack_forget()
+            else:
+                self.edit_box.pack(fill="x")
+        self.aid = None             # kartlar yeniden kurulsun
+        if hasattr(self, "empty_title"):
+            self.empty_title.set("KURGU PLANI (kesitler)" if restore else "BULUNAN ÖNEMLİ ANLAR")
+
     def _build_mid(self, p: tk.Frame) -> None:
         top = tk.Frame(p, bg=PANEL)
         top.pack(fill="x", padx=16, pady=(14, 6))
-        self._label(top, "BULUNAN ÖNEMLİ ANLAR", 9, DIM, True).pack(side="left")
+        self.empty_title = tk.StringVar(value="KURGU PLANI (kesitler)")
+        self._label(top, "", 9, DIM, True, textvariable=self.empty_title).pack(side="left")
         self.info = tk.StringVar(value="")
         self._label(top, "", textvariable=self.info, color=DIM, size=9).pack(side="right")
         wrap = tk.Frame(p, bg=PANEL)
@@ -303,11 +342,12 @@ class StudioWindow:
         self.q = tk.StringVar(value="")
         self._label(p, "", textvariable=self.q, wraplength=296, justify="left", size=9, color=DIM).pack(
             anchor="w", padx=16, pady=(8, 2))
-        self._label(p, "ALTYAZI METNİ (düzenle)", 9, DIM, True).pack(anchor="w", padx=16, pady=(4, 3))
-        self.txt = tk.Text(p, height=4, wrap="word", bg=PANEL2, fg=TEXT, insertbackground=TEXT, relief="flat",
+        self.edit_box = tk.Frame(p, bg=PANEL)
+        self._label(self.edit_box, "ALTYAZI METNİ (düzenle)", 9, DIM, True).pack(anchor="w", padx=16, pady=(4, 3))
+        self.txt = tk.Text(self.edit_box, height=4, wrap="word", bg=PANEL2, fg=TEXT, insertbackground=TEXT, relief="flat",
                            font=(F, 10), highlightthickness=1, highlightbackground=LINE, highlightcolor=CYAN)
         self.txt.pack(fill="x", padx=16)
-        self._button(p, "Altyazıyı uygula, klibi yeniden oluştur", self._rerender).pack(fill="x", padx=16, pady=6)
+        self._button(self.edit_box, "Altyazıyı uygula, klibi yeniden oluştur", self._rerender).pack(fill="x", padx=16, pady=6)
 
     # ------------------------------------------------------------------ ayarlar
     def _load_settings(self) -> None:
@@ -358,6 +398,11 @@ class StudioWindow:
         if not src:
             self.stage.set("Önce bir video seç ya da YouTube linki yapıştır.")
             return
+        if self._mode() == "restore":
+            msg = self.studio.restore_analyze_async(src, **self._ropts())
+            if msg and not msg.startswith("Videoyu"):
+                self.stage.set(msg)
+            return
         msg = self.studio.analyze_async(src, **self._opts())
         if msg and not msg.startswith("Videoyu"):
             self.stage.set(msg)
@@ -367,6 +412,11 @@ class StudioWindow:
         if not src:
             self.stage.set("Önce bir video seç ya da YouTube linki yapıştır.")
             return
+        if self._mode() == "restore":
+            msg = self.studio.restore_make_async(src, **self._ropts())
+            if msg and "hazırlıyorum" not in msg:
+                self.stage.set(msg)
+            return
         msg = self.studio.make_async(src, **self._opts())
         if msg and "başladım" not in msg and "hazırlıyorum" not in msg:
             self.stage.set(msg)
@@ -375,6 +425,16 @@ class StudioWindow:
         return [i for i, v in self.checks.items() if v.get()]
 
     def _render(self) -> None:
+        if self._mode() == "restore":
+            if not self.studio.ranalysis:
+                self.stage.set("Önce ANALİZ ET'e bas.")
+                return
+            for cid in list(self.rvars):                  # kart ayarlarını (kutu, kadraj, yazı) plana yaz
+                self._r_apply(cid)
+            msg = self.studio.restore_render_async(**self._ropts())
+            if msg:
+                self.stage.set(msg)
+            return
         ids = self._selected_ids()
         if not ids:
             self.stage.set("Önce en az bir an seç (kartların solundaki kutu).")
@@ -392,13 +452,21 @@ class StudioWindow:
         self.stage.set(self.studio.cancel())
 
     def _open_folder(self) -> None:
-        f = Path(self.studio.folder) if self.studio.folder and Path(self.studio.folder).is_dir() else out_root()
+        fol = self.studio.rfolder if self._mode() == "restore" else self.studio.folder
+        f = Path(fol) if fol and Path(fol).is_dir() else out_root()
         os.startfile(str(f))  # type: ignore[attr-defined]
 
     def _result(self, mid: int) -> Optional[dict]:
         return next((r for r in self.studio.results if r["id"] == mid), None)
 
     def _open_file(self) -> None:
+        if self._mode() == "restore":
+            r = next((x for x in self.studio.rresults if Path(x["file"]).is_file()), None)
+            if r:
+                os.startfile(r["file"])  # type: ignore[attr-defined]
+            else:
+                self.stage.set("Henüz Shorts üretilmedi.")
+            return
         r = self._result(self.sel.get())
         if r and Path(r["file"]).is_file():
             os.startfile(r["file"])  # type: ignore[attr-defined]
@@ -407,6 +475,8 @@ class StudioWindow:
 
     # ------------------------------------------------------------------ kartlar
     def _rebuild(self) -> None:
+        if self._mode() == "restore":
+            return self._rebuild_restore()
         for c in list(self.inner.winfo_children()):
             c.destroy()
         self.cards.clear()
@@ -484,6 +554,8 @@ class StudioWindow:
     def _draw_timeline(self) -> None:
         c = self.tl
         c.delete("all")
+        if self._mode() == "restore":
+            return self._draw_timeline_restore()
         a = self.studio.analysis
         W, H = max(c.winfo_width(), 200), 84
         if not a:
@@ -511,6 +583,16 @@ class StudioWindow:
                       anchor="n", font=(F, 8))
 
     def _tl_click(self, e) -> None:
+        if self._mode() == "restore":
+            ra = self.studio.ranalysis
+            if ra and not ra.get("photo_only") and ra["plan"]["clips"]:
+                W = max(self.tl.winfo_width(), 200)
+                t = (e.x - 12) / max(1, W - 24) * ra["info"]["duration"]
+                best = min((c for c in ra["plan"]["clips"] if not c.get("photo")),
+                           key=lambda c: abs((c["s"] + c["e"]) / 2 - t), default=None)
+                if best:
+                    self._rselect(best["id"])
+            return
         a = self.studio.analysis
         if not a:
             return
@@ -533,11 +615,21 @@ class StudioWindow:
             for b in (self.btn_analyze, self.btn_auto, self.btn_render):
                 b.configure(state="disabled" if busy else "normal")
             self.btn_cancel.configure(state="normal" if busy else "disabled")
-            aid = id(st.analysis) if st.analysis else None
+            cur = st.ranalysis if self._mode() == "restore" else st.analysis
+            aid = id(cur) if cur else None
             if aid != self.aid:
                 self.aid = aid
                 self._rebuild()
-            if st.version != self.ver:
+            if st.version != self.ver and self._mode() == "restore":
+                self.ver = st.version
+                if self.cards and not busy and self.studio.rresults:
+                    q = self.studio.rresults[0]["qc"]
+                    self.q.set(f"{len(self.studio.rresults)} sürüm hazır · "
+                               + ("kontrol geçti" if q["ok"] else "SORUN: " + "; ".join(q["sorunlar"][:2]))
+                               + (" · " + q["uyarilar"][0] if q["uyarilar"] else ""))
+                if st.video and not self.src.get():
+                    self.src.set(st.video)
+            elif st.version != self.ver:
                 self.ver = st.version
                 for mid, c in self.cards.items():
                     r = self._result(mid)

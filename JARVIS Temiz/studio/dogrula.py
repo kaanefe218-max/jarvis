@@ -21,7 +21,8 @@ def _ff(ffmpeg: str, args: list[str], timeout: int = 60) -> str:
     return r.stderr or ""
 
 
-def verify_output(path, ffmpeg: Optional[str] = None, max_len: float = 60.0, min_len: float = 3.0) -> dict:
+def verify_output(path, ffmpeg: Optional[str] = None, max_len: float = 60.0, min_len: float = 3.0,
+                  min_bytes: int = MIN_BYTES) -> dict:
     """Doner: {"ok": bool, "sorunlar": [str], "bilgi": {...}}. `ok` yalniz KRITIK sorun yoksa True."""
     path = Path(path)
     issues: list[str] = []
@@ -30,7 +31,7 @@ def verify_output(path, ffmpeg: Optional[str] = None, max_len: float = 60.0, min
     if not path.is_file():
         return {"ok": False, "sorunlar": ["Çıktı dosyası bulunamadı."], "bilgi": {}}
     info["bayt"] = path.stat().st_size
-    if info["bayt"] < MIN_BYTES:
+    if info["bayt"] < min_bytes:
         return {"ok": False, "sorunlar": [f"Çıktı dosyası çok küçük ({info['bayt']} bayt); bozuk olabilir."], "bilgi": info}
     ffmpeg = ffmpeg or common.find_ffmpeg()
     try:

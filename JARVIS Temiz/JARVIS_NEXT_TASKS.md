@@ -35,3 +35,10 @@ Durum: `[ ]` bekliyor · `[~]` sürüyor · `[x]` bitti · `[!]` engelli/onay be
 - Pipecat/OpenVoiceOS tarzı yerel VAD/turn-detection: Gemini Live'a dokunma kuralı nedeniyle yalnızca ölçüm amaçlı incelenir
 - Playwright ile tarayıcı otomasyonu: PC kontrolü zaten Chrome kısayolları kullanıyor; yeni ağır bağımlılık → şimdilik yok
 - LangGraph/Agent Zero: otonom görev motoru için mimari ilham (kendi küçük planlayıcımız; bağımlılık eklenmez)
+
+## Studio Restorasyon / ASMR (2026-11-23) — açık işler
+- [ ] **Gerçek restorasyon videosuyla doğrulama** (kullanım hakkı olan 1-2 klip): sahne ayrımı, kadraj kutusu, açılış/sonuç seçimi ve ASMR ses işleme ancak gerçek görüntüde kanıtlanır; eşikler (`sahne.derive`: `act_thr`, `jitter_thr`, `blur_rel<0.45`) buna göre ayarlanır
+- [ ] Doğal İngilizce yerel TTS: Kokoro-82M ağırlıkları HF önbelleğinde (Apache-2.0) ama `torch`/`kokoro` kurulu değil; kurulum onayı gerekir. O zamana kadar anlatım için kendi kaydını kullan (Windows SAPI/Zira robotik)
+- [!] Gemini görüntü denetimi (`gozlem.py`) varsayılan kapalı: ücretsiz olup olmadığı API'den doğrulanamıyor; açmak kullanıcı kararı
+- [ ] Önizlemede kesit oynatma (sessiz kaynak aralığı + kadraj çerçevesi var; Shorts çıktısını kesit kesit oynatma yok)
+- [ ] Önceki test kırığı: `test_panel.Esdeger.test_arka_planda_cok_gorev` (zamanlama; HEAD'de de kırmızı) — görev süresi/panel açılış süresi dengesi
