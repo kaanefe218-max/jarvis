@@ -29,9 +29,12 @@ W, H, FPS = 1080, 1920, 30
 MIN_SEC, MAX_SEC, DEFAULT_SEC = 15, 90, 40
 KB_PAD = 1.42                      # Ken Burns icin fotografin kadrajdan fazla buyuk olma orani (genis kamera hareketi icin)
 # Kamera hareketleri (sahne sirasina gore doner): (zoom baslangic, zoom bitis, yatay kayma, dikey kayma)
-CAMERA_MOVES = ((1.0, 1.30, 0.0, 0.0), (1.28, 1.0, 1.0, 0.0), (1.0, 1.26, -1.0, -0.6), (1.26, 1.0, 0.0, 1.0),
-                (1.0, 1.30, 1.0, 0.0), (1.05, 1.28, 0.0, -1.0))
-BEAT_PUNCH = 0.055                 # her altyazi parcasinin basinda kisa yakinlasma vurusu (kadrajin %5,5'i)
+# (2026-11-23 "hizli hizli yakinlasip uzaklasiyor" geri bildirimi: eskiden %26-30 zoom + her altyazida %5,5 vurus + titreme = nabiz gibi
+# titriyordu. Belgesel/Ken Burns kurali: yavas, yumusak (ease), tek yonlu hareket; hiz sahne uzunluguna gore sabit kalir.)
+CAMERA_MOVES = ((1.0, 1.15, 0.0, 0.0), (1.14, 1.0, 1.0, 0.0), (1.0, 1.13, -1.0, -0.6), (1.13, 1.0, 0.0, 1.0),
+                (1.0, 1.15, 1.0, 0.0), (1.03, 1.16, 0.0, -1.0))
+BEAT_PUNCH = 0.012                 # altyazi parcasinin basinda cok hafif nefes (kadrajin %1,2'si, yavasca soner)
+PUNCH_DECAY = 0.30                 # vurusun sonme suresi (sn)
 TRANSITION = 0.4                   # sahne gecis suresi (sn)
 TRANSITIONS = ("push", "zoom", "wipe", "fade")
 
@@ -243,7 +246,9 @@ KURALLAR:
 - Kisa cumleler, dogal ve akici Turkce. Seslendirilecegi icin emoji, madde isareti, parantez kullanma.
 - GERCEKLIK (kesin): yalniz bilimsel/tarihsel olarak kabul gormus bilgileri yaz. Komplo teorisi, "gizli giris", "kayip medeniyet",
   dogrulanmamis ya da tartismali iddia ve uydurma rakam YAZMA; emin olmadigin cumleyi hic yazma. Merak uyandir ama YANILTMA
-  (kanca gercek ve sasirtici bir bilgiyle olsun).
+  (kanca gercek ve sasirtici bir bilgiyle olsun). "Dunyanin en buyugu/ilk/tek" gibi ustunluk iddialarini yalniz %100 eminsen
+  yaz (ornek hata: Vostok "dunyanin en buyuk golu" DEGIL, en buyuk buzul alti goller arasinda); emin degilsen "en buyuklerinden"
+  gibi guvenli soyle ya da cikar. "Devasa", "binlerce" gibi olculeri abartma.
 - Bilgi dogru olsun; finans/saglik konularinda kesin vaat verme, uydurma istatistik verme.
 - Sonda akilda kalan bir kapanis ve kisa bir takip/yorum/gonderme cagrisi olsun.
 - {lo_hi[0]} ile {lo_hi[1]} arasi sahne yaz. Her sahnenin "ekran" alani ekranda buyuk yazacak 1-4 kelimelik baslik.
@@ -255,7 +260,7 @@ KURALLAR:
 
 {viral_rules}
 SADECE asagidaki JSON'u yaz, baska hicbir sey yazma:
-{{"baslik": "en fazla 60 karakter, merak uyandiran baslik",
+{{"baslik": "en fazla 60 karakter, merak uyandiran baslik; konuyla ve sahnelerle birebir uyumlu olsun (Antarktika=GUNEY, yanlis yon/yer yazma); Turkce karakterleri (ç ğ ı ö ş ü İ) DOGRU yaz, ASCII'ye cevirme",
  "sahneler": [{{"metin": "seslendirilecek cumle(ler)", "ekran": "KISA BASLIK", "emoji": "💡", "foto": "coffee beans"}}],
  "aciklama": "1-2 cumlelik video aciklamasi",
  "hashtagler": ["#reels", "#..."]}}
@@ -843,8 +848,8 @@ class Renderer:
         if moving:
             i = bisect.bisect_right(self.starts, t) - 1
             if 0 <= i < len(self.starts):
-                z *= 1.0 + BEAT_PUNCH * math.exp(-(t - self.starts[i]) / 0.13)       # vurus
-            sway_x, sway_y = 9.0 * math.sin(t * 1.9 + j), 7.0 * math.sin(t * 1.4 + 2 * j)
+                z *= 1.0 + BEAT_PUNCH * math.exp(-(t - self.starts[i]) / PUNCH_DECAY)       # hafif nefes
+            sway_x, sway_y = 4.0 * math.sin(t * 0.8 + j), 3.0 * math.sin(t * 0.6 + 2 * j)   # yavas, belli belirsiz el hissi
         ww, hh = min(W * KB_PAD / z, float(im.width)), min(H * KB_PAD / z, float(im.height))   # yuvarlama tasmasin
         fx, fy = (sp.get("focus") or (0.5, 0.5))
         # pencere ana ozneye (Gemini'nin verdigi odak) ortalanir; kayma, pencerenin goruntu icinde kalacagi kadar

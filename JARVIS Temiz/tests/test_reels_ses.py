@@ -198,6 +198,122 @@ class Anlatim(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 reels_ses.gemini_tts_clip("Bu bir deneme cümlesidir", "bilgi", "Puck", "k", models=["m-yok-1"])
 
+    B_SC = [{"text": "Bir iki üç dört"}, {"text": "Beş altı yedi sekiz dokuz?"}, {"text": "On on bir."}]
+
+    @classmethod
+    def _rec(cls, scramble=False):
+        """Sahte whisper cikisi: sahne icinde 0,4 sn/kelime, sahneler arasi 0,4 sn sessizlik."""
+        rec, t = [], 0.1
+        for sc in cls.B_SC:
+            for w in sc["text"].split():
+                rec.append(("xyz" if scramble else w, t, t + 0.4))
+                t += 0.4
+            t += 0.4
+        return rec
+
+    def test_tek_istekle_tum_senaryo_okutulur_sinirlar_whisperden_bulunur(self):
+        calls = []
+        with mock.patch.object(reels_ses, "gemini_tts_clip", side_effect=lambda *a, **k: calls.append(a[0]) or tone_pcm(6.0)), \
+                mock.patch.object(reels_ses, "_asr_model", return_value=object()), \
+                mock.patch.object(reels_ses, "_recognize", return_value=self._rec()), mock.patch.object(reels_ses, "release_asr"):
+            res = reels_ses.narrate_gemini(self.B_SC, "bilgi", "Puck", "k")
+        self.assertEqual(len(calls), 1, "tum senaryo TEK istekte okutulmali (ucretsiz kota gunde 10)")
+        self.assertIn("Beş altı", calls[0])
+        self.assertIn("\n", calls[0])
+        self.assertTrue(calls[0].count(".") >= 2, "sahneler duraklama icin noktalanir")
+        self.assertEqual(res["engine"], "gemini")
+        self.assertEqual([len(w) for w in res["words"]], [4, 5, 3])
+        d = res["durations"]
+        self.assertAlmostEqual(d[0], 1.9, delta=0.02)        # (1,7 + 2,1) / 2
+        self.assertAlmostEqual(d[1], 2.4, delta=0.02)        # 4,3 - 1,9
+        self.assertGreater(d[2], 1.0)
+        import wave as _w, io as _io
+        with _w.open(_io.BytesIO(res["wav"])) as wf:
+            self.assertAlmostEqual(wf.getnframes() / SR, sum(d), delta=0.05)
+        self.assertLess(res["words"][1][0]["s"], res["words"][1][-1]["s"])
+        self.assertGreaterEqual(res["words"][1][0]["s"], d[0] - 0.01)      # 2. sahnenin kelimeleri 2. sahne icinde
+
+    def test_zayif_eslesme_sahne_sahne_yonteme_doner(self):
+        calls = []
+        with mock.patch.object(reels_ses, "gemini_tts_clip", side_effect=lambda *a, **k: calls.append(a[0]) or tone_pcm(2.0)), \
+                mock.patch.object(reels_ses, "_asr_model", return_value=object()), \
+                mock.patch.object(reels_ses, "_recognize", return_value=self._rec(scramble=True)), \
+                mock.patch.object(reels_ses, "release_asr"):
+            res = reels_ses.narrate_gemini(self.B_SC, "bilgi", "Puck", "k")
+        self.assertEqual(len(calls), 1 + 3, "tek istek + sahne basi 3 istek")
+        self.assertEqual(len(res["durations"]), 3)
+
+    def test_whisper_yoksa_tek_istek_harcanmaz(self):
+        calls = []
+        with mock.patch.object(reels_ses, "gemini_tts_clip", side_effect=lambda *a, **k: calls.append(a[0]) or tone_pcm(2.0)), \
+                mock.patch.object(reels_ses, "_asr_model", return_value=None):
+            with self.assertRaises(reels_ses.BatchUnusable):
+                reels_ses.narrate_gemini_batch(self.B_SC, "bilgi", "Puck", "k")
+        self.assertEqual(calls, [], "sinirlar bulunamayacaksa TTS istegi bosa harcanmamali")
+
+    def test_tek_istek_ortam_degiskeniyle_kapatilir(self):
+        calls = []
+        with mock.patch.object(reels_ses, "gemini_tts_clip", side_effect=lambda *a, **k: calls.append(a[0]) or tone_pcm(2.0)), \
+                mock.patch.object(reels_ses, "narrate_gemini_batch") as nb, mock.patch.dict(os.environ, {"JARVIS_REELS_TTS_BATCH": "0"}), \
+                mock.patch.object(reels_ses, "align_scene", return_value=[(0.0, 0.5)] * 5), mock.patch.object(reels_ses, "release_asr"):
+            reels_ses.narrate_gemini(self.B_SC, "bilgi", "Puck", "k")
+        nb.assert_not_called()
+        self.assertEqual(len(calls), 3)
+
+    def test_bir_sahne_cok_kisa_cikarsa_sinirlar_guvenilmez(self):
+        scenes = [{"text": "Bir"}, {"text": "iki üç dört"}]
+        rec = [("Bir", 0.10, 0.30), ("iki", 0.35, 0.80), ("üç", 0.80, 1.20), ("dört", 1.20, 1.60)]      # ilk sahne ~0,3 sn
+        with mock.patch.object(reels_ses, "gemini_tts_clip", return_value=tone_pcm(2.0)), \
+                mock.patch.object(reels_ses, "_asr_model", return_value=object()), \
+                mock.patch.object(reels_ses, "_recognize", return_value=rec), mock.patch.object(reels_ses, "release_asr"):
+            with self.assertRaises(reels_ses.BatchUnusable):
+                reels_ses.narrate_gemini_batch(scenes, "bilgi", "Puck", "k")
+
+    @staticmethod
+    def _good_reply():
+        ok = mock.MagicMock()
+        ok.candidates = [mock.MagicMock()]
+        ok.candidates[0].content.parts = [mock.MagicMock()]
+        ok.candidates[0].content.parts[0].inline_data.data = b"\x01\x00" * (SR * 3)          # 3 sn
+        return ok
+
+    def test_dakikalik_kota_beklenip_ayni_sesle_yeniden_denenir(self):
+        """Geri bildirim: 'seslendirmeyi bozmussun' = Gemini TTS 429 verince tum is Edge'e dusuyordu. Dakikalik sinirda beklenmeli."""
+        reels_ses._dead.clear()
+        calls = {"n": 0}
+
+        def fake(**kw):
+            calls["n"] += 1
+            if calls["n"] <= 2:
+                raise RuntimeError("429 RESOURCE_EXHAUSTED. Please retry in 0.2s")
+            return self._good_reply()
+        try:
+            with mock.patch("google.genai.Client") as cli, mock.patch.object(reels_ses, "_retry_delay", return_value=0.6):
+                cli.return_value.models.generate_content.side_effect = lambda **kw: fake(**kw)
+                pcm = reels_ses.gemini_tts_clip("Bir iki üç", "bilgi", "Puck", "k", models=["m-a", "m-b"])
+        finally:
+            reels_ses._dead.clear()
+        self.assertGreater(len(pcm), SR)
+        self.assertEqual(calls["n"], 3, "iki 429'dan sonra bekleyip ucuncuda olmali")
+
+    def test_gunluk_kota_beklemeden_vazgecer(self):
+        reels_ses._dead.clear()
+        try:
+            with mock.patch("google.genai.Client") as cli, mock.patch.object(reels_ses.time, "sleep") as sl:
+                cli.return_value.models.generate_content.side_effect = RuntimeError(
+                    "429 RESOURCE_EXHAUSTED quotaId: GenerateRequestsPerDayPerProjectPerModel")
+                with self.assertRaises(RuntimeError):
+                    reels_ses.gemini_tts_clip("Bir iki üç", "bilgi", "Puck", "k", models=["m-gun"])
+            sl.assert_not_called()
+        finally:
+            reels_ses._dead.clear()
+
+    def test_retry_delay_ayristirilir_ve_sinirlanir(self):
+        self.assertEqual(reels_ses._retry_delay("Please retry in 12.5s"), 12.5)
+        self.assertEqual(reels_ses._retry_delay("hata"), 20.0)
+        self.assertEqual(reels_ses._retry_delay("retry in 500s"), reels_ses.MAX_WAIT)
+        self.assertEqual(reels_ses._retry_delay("retry in 1s"), 5.0)
+
     def test_wav_mp3e_cevrilir_ffmpeg_yoksa_wav_kalir(self):
         d = Path(tempfile.mkdtemp(dir=_TD))
         wav = reels_ses.to_wav_bytes(np.zeros(SR, dtype=np.float32))

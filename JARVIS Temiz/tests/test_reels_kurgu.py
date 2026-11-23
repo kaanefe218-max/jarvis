@@ -65,7 +65,15 @@ class Kurgu(unittest.TestCase):
         zout = [m for m in reels.CAMERA_MOVES if m[1] < m[0]]
         self.assertTrue(zin and zout, "hem yakinlasma hem uzaklasma olmali")
         for z0, z1, _dx, _dy in reels.CAMERA_MOVES:
-            self.assertGreaterEqual(abs(z1 - z0), 0.22, "hareket yeterince buyuk olmali")
+            self.assertGreaterEqual(abs(z1 - z0), 0.10, "hareket gorunur olmali (slayt gibi durmasin)")
+            self.assertLessEqual(abs(z1 - z0), 0.20, "hareket telasli olmamali (hizli yakinlas-uzaklas yok)")
+
+    def test_zoom_hizi_ve_vurus_sakin(self):
+        """Geri bildirim: 'hizli hizli yakinlasiyor uzaklasiyor'. En hizli an (smootherstep tepesi 1,875x ortalama) ve vurus sinirli."""
+        peak = max(abs(z1 - z0) for z0, z1, _x, _y in reels.CAMERA_MOVES) * 1.875 / (3.9 + reels.TRANSITION)
+        self.assertLessEqual(peak, 0.075, "4 sn'lik sahnede en hizli zoom saniyede %7,5'i gecmemeli")
+        self.assertLessEqual(reels.BEAT_PUNCH, 0.02)
+        self.assertGreaterEqual(reels.PUNCH_DECAY, 0.25, "vurus hizla sonup titreme yapmamali")
 
     def test_altyazi_parcasinin_basinda_vurus_yakinlasmasi(self):
         r, spans, chunks = self._renderer()
