@@ -50,6 +50,7 @@ router = _optional("router")               # arac yonlendirici: hata yalitimi, p
 panel_arac = _optional("panel_arac")       # sesle panel ac/kapat + internet arastirmasi
 haber = _optional("haber")                 # haber basliklari + doviz kurlari (salt okunur, anahtarsiz)
 ozet = _optional("ozet")                   # gunluk ozet (mevcut salt-okunur araclari toplar)
+viral = _optional("viral")                 # viral kisa video analizi (internet arastirmasi + oyun kitabi), salt okunur
 finans = _optional("finans")               # hisse (Finnhub) + altin/gumus (Alpha Vantage); API sekmesi anahtarlari, salt okunur
 IS_WIN = sys.platform == "win32"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -376,7 +377,7 @@ DECLARATIONS += shorts.DECLARATIONS
 HANDLERS = {"open_app": open_app, "open_website": open_website, "open_map": open_map,
             **hafiza.HANDLERS, **reels.HANDLERS, **hava.HANDLERS, **notlar.HANDLERS,
             **sistem.HANDLERS, **shorts.HANDLERS, "confirm_action": onay.confirm}
-for _m in (studio_voice, bellek, pc, panel_arac, haber, ozet, finans):      # opsiyonel moduller yuklenebildiyse eklenir
+for _m in (studio_voice, bellek, pc, panel_arac, haber, ozet, finans, viral):      # opsiyonel moduller yuklenebildiyse eklenir
     if _m is not None:
         DECLARATIONS += _m.DECLARATIONS
         HANDLERS.update(_m.HANDLERS)

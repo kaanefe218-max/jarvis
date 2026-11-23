@@ -197,26 +197,33 @@ def llm(prompt: str, temperature: float = 0.9) -> str:
     raise RuntimeError("Gemini metin yazamadı (anahtar ya da kota sorunu olabilir).")
 
 
-def script_prompt(topic: str, tone: str, seconds: int) -> str:
+def script_prompt(topic: str, tone: str, seconds: int, brief: Optional[dict] = None) -> str:
     words = int(seconds * 2.3)  # Turkce seslendirme ~2.3 kelime/sn
+    try:
+        import viral
+        viral_rules, lo_hi = viral.rules_for_prompt(seconds), viral.scene_target(seconds)
+        extra = viral.brief_for_prompt(brief)
+    except Exception:  # noqa: BLE001 - viral modulu bozuksa eski istem kullanilir
+        viral_rules, lo_hi, extra = "", (5, 8), ""
     return f"""Sen viral Instagram Reels / YouTube Shorts metinleri yazan bir Turk icerik yazarisin.
 
 KONU: {topic}
 TON: {TONES.get(tone, TONES['makara'])}
 SURE: yaklasik {seconds} saniye, TOPLAM en fazla {words} kelime seslendirme.
-
+{extra}
 KURALLAR:
 - Ilk cumle izleyiciyi 2 saniyede durduran bir KANCA olsun.
 - Kisa cumleler, dogal ve akici Turkce. Seslendirilecegi icin emoji, madde isareti, parantez kullanma.
 - Bilgi dogru olsun; finans/saglik konularinda kesin vaat verme, uydurma istatistik verme.
-- Sonda akilda kalan bir kapanis ve kisa bir takip/yorum cagrisi olsun.
-- 5 ile 8 arasi sahne yaz. Her sahnenin "ekran" alani ekranda buyuk yazacak 1-4 kelimelik baslik.
+- Sonda akilda kalan bir kapanis ve kisa bir takip/yorum/gonderme cagrisi olsun.
+- {lo_hi[0]} ile {lo_hi[1]} arasi sahne yaz. Her sahnenin "ekran" alani ekranda buyuk yazacak 1-4 kelimelik baslik.
 - Her sahnenin "emoji" alani, o sahneyi gorsel olarak anlatan TEK bir emoji olsun (ekranda buyuk, hareketli ikon
   olarak cikacak). Sahneden sahneye farkli, konuyla ilgili ve basit emojiler sec (ornek: para -> 💰, zaman -> ⏰).
 - Her sahnenin "foto" alani, o sahne icin GERCEK bir fotograf aratacak 2-4 kelimelik INGILIZCE arama ifadesi olsun.
   Somut, gorsel bir sey yaz (nesne, yer, hayvan, insan eylemi; ornek: "coffee beans", "vintage car", "busy street");
   soyut kavram, kisi adi, marka ya da yazi iceren sey yazma. Her sahnenin ifadesi farkli olsun.
 
+{viral_rules}
 SADECE asagidaki JSON'u yaz, baska hicbir sey yazma:
 {{"baslik": "en fazla 60 karakter, merak uyandiran baslik",
  "sahneler": [{{"metin": "seslendirilecek cumle(ler)", "ekran": "KISA BASLIK", "emoji": "💡", "foto": "coffee beans"}}],
@@ -296,13 +303,48 @@ def normalize_script(obj: Optional[dict], raw: str, topic: str) -> dict:
             "tags": list(dict.fromkeys(tags))[:10]}
 
 
-def write_script(topic: str, tone: str, seconds: int) -> dict:
-    raw = llm(script_prompt(topic, tone, seconds))
+def write_script(topic: str, tone: str, seconds: int, research: bool = True) -> dict:
+    """Senaryo: viral oyun kitabi kurallari + (varsa) konunun internetteki guncel acilari -> taslak -> puanla -> eksik varsa bir kez duzelt."""
+    brief = None
+    if research:
+        try:
+            import viral
+            _stage("internette viral analiz", progress=2)
+            brief = viral.live_brief(topic)
+        except Cancelled:
+            raise
+        except Exception as exc:  # noqa: BLE001 - analiz olmadan da yazilir
+            log.info("viral analiz atlandi: %s", str(exc)[:100])
+    prompt = script_prompt(topic, tone, seconds, brief)
+    raw = llm(prompt)
     obj = _extract_json(raw)
     if obj is None:  # small local models sometimes chat first; ask once more for JSON only
-        raw2 = llm(script_prompt(topic, tone, seconds) + "\nONEMLI: Cevabin { ile baslayip } ile bitsin.", 0.6)
+        raw2 = llm(prompt + "\nONEMLI: Cevabin { ile baslayip } ile bitsin.", 0.6)
         obj, raw = _extract_json(raw2), raw2
     sc = normalize_script(obj, raw, topic)
+    try:
+        import viral
+        rev = viral.review(sc, seconds)
+        if rev["score"] < 75 and rev["advice"]:
+            log.info("senaryo viral skoru %s; duzeltiliyor: %s", rev["score"], rev["advice"])
+            _stage("senaryo iyileştiriliyor")
+            try:
+                obj2 = _extract_json(llm(viral.improve_prompt(sc, rev, seconds), 0.7))
+                sc2 = normalize_script(obj2, "", topic) if obj2 else None
+                if sc2:
+                    rev2 = viral.review(sc2, seconds)
+                    if rev2["score"] > rev["score"]:
+                        sc, rev = sc2, rev2
+            except Cancelled:
+                raise
+            except Exception as exc:  # noqa: BLE001 - ilk taslakla devam
+                log.info("senaryo iyilestirilemedi: %s", str(exc)[:100])
+        sc["viral"] = {"score": rev["score"], "text": viral.analysis_text(rev, brief), "brief": brief}
+        log.info("senaryo viral skoru: %s/100", rev["score"])
+    except Cancelled:
+        raise
+    except Exception:  # noqa: BLE001
+        log.exception("viral puanlama")
     assign_emojis(sc["scenes"], tone)
     return sc
 
@@ -1061,6 +1103,8 @@ def write_text_file(folder: Path, topic: str, tone: str, sc: dict, spans: list[d
         when = f"[{sp['start']:.0f}-{sp['end']:.0f} sn] " if sp else ""
         head = f"({s['screen']}) " if s.get("screen") else ""
         lines.append(f"{when}{head}{s['text']}")
+    if sc.get("viral", {}).get("text"):
+        lines += ["", sc["viral"]["text"]]
     if sc.get("credits"):
         lines += ["", sc["credits"]]
     path = folder / "metin.txt"
@@ -1174,7 +1218,7 @@ def run_job(topic: str, tone: str, seconds: int, video: bool, voice: str) -> dic
                 out_video = None
                 notes.append("Video kodlanamadı; metin, ses, altyazı ve kapak hazır.")
     return {"folder": folder, "title": sc["title"], "video": out_video, "notes": notes,
-            "seconds": round(total)}
+            "seconds": round(total), "viral_score": (sc.get("viral") or {}).get("score")}
 
 
 def _worker(topic: str, tone: str, seconds: int, video: bool, voice: str) -> None:
@@ -1182,6 +1226,8 @@ def _worker(topic: str, tone: str, seconds: int, video: bool, voice: str) -> Non
         res = run_job(topic, tone, seconds, video, voice)
         what = "Reels videon hazır" if res["video"] else "Reels metnin hazır"
         msg = f"{what}: {res['title']}. Masaüstündeki JARVIS Reels klasöründe."
+        if res.get("viral_score") is not None:
+            msg += f" Viral kurallarına uyum skoru {res['viral_score']}/100 (ayrıntı metin.txt'de)."
         if res["notes"]:
             msg += " " + " ".join(res["notes"])
         with _lock:
