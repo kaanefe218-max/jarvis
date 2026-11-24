@@ -35,6 +35,8 @@ os.environ.setdefault("JARVIS_ZAMANLI_FILE", os.path.join(_TD, "zamanli.json"))
 os.environ.setdefault("JARVIS_ANAHTAR_FILE", os.path.join(_TD, "anahtarlar.dpapi"))        # API anahtarlari gercek AppData'ya yazilmasin
 os.environ.setdefault("JARVIS_GEMINI_KEY_FILE", os.path.join(_TD, "anahtar.dpapi"))
 os.environ.setdefault("JARVIS_ANAHTAR_DURUM_FILE", os.path.join(_TD, "anahtar_durum.json"))
+os.environ.setdefault("JARVIS_YT_FILE", os.path.join(_TD, "youtube_kanal.dpapi"))         # YouTube kanal oturumu gercek AppData'ya yazilmasin
+os.environ.setdefault("JARVIS_YT_ANALIZ_FILE", os.path.join(_TD, "yt_analitik.json"))
 os.environ["JARVIS_NO_ANIM"] = "1"          # animasyonlar testte tek adimda biter (ayri animasyon testleri FX.forced kullanir)
 
 GUI = os.environ.get("JARVIS_TEST_GUI", "1") != "0"

@@ -161,3 +161,8 @@ Kalan: sesli başlatma, yeniden planlama, planlı otomasyon.
 - Bulgular ve düzeltmeler ayrıntısı CLAUDE.md "Gemini Live sohbet davranışı doğrulaması": araç yanlış yönlendirmesi (`daily_brief`), eksik sohbet kuralları (prompt), araya girmenin kullanıcı ayarlarında kapalı olması (`aec/local_barge` false), 2.5 native audio güvenilmezliği (öneri: 3.8-live).
 - Testler: `tests/test_sohbet.py` (11; yankı simülasyonu + sahte oturumla söz kesme + prompt/araç tanımı korumaları), canlı elle senaryo `tests/canli_sohbet_senaryo.py`. `test_regresyon` varsayılan ayar beklentisi bilinçli güncellendi.
 
+
+## 2026-11-24 — Kendi YouTube kanalın: analitik + onaylı özel taslak yükleme + altyazı (`yt_kanal.py`; commit edilmedi)
+- İstek: `youtube-studio-mcp` incelendi; faydalı olan A (salt okunur analitik), B (onaylı özel taslak yükleme), C (altyazı) alındı; yorum/silme/yayınlama/kanal ayarı bilerek alınmadı. Kod kopyalanmadı, yalnız standart kütüphane.
+- Ayrıntı ve kurulum: CLAUDE.md "Kendi YouTube kanalın". Testler `tests/test_yt_kanal.py` (27, HTTP taklit). GERÇEK Google ile denenmedi (kullanıcının OAuth istemcisi gerekir).
+- Sıradaki: analitiği Studio puanlamasına bağlamak (hangi Short tuttu → şablon ağırlığı).
