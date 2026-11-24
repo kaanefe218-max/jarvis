@@ -90,6 +90,43 @@ class Hizalama(unittest.TestCase):
         self.assertEqual(len(ts), 3)
 
 
+class OkunanTalimat(unittest.TestCase):
+    """2026-11-24: Gemini TTS stil talimatini sesli okudu ('Biliyor muydun tadinda hizli tempoda' + asil metin)."""
+    REC = [("Biliyor", 0.0, 0.3), ("muydun", 0.3, 0.6), ("tadında", 0.66, 1.1), ("hızlı", 1.22, 1.6), ("tempoda", 1.76, 2.1),
+           ("tarihin", 2.22, 2.6), ("en", 3.3, 3.5), ("acımasız", 3.56, 4.0), ("rekabeti", 4.04, 4.5)]
+    SCRIPT = "Tarihin en acımasız rekabeti".split()
+
+    def test_okunan_talimat_kesilir(self):
+        cut = reels_ses.lead_in_cut(self.SCRIPT, self.REC)
+        self.assertIsNotNone(cut)
+        self.assertAlmostEqual(cut, 2.16, delta=0.05)
+
+    def test_normal_baslangic_kesilmez(self):
+        rec = [("Tarihin", 0.0, 0.4), ("en", 0.4, 0.6), ("acımasız", 0.6, 1.0), ("rekabeti", 1.0, 1.5)]
+        self.assertIsNone(reels_ses.lead_in_cut(self.SCRIPT, rec))
+        self.assertIsNone(reels_ses.lead_in_cut(self.SCRIPT, []))
+        self.assertIsNone(reels_ses.lead_in_cut(["tek"], rec))
+
+    def test_senaryo_basi_hic_bulunmazsa_kesilmez(self):
+        rec = [("alakasız", 0.0, 0.4), ("başka", 0.5, 0.9), ("şeyler", 1.0, 1.4), ("daha", 1.5, 1.8)]
+        self.assertIsNone(reels_ses.lead_in_cut(self.SCRIPT, rec))
+
+    def test_stil_talimatinda_konusma_diline_benzeyen_ifade_yok(self):
+        for tone, st in reels_ses.STYLE.items():
+            self.assertNotIn("'", st, tone)                      # tirnakli ifade sesli okunabiliyordu ('biliyor muydun')
+            self.assertNotIn("muydun", st.lower(), tone)
+
+    def test_tek_istekli_anlatimda_sesin_basindaki_talimat_atilir(self):
+        sr = reels_ses.SR
+        samples = (np.random.default_rng(0).random(int(8 * sr)).astype(np.float32) - 0.5) * 0.1
+        scenes = [{"text": "Tarihin en acımasız rekabeti"}, {"text": "Edison doğru akımı savundu"}]
+        rec = list(self.REC) + [("Edison", 5.0, 5.4), ("doğru", 5.4, 5.7), ("akımı", 5.7, 6.1), ("savundu", 6.1, 6.6)]
+        with mock.patch.object(reels_ses, "_asr_model", return_value=object()), mock.patch.object(reels_ses, "gemini_tts_clip", return_value=b""),                 mock.patch.object(reels_ses, "process_clip", return_value=samples), mock.patch.object(reels_ses, "_recognize", return_value=rec):
+            out = reels_ses.narrate_gemini_batch(scenes, "bilgi", "Puck", "k")
+        self.assertLess(sum(out["durations"]), 8.0 - 2.0)         # ~2,16 sn kesildi
+        self.assertAlmostEqual(out["words"][0][0]["s"], 0.06, delta=0.1)   # asil metin ses basinda baslar
+
+
 class Altyazi(unittest.TestCase):
     WORDS = [{"t": w, "s": 0.2 + i * 0.35, "e": 0.2 + i * 0.35 + 0.3}
              for i, w in enumerate("Her gün içtiğin kahvenin aslında bir meyve olduğunu biliyor muydun?".split())]

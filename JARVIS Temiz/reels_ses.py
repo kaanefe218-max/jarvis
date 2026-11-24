@@ -33,7 +33,7 @@ STYLE = {
     "ciddi": "Net, güven veren, sakin ve akıcı bir sunucu gibi oku",
     "motivasyon": "Coşkulu, tempolu, insanı harekete geçiren bir konuşmacı gibi oku",
     "hikaye": "Merak uyandıran bir hikaye anlatıcısı gibi, doğal vurgu ve kısa duraklamalarla oku",
-    "bilgi": "Meraklı, akıcı ve samimi bir şekilde, 'biliyor muydun' tadında, hızlı tempoda oku",
+    "bilgi": "Meraklı, akıcı ve samimi bir şekilde, hızlı tempoda oku",     # 'biliyor muydun' gibi konuşma diline benzeyen ifade YOK: model onu sesli okuyordu
 }
 
 _dead: dict[str, float] = {}             # model -> ne zamana kadar atlanir
@@ -310,6 +310,22 @@ def _recognize(samples) -> Optional[list[tuple[str, float, float]]]:
         return None
 
 
+def lead_in_cut(script: list[str], rec: list[tuple[str, float, float]]) -> Optional[float]:
+    """TTS bazen stil talimatinin bir kismini SESLI okur ('Biliyor muydun tadinda hizli tempoda' ... sonra asil metin). Taninan ilk kelimeler
+    senaryonun basi degilse ve senaryonun ilk kelimeleri hemen ardindan geliyorsa, kesilecek an (sn) doner; yoksa None."""
+    if len(script) < 2 or len(rec) < 3:
+        return None
+    s0, s1 = norm_word(script[0]), norm_word(script[1])
+    norm = [norm_word(w) for w, _, _ in rec]
+    if norm[0] == s0:
+        return None                                              # normal baslangic
+    for j in range(1, min(len(rec) - 1, 9)):
+        if norm[j] == s0 and norm[j + 1] == s1:
+            start = rec[j][1]
+            return max(0.0, start - 0.06) if start > 0.35 else None
+    return None
+
+
 def match_ratio(script: list[str], rec: list[tuple[str, float, float]]) -> float:
     """Senaryo kelimelerinin kacta kaci taninan kelimelerle birebir eslesti (0-1)."""
     if not script:
@@ -367,6 +383,12 @@ def narrate_gemini_batch(scenes: list[dict], tone: str, voice: str, key: str, ca
     rec = _recognize(samples)
     if rec is None:
         raise BatchUnusable("hizalama olmadi")
+    cut = lead_in_cut(script, rec)
+    if cut:                                                     # okunmus stil talimatini at: asil metin 0. saniyede baslasin
+        log.info("seslendirme basindaki %.1f sn'lik talimat metni kesildi", cut)
+        samples = samples[int(cut * SR):]
+        dur = samples.size / SR
+        rec = [(w, max(0.0, s - cut), max(0.0, e - cut)) for w, s, e in rec if s >= cut - 0.02]
     ratio = match_ratio(script, rec)
     if ratio < MIN_MATCH:
         raise BatchUnusable(f"ses senaryoyla yeterince eslesmedi (%{ratio * 100:.0f})")
@@ -416,7 +438,15 @@ def narrate_gemini(scenes: list[dict], tone: str, voice: str, key: str, cancel=N
             done[0] += 1
             if progress:
                 progress(int(100 * done[0] / n))
-        return process_clip(pcm)
+        clip = process_clip(pcm)
+        try:                                                    # okunmus stil talimati varsa at (yalniz ilk ~5 sn taninir)
+            head = _recognize(clip[: int(5 * SR)])
+            cut = lead_in_cut(scenes[i]["text"].split(), head) if head else None
+            if cut:
+                clip = clip[int(cut * SR):]
+        except Exception:  # noqa: BLE001
+            pass
+        return clip
 
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix="reels-tts") as ex:
         clips = list(ex.map(one, range(n)))
