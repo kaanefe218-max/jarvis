@@ -167,14 +167,14 @@ class YankiVeSozKesmeSimulasyonu(unittest.TestCase):
 
     def test_v3_ham_esik_kurali_yankiyi_kesme_sanar_bu_yuzden_varsayilan_degil(self):
         self.assertEqual(jarvis.DEFAULTS["barge_rule"], "detector")
-        self.assertTrue(jarvis.DEFAULTS["local_barge"])
+        self.assertFalse(jarvis.DEFAULTS["local_barge"])      # gercek laptop hoparlorunde kendini kesti (2026-11-24): varsayilan kapali
         self.assertTrue(jarvis.DEFAULTS["aec"])
 
 
 class SozKesmeAyarlari(unittest.TestCase):
-    def test_varsayilanlar_arayi_kesmeye_izin_verir_ve_yanki_korumali(self):
+    def test_varsayilanlar_kendi_sesini_kesmez_yanki_korumali(self):
         d = jarvis.DEFAULTS
-        self.assertTrue(d["local_barge"], "yerel söz kesme kapalıysa JARVIS konuşurken mikrofon hiç gönderilmez: araya girilemez")
+        self.assertFalse(d["local_barge"], "gercek hoparlorde yerel soz kesme JARVIS'i kendi yankisiyla kesti; kulaklikla elle acilir")
         self.assertTrue(d["aec"])
         self.assertEqual(d["barge_rule"], "detector")
         self.assertFalse(d["full_duplex"])                        # AEC'siz tam çift yönlü kendi sesini duyurur

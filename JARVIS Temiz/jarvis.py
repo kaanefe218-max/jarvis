@@ -71,9 +71,11 @@ PREFERRED_MODELS = [
 ]
 DEFAULTS = {"ui_theme": "sade",     # "sade" (JARVIS-Ana-Ekran tasarimi: cekirdek + CPU/RAM + hava) | "atlas" (kartli ekran) | "klasik" (eski arayuz)
             "idle_fps": 30, "voice": "Charon", "model": "", "api_version": "v1alpha", "barge_in_level": 1800, "echo_start": 2200, "aec": True, "aec_delay_ms": 100, "search": True,
-            "local_barge": True,        # True: JARVIS konusurken AEC-temizlenmis mikrofon izlenir; kullanici konusursa ses ANINDA kesilir
-                                        # False: JARVIS konusurken mikrofon hic gonderilmez -> araya girilemez (eski varsayilan)
-            "barge_rule": "detector",   # "detector": AEC + WebRTC VAD (yanki simulasyonunda 0 yanlis kesme, kullaniciyi ~0,6 sn'de yakalar)
+            "local_barge": False,       # False (varsayilan): JARVIS konusurken mikrofon gonderilmez -> kendi sesini asla kesmez, ama araya girilemez.
+                                        # True: AEC-temizlenmis mikrofon izlenir, kullanici konusursa ses ANINDA kesilir. GERCEK LAPTOPTA (2026-11-24) hoparlorsuz
+                                        # kullanimda JARVIS kendi yankisini 'kullanici' sanip cumle ortasinda kendini kesti (log: 'kullanici sozu kesti: temiz=1000-4800
+                                        # oran 0.3-2'); simulasyon bunu yakalamamisti. Kulaklikla guvenli; hoparlorle once aec_delay_ms (olculen gecikme ~200) denenmeli.
+            "barge_rule": "detector",   # "detector": AEC + WebRTC VAD (simulasyonda 0 yanlis kesme; gercek cihazda yanlis kesme gozlendi)
                                         # "v3": ham mikrofon seviyesi esigi (yanki arttikca JARVIS kendini keser; onerilmez)
             "barge_in_level": 2800,     # V3 ile ayni esik
             "barge_in_chunks": 5,       # ardisik kac parca esigin ustunde olmali (~0.3 sn)
