@@ -166,3 +166,6 @@ Kalan: sesli başlatma, yeniden planlama, planlı otomasyon.
 - İstek: `youtube-studio-mcp` incelendi; faydalı olan A (salt okunur analitik), B (onaylı özel taslak yükleme), C (altyazı) alındı; yorum/silme/yayınlama/kanal ayarı bilerek alınmadı. Kod kopyalanmadı, yalnız standart kütüphane.
 - Ayrıntı ve kurulum: CLAUDE.md "Kendi YouTube kanalın". Testler `tests/test_yt_kanal.py` (27, HTTP taklit). GERÇEK Google ile denenmedi (kullanıcının OAuth istemcisi gerekir).
 - Sıradaki: analitiği Studio puanlamasına bağlamak (hangi Short tuttu → şablon ağırlığı).
+
+## 2026-11-24 — YouTube kanal yönetimi + beş Shorts + güvenli yükleme (commit edilmedi)
+- Ayrıntı CLAUDE.md "YouTube kanal yönetimi". Gerçek Google hesabıyla DENENMEDİ (OAuth istemcisi bekleniyor).
