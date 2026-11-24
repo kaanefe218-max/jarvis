@@ -21,4 +21,6 @@
 | 17 | Restorasyon modu gerçek restorasyon görüntüsünde doğrulanmadı (yalnız sentetik + gerçek ama restorasyon olmayan videolar) | Açık | `JARVIS_NEXT_TASKS.md` |
 | 18 | Anlatım TTS: yerelde yalnız Windows Zira (robotik), ticari kullanım koşulu doğrulanamadı; Edge çevrimiçi | Karar: önerilen yol kendi kayıt | Kokoro kurulumu onay bekliyor |
 | 19 | `test_panel.Esdeger.test_arka_planda_cok_gorev` zamanlama testi kırmızı (değişikliklerden önce de) | Açık | Studio ile ilgisiz |
+| 20 | gemini-2.5-flash-native-audio-latest (seçili model): 1011 internal error (özellikle araç çağrısında), dolgu sözcüğüne erken cevap, bazı cümleler algılanmıyor; gemini-3.8-live aynı senaryoları geçti | Açık (model seçimi kullanıcıda) | `ayarlar.json`'dan `model` silinirse 3.8-live |
+| 21 | AEC + söz kesme (`detector`) gerçek laptop hoparlör/mikrofonunda doğrulanmadı (yalnız simülasyon) | Doğrulanmadı | `tests/EVDE_YAPILACAK_TESTLER.md` §1b; sorun olursa `local_barge:false` |
 

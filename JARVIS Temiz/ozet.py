@@ -15,8 +15,9 @@ log = logging.getLogger("jarvis.ozet")
 
 DECLARATIONS = [
     {"name": "daily_brief",
-     "description": ("Günlük özet: tarih, hava, hatırlatıcılar, etkinlikler, görevler, dolar/euro, manşetler. 'Günaydın', "
-                     "'günlük özet', 'bugün neler var' denince çağır; dönen bilgiyi kısa ve akıcı anlat."),
+     "description": ("Günlük özet: tarih, hava, hatırlatıcılar, etkinlikler, görevler, dolar/euro, manşetler. YALNIZ kullanıcı "
+                     "açıkça 'günlük özet', 'sabah özeti', 'bugünün özetini ver' derse çağır; 'bugün ne yapsak', 'günaydın', "
+                     "'napıyorsun' gibi sohbet cümlelerinde ASLA. Dönen bilgiyi kısa ve akıcı anlat."),
      "parameters": {"type": "OBJECT", "properties": {
          "location": {"type": "STRING", "description": "Hava için şehir (isteğe bağlı)"}}}},
 ]

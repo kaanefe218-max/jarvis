@@ -13,6 +13,19 @@ bozuk olanı bana yaz. **Önce JARVIS'i konsollu aç** (masaüstündeki `JARVIS 
 - [ ] JARVIS konuşurken kendi sesine cevap veriyor mu? (Eskisiyle aynı olmalı; kulaklıksız.)
 - [ ] Bir araç çağırttıktan sonra ("hava nasıl") konuşma akışı normal devam ediyor mu?
 
+## 1b. Gemini Live sohbet davranışı (2026-11-24; mikrofon + hoparlör gerektirir — uzaktan DOĞRULANAMADI)
+Ayar: `ayarlar.json` → `aec: true`, `local_barge: true`, `barge_rule: "detector"` (önceki hâl: `ayarlar.onceki-sohbet.json`; eski davranışa dönmek için `local_barge: false`).
+Önce konsollu aç (`JARVIS_KONSOL.bat`); logda "yanki engelleme acik" ve her dakika "mikrofon ... soz kesme N" satırı görünmeli.
+- [ ] **Hoparlörden (kulaklıksız)** JARVIS'e uzun bir şey anlattır ("bana uzun bir hikâye anlat") ve bir şey söylemeden dinle: kendi sesine cevap verip kendini KESMEMELİ (logda "soz kesme" 0 kalmalı; kalmıyorsa ses seviyesi/yankı fazla: kulaklık tak ya da `ayarlar.json`'da `local_barge:false`).
+- [ ] Aynı anlatım sırasında araya gir ("dur, bir saniye, fıkra anlat"): ses ≈0,5 sn içinde kesilmeli, eski cevabın kalanı geri gelmemeli, yeni isteğe cevap vermeli. Logda "kullanici sozu kesti" ve "sunucu soz kesmeyi onayladi".
+- [ ] "Şey... bi dakika" de ve 3-4 sn sus: uzun cevap/araç çağırmamalı (en çok "tamam, dinliyorum"); sonra asıl isteği söyle, tek cevap gelmeli.
+- [ ] Cümle ortasında duraksa ("yarın... şey... hava nasıl olacak"): cevap cümle bitince, tek seferde gelmeli.
+- [ ] "Yarın üçte, yok yok dörtte hatırlatıcı kur" → 16:00 kurmalı.
+- [ ] 3 fikir iste → "az önceki ikinci fikri biraz açsana" → ikinciyi açmalı; "yok onu demedim, ilkini kastetmiştim" → birinciyi açmalı.
+- [ ] "Bugün ne yapsak?" → araç çağırmadan sohbet etmeli (günlük özet okumamalı).
+- [ ] Hiçbir şeye basmadan / "JARVIS" demeden art arda konuş: her cümleyi dinlemeli.
+Canlı model karşılaştırması (sentetik sesle, elle): `python tests\canli_sohbet_senaryo.py [model]` — 2026-11-24: gemini-3.8-live tüm senaryoları geçti; gemini-2.5-flash-native-audio-latest bazı oturumlarda 1011 hata verdi ve dolgu sözcüğüne ("şey") erken cevap verdi.
+
 ## 2. Hafıza (🧠 HAFIZA düğmesi)
 - [ ] "En sevdiğim renk mavi, bunu hatırla." → HAFIZA penceresinde kayıt görünmeli.
 - [ ] JARVIS'i kapatıp aç → "En sevdiğim renk neydi?" → "mavi" demeli.

@@ -71,9 +71,10 @@ PREFERRED_MODELS = [
 ]
 DEFAULTS = {"ui_theme": "sade",     # "sade" (JARVIS-Ana-Ekran tasarimi: cekirdek + CPU/RAM + hava) | "atlas" (kartli ekran) | "klasik" (eski arayuz)
             "idle_fps": 30, "voice": "Charon", "model": "", "api_version": "v1alpha", "barge_in_level": 1800, "echo_start": 2200, "aec": True, "aec_delay_ms": 100, "search": True,
-            "local_barge": False,       # False: JARVIS konusurken mikrofon gonderilmez (hoparlorde kendi sesinde susmaz)
-                                        # True: JARVIS konusurken yuksek ses = soz kesme (kulakliksiz yankiyla yanlis kesiyor)
-            "barge_rule": "v3",         # "v3": ham mikrofon seviyesi esigi; "detector": eski AEC+VAD yolu
+            "local_barge": True,        # True: JARVIS konusurken AEC-temizlenmis mikrofon izlenir; kullanici konusursa ses ANINDA kesilir
+                                        # False: JARVIS konusurken mikrofon hic gonderilmez -> araya girilemez (eski varsayilan)
+            "barge_rule": "detector",   # "detector": AEC + WebRTC VAD (yanki simulasyonunda 0 yanlis kesme, kullaniciyi ~0,6 sn'de yakalar)
+                                        # "v3": ham mikrofon seviyesi esigi (yanki arttikca JARVIS kendini keser; onerilmez)
             "barge_in_level": 2800,     # V3 ile ayni esik
             "barge_in_chunks": 5,       # ardisik kac parca esigin ustunde olmali (~0.3 sn)
             "full_duplex": False}       # tam cift yonlu (esik 350, yanki kacirir); varsayilan kapali
@@ -141,6 +142,20 @@ VOICE_STYLE = (
     "tekrarlama. Sayilari, saatleri ve kisaltmalari konusur gibi dogal oku. Uzun cumle kurma: bir nefeste bir fikir."
 )
 SYSTEM_PROMPT += VOICE_STYLE
+# Gemini Live sohbet davranisi (canli senaryo testlerinde gorulen sorunlara gore): serbest sohbette arac cagirma, yarim cumlede
+# bekle, kendini duzeltmeyi ve "az onceki/onu" gondermelerini ayni oturumdaki konusmaya gore coz, emin degilsen tek kisa soru sor.
+SOHBET_KURALI = (" SOHBET KURALI (kesin): Sohbet cumlelerinde ('bugun ne yapsak', 'canim sikildi', 'ne dersin', 'fikir ver', 'napalim') "
+                 "HICBIR arac cagirma; dogal sohbet et, kendi fikrini soyle, gerekirse bir soru sor. Arac yalnizca kullanici acikca bir is "
+                 "istediginde cagrilir (ac, hatirla, kur, ara, hazirla, ozet ver, haberleri oku...). Gunluk ozet/haber/kur/hava gibi arac "
+                 "cagrilari yalniz acikca istenirse; asla 'ne yapsak' gibi bir cumle icin. "
+                 "Kullanici cumlesini yarim biraktiysa ya da duraksadiysa ('sey', 'yani', 'hmm', 'bi dakika', 'dur bi') cevaba ATILMA: "
+                 "arac cagirma, uzun konusma; cumlenin devamini bekle, cok uzun susarsa en fazla 'tamam, dinliyorum' de. Devam edince "
+                 "onceki parcayla birlestirip TEK cevap ver. Kullanici kendini duzeltirse ('yok yok', 'yok onu demedim', 'pardon', "
+                 "'yani su') SON soyledigini esas al. 'Onu', 'bunu', 'az onceki', 'ikinci fikir', 'bir onceki' gibi gondermeleri bu "
+                 "oturumdaki onceki konusmaya gore coz ve cevabini o ogeye bagla; hangisi oldugundan gercekten emin degilsen tek, kisa bir "
+                 "soru sor (birden fazla soru sorma). Hedefi belirsiz komutta ('onu biraz ac', 'sunu kis', 'bunu degistir') TAHMIN "
+                 "YURUTUP arac cagirma (ses seviyesi, program, ekran dahil): once 'neyi?' diye sor, cevabi alinca yap. Kullanici sozunu keserse hemen sus, yeni soylediklerine gore devam et.")
+SYSTEM_PROMPT += SOHBET_KURALI
 # En sona (en guclu etki): konu sorulursa kullanici tekrar "hazirla" diyor, model kafasi karisip reels_status cagiriyordu ve hicbir sey baslamiyordu.
 REELS_RULE = (" REELS KURALI (kesin): Kullanici reels, shorts ya da kisa video hazirlamani isterse ve konu soylemediyse KONU SORMA, "
               "oneri de sunma: make_reels aracini topic bos birakarak HEMEN cagir; konuyu JARVIS secer. Arac sonucunda hangi "

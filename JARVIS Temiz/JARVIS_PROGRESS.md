@@ -156,3 +156,8 @@ Kalan: sesli başlatma, yeniden planlama, planlı otomasyon.
 - GERÇEKTEN doğrulananlar: (1) YouTube araştırması canlı (far parlatma: 16 referans, tarih/izlenme/gün, 4-5 transkript); (2) an analizi + 5 Short üretimi gerçek CC BY klip (7 dk, "Rusty Electric Pliers Restoration") üzerinde: 5 farklı açılış, çakışmasız aralıklar, 1080×1920 H.264+AAC, kontrol geçti; (3) kaynak yokken akış doğru davranıyor (far parlatma: kayıtlı pense konuya uymadığı için kullanılmadı, eksik çekim tarif edildi). Doğrulanamayanlar: otomotiv (far/jant/paslı parça) görüntüsünde kalite; canlı Gemini sesli konuşmasının araçları doğru sırayla çağırması (araç tanımları yazıldı, canlı oturum denenmedi); "Shorts" etiketli referanslar (aramada çıkmadı).
 - Testler: `tests/test_studio_bes.py` 25.
 
+## 2026-11-24 — Gemini Live sohbet doğrulaması ve düzeltmeleri (`gelistirme/yeni-ozellikler`; commit edilmedi)
+- İstek: sesli sohbeti Google'daki Gemini Live deneyimine yaklaştır (tek AI, duraksamada bekle, aynı oturum + önceki konuşmaya dönme, araya girince sesi kes, sohbet komut listesine gitmesin); yeni API/model/abonelik yok.
+- Bulgular ve düzeltmeler ayrıntısı CLAUDE.md "Gemini Live sohbet davranışı doğrulaması": araç yanlış yönlendirmesi (`daily_brief`), eksik sohbet kuralları (prompt), araya girmenin kullanıcı ayarlarında kapalı olması (`aec/local_barge` false), 2.5 native audio güvenilmezliği (öneri: 3.8-live).
+- Testler: `tests/test_sohbet.py` (11; yankı simülasyonu + sahte oturumla söz kesme + prompt/araç tanımı korumaları), canlı elle senaryo `tests/canli_sohbet_senaryo.py`. `test_regresyon` varsayılan ayar beklentisi bilinçli güncellendi.
+
