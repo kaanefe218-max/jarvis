@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Optional
 
-from . import anlatim, common, kontrol, kurgu, montaj, sahne
+from . import anlatim, common, dislama, kontrol, kurgu, montaj, sahne
 
 log = logging.getLogger("jarvis.studio.restorasyon")
 
@@ -31,11 +31,12 @@ class RestoreSettings:
     make_asmr: bool = True
     make_narrated: bool = False
     narration_text: str = ""
-    narration_engine: str = "dosya"  # dosya | sapi | edge
+    narration_engine: str = "dosya"  # dosya | kokoro | sapi | edge
     narration_file: str = ""
     narration_captions: bool = True  # anlatim cumlesi altyazi olarak yazilir (renk/boyut/konum videoya uyar)
     hook_text: str = ""             # acilis ekran yazisi; bos = yazi yok
     gemini_vision: bool = False     # varsayilan KAPALI: yalniz yerel analiz
+    skip_faces: bool = True         # konusan yuz / baslik-bitis karti kurguya girmesin (dislama.py)
 
 
 def _pipeline():
@@ -52,10 +53,10 @@ def is_photo_source(src: str) -> bool:
     return bool(parts) and all(Path(p).suffix.lower() in IMG_EXT for p in parts)
 
 
-def story_options(rs: RestoreSettings) -> kurgu.StoryOptions:
+def story_options(rs: RestoreSettings, exclude: Optional[list] = None) -> kurgu.StoryOptions:
     mx = max(rs.min_len + 3, rs.max_len)
     return kurgu.StoryOptions(target=min(max(rs.target, rs.min_len), mx), min_len=rs.min_len, max_len=mx,
-                              layout=rs.layout, topic=rs.topic)
+                              layout=rs.layout, topic=rs.topic, exclude=list(exclude or []) if rs.skip_faces else [])
 
 
 # ---------------------------------------------------------------- analiz + plan
@@ -85,8 +86,17 @@ def analyze(src: str, rs: RestoreSettings, progress: Optional[common.Progress] =
     data = sahne.Data.load(key)
     if data is None:
         raise RuntimeError("Sahne analizi okunamadı.")
+    skip = {"intervals": [], "face_s": 0.0, "card_s": 0.0}
+    if rs.skip_faces:
+        try:
+            skip = dislama.scan(video, info, key, progress)
+        except common.Cancelled:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            log.info("yuz/kart taramasi atlandi: %s", exc)
     progress.set("kurgu planı hazırlanıyor", 70)
-    plan = kurgu.plan(sc, data, story_options(rs))
+    plan = kurgu.plan(sc, data, story_options(rs, skip["intervals"]))
+    _note_skipped(plan, skip)
     gem = "kapalı"
     if rs.gemini_vision and plan["clips"]:
         try:
@@ -98,10 +108,37 @@ def analyze(src: str, rs: RestoreSettings, progress: Optional[common.Progress] =
             log.info("gemini goruntu analizi atlandi: %s", exc)
             gem = "kullanılamadı (yerel analiz kullanıldı)"
     _apply_hook(plan, rs)
-    a = {"v": 1, "mode": "restore", "photo_only": False, "video": str(video), "name": video.stem, "key": key,
+    burned = _burned(video)
+    _note_burned(plan, burned)
+    a = {"v": 1, "mode": "restore", "photo_only": False, "burned": burned, "skip": skip, "video": str(video), "name": video.stem, "key": key,
          "info": info, "scene": sc, "plan": plan, "settings": asdict(rs), "gemini": gem, "created": time.time()}
     progress.set("analiz tamam", 100)
     return a
+
+
+BURNED_NOTE = ("Kaynakta gömülü (yanık) altyazı/başlık yazısı görünüyor: dar kadrajda yarım kesilebilir. "
+               "Görüntü bozulmasın diye kadraj değiştirilmedi; yazı rahatsız ederse kadrajı \"Tam kare\" yap ya da kesit başlangıcını kaydır.")
+
+
+def _burned(video) -> bool:
+    """Kaynakta alt bantta gomulu yazi var mi (OCR'siz olcum; hata verirse False). Yalniz bilgi: kurguyu degistirmez."""
+    try:
+        from . import bes
+        return bool(bes.burned_text(Path(video)))
+    except Exception as exc:  # noqa: BLE001
+        log.info("yanik yazi olcumu atlandi: %s", exc)
+        return False
+
+
+def _note_burned(plan: dict, burned: bool) -> None:
+    if burned and BURNED_NOTE not in plan.setdefault("notes", []):
+        plan["notes"].append(BURNED_NOTE)
+
+
+def _note_skipped(plan: dict, skip: dict) -> None:
+    msg = dislama.describe(skip or {})
+    if msg and msg not in plan.setdefault("notes", []):
+        plan["notes"].append(msg)
 
 
 def _apply_hook(plan: dict, rs: RestoreSettings) -> None:
@@ -116,8 +153,11 @@ def replan(analysis: dict, rs: RestoreSettings) -> dict:
     data = sahne.Data.load(analysis["key"])
     if data is None:
         raise RuntimeError("Sahne verisi önbellekte yok; yeniden analiz et.")
-    plan = kurgu.plan(analysis["scene"], data, story_options(rs))
+    skip = analysis.get("skip") or {"intervals": []}
+    plan = kurgu.plan(analysis["scene"], data, story_options(rs, skip.get("intervals")))
+    _note_skipped(plan, skip if rs.skip_faces else {})
     _apply_hook(plan, rs)
+    _note_burned(plan, bool(analysis.get("burned")))
     analysis["plan"] = plan
     analysis["settings"] = asdict(rs)
     return plan

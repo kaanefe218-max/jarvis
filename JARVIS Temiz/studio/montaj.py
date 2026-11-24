@@ -69,6 +69,19 @@ def _overlay(canvas: np.ndarray, layer, y: int, t: float, dur: float) -> None:
 
 # ---------------------------------------------------------------- parca
 
+def clip_span(plan: dict, clip_id: int) -> Optional[tuple[float, float]]:
+    """Kesitin hazir videodaki (cikti) [baslangic, bitis] saniyesi; kesit kapaliysa/yoksa None. Sure = dur + tail_hold (render ile ayni)."""
+    t = 0.0
+    for c in plan.get("clips", []):
+        if not c.get("enabled", True):
+            continue
+        d = float(c["dur"]) + float(c.get("tail_hold", 0.0))
+        if c.get("id") == clip_id:
+            return round(t, 3), round(t + d, 3)
+        t += d
+    return None
+
+
 def seg_key(clip: dict, src_key: str, enc: str) -> str:
     keep = {k: clip.get(k) for k in ("s", "e", "layout", "cx0", "cx1", "tail_hold", "text", "photo", "box")}
     raw = json.dumps({"c": keep, "k": src_key, "e": enc, "v": RENDER_V}, sort_keys=True, ensure_ascii=False)

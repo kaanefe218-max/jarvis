@@ -63,7 +63,7 @@ class Derleme(unittest.TestCase):
                  "yt_dlp", "av", "requests", "scenedetect", "torch", "onnxruntime", "winsound", "comtypes", "pycaw", "keyboard", "mss",
                  "pyautogui", "pynput", "win32com", "wmi", "yaml", "certifi", "tzdata", "nvidia", "soundfile", "scipy", "pygame",
                  "openai", "httpx", "websockets", "pyperclip", "bs4", "lxml", "duckduckgo_search", "ddgs", "tkinterdnd2", "ollama",
-                 "_winapi", "msvcrt", "winreg"}
+                 "_winapi", "msvcrt", "winreg", "kokoro_onnx"}
         unknown = {}
         for p in py_files():
             tree = ast.parse(p.read_text(encoding="utf-8"))

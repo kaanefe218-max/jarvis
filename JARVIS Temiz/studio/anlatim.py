@@ -6,6 +6,9 @@ Motorlar:
           Ticari kullanim: Windows ses lisansi bu surumde DOGRULANAMADI; kanalda ticari yayin oncesi kullanicinin kontrolu gerekir.
   edge  : Microsoft Edge okuma servisi (cevrimici, ucretsiz, resmi olmayan API). YEREL DEGIL; varsayilan KAPALI, yalniz acikca secilirse.
           Ticari kullanim kosullari dogrulanamadi.
+  kokoro: Kokoro-82M (Apache-2.0) ONNX ile YEREL ve internetsiz; kokoro-onnx paketi + %APPDATA%\JARVIS Temiz\models\kokoro\ icindeki
+          iki model dosyasi gerekir (yoksa acik hata verir, diger motorlar etkilenmez). SAPI'den belirgin daha dogal. Model dosyalari
+          github.com/thewh1teagle/kokoro-onnx (model-files-v1.0) surumunden gelir; indirmek `kokoro_indir()`.
 Dogal ses elde edilemezse anlatimsiz (ASMR) surum zaten bagimsiz calisir.
 """
 from __future__ import annotations
@@ -20,7 +23,11 @@ from . import common
 
 log = logging.getLogger("jarvis.studio.anlatim")
 
-ENGINES = ("dosya", "sapi", "edge")
+ENGINES = ("dosya", "kokoro", "sapi", "edge")
+KOKORO_VOICE = "am_michael"
+KOKORO_SPEED = 0.95
+KOKORO_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+KOKORO_FILES = ("kokoro-v1.0.onnx", "voices-v1.0.bin")
 MAX_WORDS = 12
 MAX_SEC = 4.8
 
@@ -88,6 +95,72 @@ def tts_sapi(text: str, out: Path, voice_hint: str = "") -> Path:
         raw.unlink(missing_ok=True)
 
 
+def kokoro_dir() -> Path:
+    import os
+    return Path(os.environ.get("JARVIS_KOKORO_DIR") or (common.APP_DIR / "models" / "kokoro"))
+
+
+def kokoro_ready() -> bool:
+    """Paket kurulu ve iki model dosyasi yerinde mi (agi/modeli yuklemeden)."""
+    try:
+        import importlib.util
+        if importlib.util.find_spec("kokoro_onnx") is None:
+            return False
+    except Exception:  # noqa: BLE001
+        return False
+    d = kokoro_dir()
+    return all((d / f).is_file() and (d / f).stat().st_size > 1_000_000 for f in KOKORO_FILES)
+
+
+def kokoro_indir(progress=None) -> None:
+    """Model dosyalarini (≈350 MB) bir kez indirir; yalniz github.com/thewh1teagle/kokoro-onnx (https). Eksik/yarim dosya yeniden indirilir."""
+    import urllib.request
+    d = kokoro_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    for f in KOKORO_FILES:
+        dst = d / f
+        if dst.is_file() and dst.stat().st_size > 1_000_000:
+            continue
+        tmp = dst.with_suffix(dst.suffix + ".part")
+        with urllib.request.urlopen(KOKORO_URL + f, timeout=60) as r, open(tmp, "wb") as fh:
+            while True:
+                b = r.read(1 << 20)
+                if not b:
+                    break
+                fh.write(b)
+        tmp.replace(dst)
+
+
+_KOKORO = None
+
+
+def tts_kokoro(text: str, out: Path, voice: str = "") -> Path:
+    global _KOKORO
+    if not kokoro_ready():
+        raise RuntimeError("Kokoro hazır değil: `pip install kokoro-onnx` ve model dosyaları gerekir (anlatim.kokoro_indir).")
+    import numpy as np
+    from kokoro_onnx import Kokoro
+
+    d = kokoro_dir()
+    if _KOKORO is None:
+        _KOKORO = Kokoro(str(d / KOKORO_FILES[0]), str(d / KOKORO_FILES[1]))
+    v = voice if voice in _KOKORO.get_voices() else KOKORO_VOICE
+    samples, sr = _KOKORO.create(text, voice=v, speed=KOKORO_SPEED, lang="en-us")
+    if len(samples) < sr * 0.3:
+        raise RuntimeError("Kokoro boş/çok kısa ses üretti.")
+    raw = out.with_suffix(".kokoro.wav")
+    import wave
+    with wave.open(str(raw), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(int(sr))
+        w.writeframes((np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes())
+    try:
+        return _to_wav(raw, out)
+    finally:
+        raw.unlink(missing_ok=True)
+
+
 def tts_edge(text: str, out: Path, voice: str = "en-US-AriaNeural") -> Path:
     import edge_tts
 
@@ -107,6 +180,8 @@ def make_voice(text: str, engine: str, out: Path, file: str = "", voice_hint: st
         if not p.is_file():
             raise RuntimeError("Anlatım ses dosyası bulunamadı: " + str(file))
         return _to_wav(p, out)
+    if engine == "kokoro":
+        return tts_kokoro(text, out, voice_hint)
     if engine == "sapi":
         return tts_sapi(text, out, voice_hint)
     if engine == "edge":

@@ -22,7 +22,7 @@ _TD = Path(tempfile.mkdtemp(prefix="jarvis_restore_"))
 os.environ.setdefault("JARVIS_LOG_FILE", str(_TD / "j.log"))
 os.environ["JARVIS_NO_ANIM"] = "1"
 
-from studio import anlatim, common, gozlem, kontrol, kurgu, montaj, restorasyon, sahne, sesmix  # noqa: E402
+from studio import anlatim, common, dislama, gozlem, kontrol, kurgu, montaj, restorasyon, sahne, sesmix  # noqa: E402
 
 try:
     FF = common.find_ffmpeg()
@@ -625,6 +625,197 @@ class VideoyaUyumluAltyazi(unittest.TestCase):
         self.assertEqual(int(fa.get(cv2.CAP_PROP_FRAME_COUNT)), int(fb.get(cv2.CAP_PROP_FRAME_COUNT)))
         fa.release()
         fb.release()
+
+
+class YanikYaziNotu(unittest.TestCase):
+    def test_not_bir_kez_eklenir_kurguyu_degistirmez(self):
+        plan = {"clips": [{"id": 1}], "notes": []}
+        before = json.dumps(plan["clips"])
+        restorasyon._note_burned(plan, False)
+        self.assertEqual(plan["notes"], [])
+        restorasyon._note_burned(plan, True)
+        restorasyon._note_burned(plan, True)
+        self.assertEqual(plan["notes"], [restorasyon.BURNED_NOTE])
+        self.assertEqual(json.dumps(plan["clips"]), before)
+
+    def test_olcum_yazili_ve_yazisiz_kare(self):
+        import cv2
+        from studio import bes
+        plain = np.full((720, 1280, 3), 70, np.uint8)
+        txt = plain.copy()
+        cv2.putText(txt, "RUSTY PLIERS RESTORATION AND CLEANING", (140, 650), cv2.FONT_HERSHEY_SIMPLEX, 1.7, (255, 255, 255), 5)
+        self.assertEqual(bes.text_lines(plain), 0)
+        self.assertGreater(bes.text_lines(txt), 0)
+
+    def test_sentetik_kaynakta_yanik_yazi_yok(self):
+        self.assertFalse(restorasyon._burned(SRC["path"]))
+        self.assertFalse(restorasyon._burned(_TD / "yok.mp4"))                  # okunamayan dosya: hata vermez
+
+
+
+class KokoroYerelSes(unittest.TestCase):
+    """Kokoro-82M ONNX (yerel, internetsiz). Paket/model yoksa atlanir; varsa gercek ses uretilir ve whisper ile anlasilirligi olculur."""
+    REAL = Path(os.environ.get("APPDATA", "")) / "JARVIS Temiz" / "models" / "kokoro"
+
+    def setUp(self):
+        self._old = os.environ.get("JARVIS_KOKORO_DIR")
+        os.environ["JARVIS_KOKORO_DIR"] = str(self.REAL)
+        if not anlatim.kokoro_ready():
+            self.skipTest("kokoro-onnx ya da model dosyalari yok")
+
+    def tearDown(self):
+        if self._old is None:
+            os.environ.pop("JARVIS_KOKORO_DIR", None)
+        else:
+            os.environ["JARVIS_KOKORO_DIR"] = self._old
+
+    @unittest.skipUnless(FF, "ffmpeg yok")
+    def test_ses_uretilir_ve_anlasilir(self):
+        out = anlatim.make_voice("Can we save this rusted pair of pliers?", "kokoro", _TD / "kk" / "a.wav")
+        info = common.probe(common.find_ffmpeg(), out)
+        self.assertGreater(info["duration"], 1.2)
+        self.assertLess(info["duration"], anlatim.MAX_SEC)
+        try:
+            from faster_whisper import WhisperModel
+            import cv2  # noqa: F401
+        except Exception:
+            self.skipTest("faster-whisper yok")
+        m = WhisperModel("base", device="cpu", compute_type="int8")
+        raw = _TD / "kk" / "a16.wav"                                              # PyAV bu ortamda uyumsuz: sesi kendimiz 16 kHz okuruz
+        subprocess.run([common.find_ffmpeg(), "-y", "-v", "error", "-i", str(out), "-ac", "1", "-ar", "16000", str(raw)], check=True)
+        import wave
+        with wave.open(str(raw), "rb") as w:
+            pcm = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype(np.float32) / 32768.0
+        segs, _ = m.transcribe(pcm, language="en")
+        text = " ".join(x.text for x in segs).lower()
+        for w in ("save", "rusted", "pliers"):
+            self.assertIn(w, text, text)
+
+    def test_bilinmeyen_ses_varsayilana_duser_ve_hazir_degilse_acik_hata(self):
+        out = anlatim.make_voice("Wow.", "kokoro", _TD / "kk" / "b.wav", voice_hint="yok_boyle_ses")
+        self.assertTrue(out.is_file())
+        os.environ["JARVIS_KOKORO_DIR"] = str(_TD / "bos")
+        with self.assertRaises(RuntimeError):
+            anlatim.make_voice("Wow.", "kokoro", _TD / "kk" / "c.wav")
+
+    @unittest.skipUnless(FF, "ffmpeg yok")
+    def test_anlatimli_surum_kokoro_ile_cikar(self):
+        an = {"v": 1, "mode": "restore", "video": str(SRC["path"]), "name": "k", "key": SRC["key"], "info": SRC["info"],
+              "scene": SRC["scene"], "plan": json.loads(json.dumps(SRC["plan"])), "gemini": "kapalı"}
+        rs = restorasyon.RestoreSettings(make_narrated=True, narration_engine="kokoro", narration_text="Can this rusted plate still shine?")
+        r = restorasyon.render(an, rs, folder=_TD / "kk_render")
+        res = next(x for x in r["results"] if x["version"] == "anlatim")
+        self.assertTrue(res["qc"]["ok"], res["qc"]["sorunlar"])
+
+    def test_motor_arayuzde_ve_listede(self):
+        from studio import ui_restore
+        self.assertIn("kokoro", anlatim.ENGINES)
+        self.assertIn("kokoro", ui_restore.ENGINE_NAMES.values())
+
+
+
+class YuzVeKartDislama(unittest.TestCase):
+    """Konusan sunucu ve baslik/bitis karti kurgudan cikarilir (gercek CC BY denemelerinde bitis karti SONUC secilmisti)."""
+
+    class _Det:
+        def __init__(self, big):
+            self.big = big
+
+        def detect(self, f):
+            h, w = f.shape[:2]
+            return [{"x": 10, "y": 10, "w": w * 0.3, "h": h * 0.4, "s": 0.9}] if self.big else []
+
+    def test_palet_kart_ile_dogal_goruntu(self):
+        card = np.zeros((720, 1280, 3), np.uint8)
+        card[:] = (20, 90, 20)
+        card[300:420, 200:1000] = (40, 220, 40)                                  # duz zemin + tek renk yazi
+        rng = np.random.default_rng(1)
+        nat = rng.integers(0, 255, (720, 1280, 3), dtype=np.uint8)
+        self.assertLessEqual(dislama.palette_bins(card), dislama.CARD_BINS)
+        self.assertGreater(dislama.palette_bins(nat), dislama.CARD_BINS)
+
+    def test_iri_yazi_satirlari(self):
+        import cv2
+        im = np.random.default_rng(3).integers(60, 90, (720, 1280, 3), dtype=np.uint8)
+        cv2.putText(im, "FULL VIDEOS VISIT", (120, 250), cv2.FONT_HERSHEY_SIMPLEX, 2.8, (40, 255, 40), 12)
+        cv2.putText(im, "WWW.EXAMPLE.COM", (160, 480), cv2.FONT_HERSHEY_SIMPLEX, 2.8, (40, 255, 40), 12)
+        nat = np.random.default_rng(4).integers(0, 255, (720, 1280, 3), dtype=np.uint8)
+        self.assertGreaterEqual(dislama.big_text_rows(im), 2)
+        self.assertEqual(dislama.big_text_rows(nat), 0)
+        self.assertEqual(dislama.judge(im, 99, 100, self._Det(False)), "kart")
+        self.assertIsNone(dislama.judge(im, 50, 100, self._Det(False)))            # ortada yazi: kart sayilmaz
+
+    def test_karar_yuz_kart_ve_orta_kisim(self):
+        card = np.full((720, 1280, 3), (20, 90, 20), np.uint8)
+        nat = np.random.default_rng(2).integers(0, 255, (720, 1280, 3), dtype=np.uint8)
+        no = self._Det(False)
+        self.assertEqual(dislama.judge(nat, 50, 100, self._Det(True)), "yuz")
+        self.assertEqual(dislama.judge(card, 98, 100, no), "kart")              # sonda duz kart
+        self.assertEqual(dislama.judge(card, 2, 100, no), "kart")               # basta
+        self.assertIsNone(dislama.judge(card, 50, 100, no))                     # ortada duz koyu yuzey (islem goruntusu olabilir) atlanmaz
+        self.assertIsNone(dislama.judge(nat, 50, 100, no))
+
+    def test_bosluk_birlestirme_ve_sona_uzatma(self):
+        iv = [[134.7, 136.8, "kart"], [139.2, 141.3, "kart"], [20.0, 22.0, "yuz"], [60.0, 62.0, "yuz"]]
+        r = dislama.bridge(iv, 142.4)
+        self.assertEqual(r, [[20.0, 22.0, "yuz"], [60.0, 62.0, "yuz"], [134.7, 142.4, "kart"]])   # bosluk kapandi, kart sona uzadi
+        self.assertEqual(dislama.bridge([[10, 12, "kart"]], 100), [[10.0, 12.0, "kart"]])         # ortadaki kart uzamaz
+        self.assertEqual(dislama.bridge([[10, 12, "yuz"], [14, 16, "kart"]], 100), [[10.0, 12.0, "yuz"], [14.0, 16.0, "kart"]])  # farkli neden birlesmez
+        self.assertEqual(dislama.bridge([], 10), [])
+
+    def test_adaylardan_cikarma(self):
+        c = [{"s": 0.0, "e": 20.0, "dur": 20.0, "kind": "eylem", "sharp": 0.8}]
+        r = dislama.cut_candidates(c, [[5.0, 8.0, "yuz"]])
+        self.assertEqual([(x["s"], x["e"]) for x in r], [(0.0, 5.0), (8.0, 20.0)])
+        self.assertEqual(dislama.cut_candidates(c, [[30, 40, "kart"]]), c)
+        self.assertEqual(dislama.cut_candidates(c, [[0, 19.5, "yuz"]]), [])          # kalan 0,5 sn: parca olmaz
+        self.assertEqual(dislama.cut_candidates(c, []), c)
+
+    def test_plan_dislanan_araligi_kullanmaz(self):
+        D = SRC["data"] if "data" in SRC else sahne.Data.load(SRC["key"])
+        base = kurgu.plan(SRC["scene"], D, kurgu.StoryOptions())
+        self.assertTrue(base["clips"])
+        mid = base["clips"][len(base["clips"]) // 2]
+        ex = [[mid["s"] - 0.2, mid["e"] + 0.2, "yuz"]]
+        p2 = kurgu.plan(SRC["scene"], D, kurgu.StoryOptions(exclude=ex))
+        for c in p2["clips"]:
+            self.assertFalse(min(c["e"], ex[0][1]) - max(c["s"], ex[0][0]) > 0.05, c)
+
+    def test_aciklama_ve_ayar(self):
+        self.assertEqual(dislama.describe({"face_s": 0.0, "card_s": 0.0}), "")
+        self.assertIn("konuşan yüz", dislama.describe({"face_s": 12.0, "card_s": 0.0}))
+        self.assertTrue(restorasyon.RestoreSettings().skip_faces)
+        self.assertEqual(restorasyon.story_options(restorasyon.RestoreSettings(skip_faces=False), [[1, 2, "yuz"]]).exclude, [])
+        self.assertEqual(restorasyon.story_options(restorasyon.RestoreSettings(), [[1, 2, "yuz"]]).exclude, [[1, 2, "yuz"]])
+
+    @unittest.skipUnless(FF, "ffmpeg yok")
+    def test_sentetik_kaynakta_hicbir_sey_dislanmaz(self):
+        r = dislama.scan(SRC["path"], SRC["info"], SRC["key"])
+        self.assertEqual(r["intervals"], [])
+        self.assertGreater(r["samples"], 3)
+
+
+
+class KesitCiktiOnizleme(unittest.TestCase):
+    def test_kesit_araligi_cikti_suresiyle_ayni(self):
+        plan = {"clips": [{"id": 1, "dur": 3.0}, {"id": 2, "dur": 2.0, "enabled": False}, {"id": 3, "dur": 2.5, "tail_hold": 1.0},
+                          {"id": 4, "dur": 4.0}]}
+        self.assertEqual(montaj.clip_span(plan, 1), (0.0, 3.0))
+        self.assertIsNone(montaj.clip_span(plan, 2))                              # kapali kesit ciktida yok
+        self.assertEqual(montaj.clip_span(plan, 3), (3.0, 6.5))
+        self.assertEqual(montaj.clip_span(plan, 4), (6.5, 10.5))
+        self.assertIsNone(montaj.clip_span(plan, 9))
+
+    @unittest.skipUnless(FF, "ffmpeg yok")
+    def test_gercek_renderda_sure_toplami_eslesir(self):
+        an = {"v": 1, "mode": "restore", "video": str(SRC["path"]), "name": "k", "key": SRC["key"], "info": SRC["info"],
+              "scene": SRC["scene"], "plan": json.loads(json.dumps(SRC["plan"])), "gemini": "kapalı"}
+        r = restorasyon.render(an, restorasyon.RestoreSettings(), folder=_TD / "kesit_onizleme")
+        res = next(x for x in r["results"] if x["version"] == "asmr")
+        last = max(c["id"] for c in an["plan"]["clips"] if c.get("enabled", True))
+        a, b = montaj.clip_span(an["plan"], last)
+        self.assertAlmostEqual(b, res["duration"], delta=0.35)                    # son kesit ciktinin sonunda biter
+
 
 
 if __name__ == "__main__":

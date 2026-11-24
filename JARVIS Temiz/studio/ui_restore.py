@@ -10,11 +10,11 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, ttk
 
-from . import anlatim
+from . import anlatim, montaj
 from .kurgu import window_frac
 
 LAYOUT_NAMES = {"9:16 kırpma": "fill", "4:5 + bulanık zemin": "wide", "Tam kare": "fit"}
-ENGINE_NAMES = {"Kendi kaydım (önerilen)": "dosya", "Windows sesi (yerel)": "sapi", "Edge sesi (çevrimiçi, yerel değil)": "edge"}
+ENGINE_NAMES = {"Kendi kaydım (önerilen)": "dosya", "Yerel doğal ses (Kokoro)": "kokoro", "Windows sesi (yerel)": "sapi", "Edge sesi (çevrimiçi, yerel değil)": "edge"}
 ROLE_NAMES = {"acilis": "AÇILIŞ", "surec": "SÜREÇ", "sonuc": "SONUÇ"}
 
 
@@ -36,7 +36,7 @@ class RestoreMixin:
                    "topic": tk.StringVar(value=rs.topic), "narr": tk.BooleanVar(value=rs.make_narrated),
                    "text": tk.StringVar(value=rs.narration_text), "engine": tk.StringVar(value="Kendi kaydım (önerilen)"),
                    "file": tk.StringVar(value=rs.narration_file), "hook": tk.StringVar(value=rs.hook_text),
-                   "gem": tk.BooleanVar(value=rs.gemini_vision),
+                   "gem": tk.BooleanVar(value=rs.gemini_vision), "skip": tk.BooleanVar(value=rs.skip_faces),
                    "caps": tk.BooleanVar(value=rs.narration_captions)}
 
         def entry(r, text, var, width=None):
@@ -78,6 +78,9 @@ class RestoreMixin:
         self._label(g, "Doğal ses için kendi kaydını kullan; Windows sesi robotik kalabilir (örneği dinle).", 8, DIM,
                     wraplength=290, justify="left").grid(row=5, column=0, columnspan=2, sticky="w")
         g = g2
+        tk.Checkbutton(g, text="Konuşan yüz / başlık kartlarını atla", variable=self.rv["skip"], bg=PANEL, fg=TEXT,
+                       selectcolor=PANEL2, activebackground=PANEL, activeforeground="#5dddef", font=(F, 9),
+                       anchor="w").grid(row=9, column=0, columnspan=2, sticky="w", pady=(6, 0))
         tk.Checkbutton(g, text="Gemini görüntü denetimi (isteğe bağlı)", variable=self.rv["gem"], bg=PANEL, fg=TEXT,
                        selectcolor=PANEL2, activebackground=PANEL, activeforeground="#5dddef", font=(F, 9),
                        anchor="w").grid(row=10, column=0, columnspan=2, sticky="w", pady=(6, 0))
@@ -105,7 +108,7 @@ class RestoreMixin:
                     narration_text=self.rv["text"].get().strip(),
                     narration_engine=ENGINE_NAMES.get(self.rv["engine"].get(), "dosya"),
                     narration_file=self.rv["file"].get().strip(), narration_captions=bool(self.rv["caps"].get()), hook_text=self.rv["hook"].get().strip(),
-                    gemini_vision=bool(self.rv["gem"].get()), make_asmr=True)
+                    gemini_vision=bool(self.rv["gem"].get()), skip_faces=bool(self.rv["skip"].get()), make_asmr=True)
 
     def _r_pick_voice(self) -> None:
         p = filedialog.askopenfilename(parent=self.win, title="İngilizce anlatım kaydı",
@@ -244,6 +247,7 @@ class RestoreMixin:
         tk.Entry(row2, textvariable=V["text"], bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat", font=(F, 10),
                  highlightthickness=1, highlightbackground=LINE).pack(side="left", fill="x", expand=True, padx=6)
         self._button(row2, "Uygula", lambda cid=cid: self._r_apply(cid)).pack(side="right")
+        self._button(row2, "Çıktıyı göster", lambda cid=cid: self._r_show_out(cid)).pack(side="right", padx=(0, 6))
         if c.get("uncertain"):
             self._label(card, "⚠ " + "  ·  ".join(c["uncertain"][:3]), 9, GOLD, bg=PANEL2, wraplength=520,
                         justify="left").pack(anchor="w", padx=12, pady=(2, 0))
@@ -255,6 +259,21 @@ class RestoreMixin:
         self.cards[cid] = {"frame": card, "status": tk.Label(card)}
         for wdg in (card, top):
             wdg.bind("<Button-1>", lambda e, cid=cid: self._rselect(cid))
+
+    def _r_show_out(self, cid: int) -> None:
+        """Hazir Shorts videosunda yalniz bu kesitin araligini onizler (kaynak degil, gercek cikti: kadraj/gecis/yazi dahil; sessiz onizleme)."""
+        a = self.studio.ranalysis
+        res = next((r for r in self.studio.rresults if r.get("version") == "asmr" and Path(r["file"]).is_file()), None)
+        if not a or res is None:
+            self.stage.set("Önce videoyu hazırla; sonra her kesitin çıktısı burada görünür (düzenleme çıktıyı eskitir).")
+            return
+        span = montaj.clip_span(a["plan"], cid)
+        if span is None:
+            self.stage.set("Bu kesit çıktıda yok (kapalı olabilir).")
+            return
+        self.sel.set(cid)
+        self.player.show(res["file"], span[0], span[1], None)
+        self.q.set(f"Kesit {cid}: Shorts çıktısı {span[0]:.1f}–{span[1]:.1f} sn (sessiz önizleme; ▶ ile oynat).")
 
     def _r_apply(self, cid: int) -> None:
         V = self.rvars.get(cid)

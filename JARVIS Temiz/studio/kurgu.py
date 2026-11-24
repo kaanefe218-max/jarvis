@@ -10,12 +10,12 @@ Hedef ~20-35 sn. Her kesit icin kaynak zamanlari, kadraj (9:16 / 4:5+bulanik / t
 from __future__ import annotations
 
 import logging
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Optional
 
 import numpy as np
 
-from . import sahne
+from . import dislama, sahne
 
 log = logging.getLogger("jarvis.studio.kurgu")
 
@@ -33,6 +33,7 @@ class StoryOptions:
     topic: str = ""
     lead: bool = True             # acilista hasar (bekleme) kadrajini de goster; False: dogrudan eylemle ac
     result: bool = True           # sonuc kesidi ekle
+    exclude: list = field(default_factory=list)   # [[s, e, neden], ...] kurguya girmeyecek araliklar (konusan yuz, baslik karti)
 
 
 # ---------------------------------------------------------------- kadraj
@@ -176,7 +177,7 @@ def _clip(role: str, f: dict, W0: int, H0: int, o: StoryOptions, why: list[str],
 def plan(analysis: dict, data: "sahne.Data", o: Optional[StoryOptions] = None) -> dict:
     o = o or StoryOptions()
     W0, H0, D = analysis["width"], analysis["height"], analysis["duration"]
-    cands = analysis["candidates"]
+    cands = dislama.cut_candidates(analysis["candidates"], o.exclude)
     acts = [c for c in cands if c["kind"] == "eylem" and c["dur"] >= o.min_clip - 0.3]
     idles = [c for c in cands if c["kind"] == "bekleme" and c["dur"] >= 1.0]
     notes: list[str] = []

@@ -1144,8 +1144,8 @@ class Esdeger(PanelTestBase):
         order = []
 
         def work(task):
-            for i in range(20):
-                task.update(i * 5, f"adim {i}")
+            for i in range(200):                                  # kapi acilana kadar surer (paneller yavas acilsa da gorev bitmez)
+                task.update(min(99, i), f"adim {i}")
                 if gate.wait(0.05):
                     break
             return "bitti"

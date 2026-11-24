@@ -37,15 +37,15 @@ Durum: `[ ]` bekliyor · `[~]` sürüyor · `[x]` bitti · `[!]` engelli/onay be
 - LangGraph/Agent Zero: otonom görev motoru için mimari ilham (kendi küçük planlayıcımız; bağımlılık eklenmez)
 
 ## Studio Restorasyon / ASMR (2026-11-23) — açık işler
-- [~] **Gerçek restorasyon videosuyla doğrulama**: 1 klip (CC BY pliers) denendi, hikâye doğru çıktı; açılışta başlık kartı / kırpılan yanık altyazı sorunları açık, daha fazla klip gerekir (kullanım hakkı olan 1-2 klip): sahne ayrımı, kadraj kutusu, açılış/sonuç seçimi ve ASMR ses işleme ancak gerçek görüntüde kanıtlanır; eşikler (`sahne.derive`: `act_thr`, `jitter_thr`, `blur_rel<0.45`) buna göre ayarlanır
-- [ ] Doğal İngilizce yerel TTS: Kokoro-82M ağırlıkları HF önbelleğinde (Apache-2.0) ama `torch`/`kokoro` kurulu değil; kurulum onayı gerekir. O zamana kadar anlatım için kendi kaydını kullan (Windows SAPI/Zira robotik)
-- [!] Gemini görüntü denetimi (`gozlem.py`) varsayılan kapalı: ücretsiz olup olmadığı API'den doğrulanamıyor; açmak kullanıcı kararı
-- [ ] Önizlemede kesit oynatma (sessiz kaynak aralığı + kadraj çerçevesi var; Shorts çıktısını kesit kesit oynatma yok)
-- [ ] Önceki test kırığı: `test_panel.Esdeger.test_arka_planda_cok_gorev` (zamanlama; HEAD'de de kırmızı) — görev süresi/panel açılış süresi dengesi
+- [~] **Gerçek restorasyon videosuyla doğrulama**: 5 gerçek CC BY klip denendi (pliers, DRX pas giderici, bozuk para temizliği, Prentiss mengene, araç vlog'u). Bulunan sorunlar düzeltildi: bitiş reklam kartı SONUÇ seçiliyordu, konuşan sunucu açılış/sonuç oluyordu → `studio/dislama.py`. Hâlâ açık: logo/afiş açılışı (ör. Chris Anderson afişi) ve kaynağın yanık yazıları; 1-2 klip daha gerekir (kullanım hakkı olan 1-2 klip): sahne ayrımı, kadraj kutusu, açılış/sonuç seçimi ve ASMR ses işleme ancak gerçek görüntüde kanıtlanır; eşikler (`sahne.derive`: `act_thr`, `jitter_thr`, `blur_rel<0.45`) buna göre ayarlanır
+- [x] Doğal İngilizce yerel TTS: Kokoro-82M ONNX motoru (`anlatim.tts_kokoro`, motor adı `kokoro`; `pip install kokoro-onnx` + %APPDATA%\JARVIS Temiz\models\kokoro\ içinde kokoro-v1.0.onnx ve voices-v1.0.bin, torch gerekmez). whisper ile anlaşılırlığı ölçüldü. Kulakla doğallık yargısı kullanıcıya ait
+- [x] Gemini görüntü denetimi gerçek anahtarla denendi (2026-11-24): pliers kaynağında 9 kesit tek istekle okundu (gemini-3.5-flash-lite), aşamalar (hasar→süreç→sonuç) doğru; varsayılan yine KAPALI (faturalı projede ücretli olabilir, açmak kullanıcı kararı)
+- [x] Kesit kartında "Çıktıyı göster": hazır Shorts videosunda yalnız o kesitin aralığı önizlenir (`montaj.clip_span`)
+- [x] `test_panel.Esdeger.test_arka_planda_cok_gorev` düzeltildi: sahte görev 1 sn'de kendiliğinden bitiyordu; artık kapı açılana kadar sürer. Tam paket 840 test, hepsi yeşil
 
 ## Studio: Konu → 5 Shorts (2026-11-24) — açık işler
 - [ ] Kullanıcı videolarıyla (far parlatma, jant temizliği, paslı parça) gerçek doğrulama: kaynak yoksa uygulama eksik çekimi tarif ediyor
-- [ ] Kaynağın yanık altyazısı/başlık kartı tespiti (kırpılan yarım yazılar tüm Shortlarda görüldü): sabit alt bant yazısı algılanıp kadrajdan çıkarılmalı
+- [~] Yanık altyazı: restorasyon modunda `restorasyon._burned` (bes.burned_text) kaynakta alt bant yazısını ölçüp plana UYARI NOTU düşer (kadraj/görüntü değişmez: kullanıcı "hiçbir şeye dokunma" dedi). Gerçek videolarda doğru: oKuB3zm-Hwk ve y9_RCWY01pw yazılı, _AY5krZErfg ve g6cDeB24gmY temiz. Henüz yok: yazıyı otomatik kadraj dışına çıkarmak, açılıştaki başlık kartını atlamak
 - [ ] Canlı Gemini ile sesli akış denemesi ("Shorts hazırlayalım" → konu seç → "beşinci" demek) — gerçek mikrofonlu oturum gerekir
 - [ ] Referans videoların görüntü/ses analizi: yalnız hakkı doğrulanmış kaynaklarda yapılıyor; lisanssız videoyu indirip analiz etmek bilinçli olarak YAPILMIYOR (kullanıcı kararı gerekir)
 

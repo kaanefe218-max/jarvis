@@ -169,3 +169,13 @@ Kalan: sesli başlatma, yeniden planlama, planlı otomasyon.
 
 ## 2026-11-24 — YouTube kanal yönetimi + beş Shorts + güvenli yükleme (commit edilmedi)
 - Ayrıntı CLAUDE.md "YouTube kanal yönetimi". Gerçek Google hesabıyla DENENMEDİ (OAuth istemcisi bekleniyor).
+
+## 2026-11-24 (akşam) Eksikleri tamamlama turu
+- Tam paket: 840 test (475 sn). Tek kırık eski `test_arka_planda_cok_gorev` idi; test hatası (sahte görev kendiliğinden bitiyordu) düzeltildi, sınıf yeşil.
+- Gemini görüntü denetimi (`gozlem.py`) GERÇEK anahtarla denendi: tek istek, 9 kesit, gemini-3.5-flash-lite; açıklamalar görüntüyle uyumlu, aşamalar doğru. Varsayılan kapalı kalır.
+- Yanık altyazı bilgi notu (`restorasyon._burned/_note_burned`): görüntüyü değiştirmez, plana uyarı ekler. +3 test (`YanikYaziNotu`).
+- Hâlâ açık (onay/gerçek kaynak ister): doğal yerel TTS (Kokoro: torch kurulumu), ek gerçek restorasyon klipleri, kesit kesit önizleme.
+- **Kokoro yerel doğal ses:** `kokoro-onnx` (torch yok, ek bağımlılık 6 küçük paket) kuruldu, model dosyaları (354 MB) `%APPDATA%\JARVIS Temiz\models\kokoro\` altına indirildi. `anlatim` motoru `kokoro` (varsayılan ses am_michael, hız 0,95); arayüzde "Yerel doğal ses (Kokoro)". whisper cümleyi doğru çözdü; anlatımlı sürüm uçtan uca QC geçti. Paket/model yoksa açık hata, diğer motorlar etkilenmez.
+- **Üç yeni gerçek CC BY klip** (3 dk pas giderme, bozuk para temizliği, Prentiss mengene) + eski ikisi kurgulandı. Gözle bakınca: bitiş reklam kartı (FULL VIDEOS VISIT...) SONUÇ seçilmişti, sunucu konuşması açılış/sonuç olmuştu. Çözüm `studio/dislama.py`: seyrek örnekle (≤300 kare) YuNet yüz (kare alanının ≥%1,5'i) + başlık/bitiş kartı (kenarda dar palet ya da ≥2 satır iri yazı); aralıklar kurgudan çıkarılır, kısa boşluklar birleşir, sondaki kart sona uzar; plana "Kurgudan çıkarıldı" notu; ayar `skip_faces` (arayüzde "Konuşan yüz / başlık kartlarını atla"). Eşikler gerçek karelerde ölçüldü (sunucu yüzü ≈%2,8, işlem klibinde yüz yok). Konuşan vlog (`_AY5krZErfg`) artık 14 sn'lik kısa çıktı verip "görüntü kısa" der (doğru: işlem videosu değil).
+- **Kesit çıktı önizleme:** kartta "Çıktıyı göster".
+
