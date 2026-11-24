@@ -39,7 +39,24 @@ UA = {"User-Agent": "Mozilla/5.0 (JARVIS Studio)"}
 
 def _queries(topic: str) -> list[str]:
     t = (topic or "").strip()
+    if t and not restoration_topic(t):
+        return [t]                                       # restorasyon disi konu: ilgisiz restorasyon sorgulari eklenmez
     return [t] + DEFAULT_QUERIES[:2] if t else DEFAULT_QUERIES[:3]
+
+
+RISK_NOTE = ("Not: CC BY etiketi yalnız yükleyenin KENDİ katkısı (anlatım/kurgu) için geçerlidir. Videodaki oyun/film görüntüsü başka bir şirkete "
+             "(ör. Rockstar) ait olabilir ve YouTube'da telif/ContentID ile işaretlenebilir; yayınlamadan önce bu riski sen değerlendir. "
+             "Atıf (yükleyen + bağlantı) zorunludur.")
+
+
+def restoration_topic(query: str) -> bool:
+    """Konu restorasyon/ASMR (eylem odakli, konusmasiz) mu? Degilse (oyun, haber, yayin...) konusma temelli 'en iyi anlar' hatti kullanilir."""
+    low = (query or "").lower()
+    return any(w in low for w in GOOD)
+
+
+def topic_words(query: str) -> list[str]:
+    return [w for w in re.findall(r"[a-z0-9]{3,}", (query or "").lower()) if w not in ("the", "and", "for", "with", "video", "videos")]
 
 
 def relevance(text: str) -> int:
@@ -71,17 +88,32 @@ def _pixabay(q: str, key: str) -> list[dict]:
     return out
 
 
-def _youtube_cc(q: str, budget_s: float = 35.0, limit: int = 12) -> list[dict]:
+def _youtube_cc(q: str, budget_s: float = 35.0, limit: int = 12, max_dur: float = 1500.0) -> list[dict]:
     import yt_dlp
 
     t0 = time.time()
     out: list[dict] = []
     opts = {"quiet": True, "no_warnings": True, "skip_download": True, "noplaylist": True, "socket_timeout": 15}
-    with yt_dlp.YoutubeDL({**opts, "extract_flat": True}) as ydl:
-        res = ydl.extract_info(f"ytsearch{limit}:{q} creative commons", download=False) or {}
+    # YouTube'un kendi 'Creative Commons' arama filtresi (sp=EgIwAQ%253D%253D): sonuclarin cogu CC BY; lisans yine de her videonun metadatasindan dogrulanir
+    cc_url = "https://www.youtube.com/results?search_query=" + urllib.parse.quote_plus(q) + "&sp=EgIwAQ%253D%253D"
+    entries: list[dict] = []
+    for url, kw in ((cc_url, {"playlistend": limit}), (f"ytsearch{limit}:{q} creative commons", {})):
+        try:
+            with yt_dlp.YoutubeDL({**opts, "extract_flat": True, **kw}) as ydl:
+                res = ydl.extract_info(url, download=False) or {}
+            entries += [e for e in (res.get("entries") or []) if e and e.get("id")]
+        except Exception as exc:  # noqa: BLE001
+            log.info("youtube cc aramasi olmadi: %s", str(exc)[:100])
+        if len(entries) >= limit:
+            break
+    words = topic_words(q)
+    seen: set = set()
     with yt_dlp.YoutubeDL(opts) as ydl:
-        for e in (res.get("entries") or [])[:limit]:
-            if time.time() - t0 > budget_s:
+        for e in entries:
+            if e["id"] in seen:
+                continue
+            seen.add(e["id"])
+            if len(seen) > limit + 4 or time.time() - t0 > budget_s:
                 break
             try:
                 info = ydl.extract_info(f"https://www.youtube.com/watch?v={e['id']}", download=False)
@@ -89,7 +121,9 @@ def _youtube_cc(q: str, budget_s: float = 35.0, limit: int = 12) -> list[dict]:
                 continue
             lic = str(info.get("license") or "")
             dur = float(info.get("duration") or 0)
-            if "creative commons" not in lic.lower() or not (15 <= dur <= 1500):
+            if str(info.get("live_status") or "") in ("is_live", "is_upcoming", "post_live"):
+                continue                                            # canli yayin kaydi henuz yok / indirilemez
+            if "creative commons" not in lic.lower() or not (15 <= dur <= max_dur):
                 continue
             title = str(info.get("title") or "")
             out.append({"id": f"youtube-{info['id']}", "source": "YouTube (CC BY)", "title": title[:90],
@@ -97,7 +131,9 @@ def _youtube_cc(q: str, budget_s: float = 35.0, limit: int = 12) -> list[dict]:
                         "duration": dur, "width": int(info.get("width") or 0),
                         "size": int(info.get("filesize_approx") or 0), "license": lic[:80],
                         "author": str(info.get("uploader") or "")[:60], "attribution_needed": True,
-                        "score": relevance(title + " " + " ".join(info.get("tags") or [])[:200])})
+                        "views": int(info.get("view_count") or 0),
+                        "score": relevance(title + " " + " ".join(info.get("tags") or [])[:200])
+                                 + (6 if words and all(w in (title + " " + " ".join(info.get("tags") or [])).lower() for w in words[:2]) else 0)})
     return out
 
 
@@ -132,7 +168,7 @@ def search(topic: str = "", limit: int = 8, youtube: bool = True,
             try:
                 if progress:
                     progress.set("YouTube'da CC BY lisanslı klipler aranıyor" + (" (tekrar)" if attempt == 2 else ""), 55)
-                got = _youtube_cc(qs[0])
+                got = _youtube_cc(qs[0], max_dur=2400.0 if not restoration_topic(qs[0]) else 1500.0)
                 for c in got:
                     found.setdefault(c["id"], c)
                 ok = bool(got)
@@ -145,8 +181,10 @@ def search(topic: str = "", limit: int = 8, youtube: bool = True,
     def rank(c: dict) -> float:          # surec ASMR'i icin uzun + "restoration" gecen klipler one gecer
         return c["score"] + min(c["duration"], 120) / 30 + (3 if "restor" in c["title"].lower() and c["duration"] >= 30 else 0)
     ranked = sorted((c for c in found.values() if c["score"] >= 2 and c["duration"] >= 8), key=lambda c: -rank(c))[:limit]
+    if not restoration_topic(topic):                       # oyun/haber/yayin konulari: en cok izlenen ve konuyla uyusan CC BY videolar once
+        ranked = sorted((c for c in found.values() if c["score"] >= 6 and c["duration"] >= 20), key=lambda c: -(c["score"] + min(c.get("views", 0), 2_000_000) / 400_000))[:limit]
     if not ranked:
-        notes.append("Uygun (restorasyonla ilgili, ≥8 sn) ücretsiz klip bulunamadı; kendi videonu seçebilirsin.")
+        notes.append("Uygun (konuyla ilgili) ücretsiz klip bulunamadı; kendi videonu seçebilirsin.")
     return ranked, notes
 
 

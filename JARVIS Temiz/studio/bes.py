@@ -37,6 +37,44 @@ TEMPLATES = [
 
 # ---------------------------------------------------------------- kaynak hazirlama
 
+def text_lines(bgr) -> int:
+    """Altta yatay beyaz yazi satiri sayisi (OCR yok: acik renkli, ince, uzun, parcali seritler)."""
+    import cv2
+    im = cv2.resize(bgr, (960, int(bgr.shape[0] * 960 / bgr.shape[1])))
+    h = im.shape[0]
+    band = im[int(h * 0.74):]
+    hsv = cv2.cvtColor(band, cv2.COLOR_BGR2HSV)
+    m = ((hsv[..., 2] > 215) & (hsv[..., 1] < 45)).astype(np.uint8) * 255
+    grad = cv2.morphologyEx(cv2.cvtColor(band, cv2.COLOR_BGR2GRAY), cv2.MORPH_BLACKHAT, np.ones((9, 9), np.uint8))
+    m[cv2.dilate((grad > 25).astype(np.uint8), np.ones((5, 5))) == 0] = 0        # harf araligi: yaninda koyu ayrinti olmali
+    cl = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((3, 19), np.uint8))
+    n = 0
+    for c in cv2.findContours(cl, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
+        x, y, w, hh = cv2.boundingRect(c)
+        fill = m[y:y + hh, x:x + w].mean() / 255
+        if 0.018 * h < hh < 0.075 * h and w > 7 * hh and 0.12 < fill < 0.75:
+            n += 1
+    return n
+
+
+def burned_text(video: Path, n: int = 40) -> bool:
+    """Kaynakta gomulu altyazi var mi? (varsa yan kirpma yaziyi yarida keser -> tam kare kullanilir)"""
+    import cv2
+    cap = cv2.VideoCapture(str(video))
+    hit = tot = 0
+    try:
+        total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        for k in range(n):
+            cap.set(cv2.CAP_PROP_POS_FRAMES, int(total * (k + 0.5) / n))
+            ok, f = cap.read()
+            if ok:
+                tot += 1
+                hit += text_lines(f) > 0
+    finally:
+        cap.release()
+    return tot > 0 and hit / tot >= 0.2
+
+
 def prepare(entry: dict, progress: Optional[common.Progress] = None) -> dict:
     video = Path(entry["path"])
     ff = common.find_ffmpeg()
@@ -46,7 +84,8 @@ def prepare(entry: dict, progress: Optional[common.Progress] = None) -> dict:
     data = sahne.Data.load(key)
     if data is None:
         raise RuntimeError("Sahne verisi okunamadı: " + video.name)
-    return {"entry": entry, "video": video, "info": info, "key": key, "scene": sc, "data": data, "title": entry.get("title") or video.stem}
+    return {"entry": entry, "video": video, "info": info, "key": key, "scene": sc, "data": data, "title": entry.get("title") or video.stem,
+            "burned": burned_text(video)}
 
 
 # ---------------------------------------------------------------- an puani + aciklamalar
@@ -154,6 +193,10 @@ def build_plan(src: dict, template: str, used: list[tuple[float, float]], topic_
     info = src["scene"]
     W0, H0 = info["width"], info["height"]
     o = kurgu.StoryOptions(topic=topic_en)
+    if src.get("burned"):
+        if template == "yakin":
+            return None                           # yakin kirpma gomulu yaziyi keser
+        o.layout = "fit"
     hook = None
     if template == "hikaye":
         pass
@@ -352,6 +395,12 @@ def run(topic: dict, refs: list[dict], sources: list[dict], count: int, folder: 
                        "text": plan["clips"][0].get("text", ""), "qc": {"ok": q["ok"], "sorunlar": q["sorunlar"], "uyarilar": q["uyarilar"],
                                                                          "olcumler": q["olcumler"]},
                        "notes": plan.get("notes", []), "missing": plan.get("missing", [])})
+    from . import kapak
+    tags = [w.capitalize() for w in dict.fromkeys(re.findall(r"[a-z]{4,}", topic["query"].lower()))][:5]
+    for s in shorts:
+        e = next((x for x in sources if str(x.get("path")) == s["sources"][0]["path"]), {})
+        s["rights_note"] = e.get("upload_block", "")
+        kapak.enrich(s, tags)
     # farklilik denetimi
     overlap = []
     for i, a in enumerate(shorts):
@@ -392,3 +441,34 @@ def summary(res: dict) -> str:
     for u in res["unavailable"]:
         L += ["", f"=== SHORTS {u['n']} ({u['ad']}): ÜRETİLEMEDİ — {u['neden']}"] + ["  Eksik çekim: " + x for x in u["eksik"]]
     return "\n".join(L)
+
+
+def from_speech(topic: dict, refs: list, src: dict, res: dict, by: dict) -> dict:
+    """Konusma hattinin ciktisini ayni 1-5 numarali gruba cevirir (aciklama, kapak, kaynak, GERCEK zaman araliklari)."""
+    from . import kapak
+    tags = [w.upper() if len(w) <= 3 else w.capitalize() for w in re.findall(r"[a-z0-9]+", topic["query"].lower())][:5]
+    tags = ["".join(tags)] if tags else []
+    shorts = []
+    for n, r in enumerate(res["results"], 1):
+        m = by.get(r["id"]) or {}
+        q = r.get("dogrulama") or {"ok": True, "sorunlar": []}
+        text = (m.get("text") or "").strip()
+        score = float(r.get("score") or 0)
+        s = {"n": n, "template": "konusma", "ad": "En güçlü an (konuşma)", "title": r.get("title") or f"Short {n}", "file": r["file"],
+             "duration": round(float(r.get("e") or 0) - float(r.get("s") or 0), 1),
+             "rights_note": src.get("upload_block", ""),
+             "reason": (m.get("reason") or "Konuşma, ses ve görüntü puanı bu videoda en yüksek bölümlerden")[:200],
+             "opening_2s": f"İlk sözler: \"{' '.join(text.split()[:8])}\"" if text else "Konuşma metni yok",
+             "result": f"Son sözler: \"{' '.join(text.split()[-8:])}\"" if text else "Konuşma metni yok",
+             "potential": {"seviye": "yüksek" if score >= 80 else "orta" if score >= 55 else "düşük", "neden": f"videodaki diğer anlara göre puan {score:.0f}; tahmindir"},
+             "sources": [{"title": src.get("title", ""), "url": src.get("page") or "", "license": src.get("license", ""),
+                          "attribution": src.get("attribution", ""), "kind": src.get("kind", ""), "path": src["path"]}],
+             "ranges": [{"clip": 1, "role": "an", "s": float(r.get("s") or 0), "e": float(r.get("e") or 0), "layout": ""}],
+             "qc": {"ok": bool(q.get("ok", True)), "sorunlar": list(q.get("sorunlar") or []), "uyarilar": [], "olcumler": q.get("bilgi") or {}}}
+        kapak.enrich(s, tags)
+        shorts.append(s)
+    out = {"v": 1, "topic": topic, "folder": res["folder"], "shorts": shorts, "unavailable": [], "moments": [], "refs": [
+        {k: r.get(k) for k in ("title", "channel", "url", "date", "views", "vpd", "is_short", "access", "access_note", "tier")} for r in refs],
+        "overlaps": [], "created": time.strftime("%Y-%m-%d %H:%M")}
+    (Path(res["folder"]) / "bes_shorts.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    return out

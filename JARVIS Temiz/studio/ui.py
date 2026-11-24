@@ -36,6 +36,10 @@ def fmt_t(s: float) -> str:
     return f"{int(s // 60):02d}:{int(s % 60):02d}"
 
 
+import logging
+log = logging.getLogger("jarvis.studio.ui")
+
+
 class Player:
     """cv2 ile sessiz onizleme. Kaynak araligi ya da hazir klip oynatir."""
 
@@ -193,6 +197,7 @@ class StudioWindow(BesMixin, RestoreMixin):
         head = tk.Frame(w, bg=BG)
         head.pack(fill="x", padx=18, pady=(14, 8))
         self._label(head, "AI SHORTS STUDIO", 17, CYAN, True, bg=BG).pack(side="left")
+        self._button(head, "▶ YouTube kanalım", self._open_kanal).pack(side="left", padx=14)
         gpu = "GPU: CUDA hızlandırma açık" if common.has_cuda() else "GPU yok: CPU modu"
         self._label(head, gpu, 9, GOOD if common.has_cuda() else GOLD, bg=BG).pack(side="right")
         self._label(head, "Puanlar tahmindir, izlenme garantisi değildir  ·  Hiçbir şey otomatik yüklenmez   ", 9, DIM,
@@ -436,6 +441,10 @@ class StudioWindow(BesMixin, RestoreMixin):
         if msg and "başladım" not in msg and "hazırlıyorum" not in msg:
             self.stage.set(msg)
 
+    def _open_kanal(self) -> None:
+        from . import ui_kanal
+        ui_kanal.open_window(self.win, self.studio)
+
     def _selected_ids(self) -> list[int]:
         return [i for i, v in self.checks.items() if v.get()]
 
@@ -631,6 +640,14 @@ class StudioWindow(BesMixin, RestoreMixin):
 
     # ------------------------------------------------------------------ durum dongusu
     def _poll(self) -> None:
+        try:                                            # sesli "YouTube panelini ac"
+            import yt_kanal
+            n = yt_kanal.PANEL_REQUEST["n"]
+            if n != getattr(self, "_kanal_req", 0):
+                self._kanal_req = n
+                self._open_kanal()
+        except Exception:  # noqa: BLE001
+            log.exception("kanal paneli acilamadi")
         try:
             st = self.studio
             busy = st.busy

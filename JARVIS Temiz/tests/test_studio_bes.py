@@ -351,6 +351,68 @@ class StudioAkisi(unittest.TestCase):
         self.assertIn("uyuşmuyor", st.message)
         self.assertIsNone(st.bes_result)
 
+    def test_oyun_konusu_cc_klip_onayi_sonra_konusma_hattiyla_shorts(self):
+        """'GTA 6': restorasyon degil -> CC BY adaylar bulunur, onaysiz indirme yok; onaydan sonra klasik konusma hattiyla Shorts + atif/risk notu."""
+        from studio import bul, pipeline
+        refs = yt_ara.evaluate([yt_ara.make_ref(fake_info(1), dt.date(2026, 11, 24))])
+        cand = {"id": "youtube-abc", "source": "YouTube (CC BY)", "title": "GTA 6 gameplay no spoilers", "url": "https://www.youtube.com/watch?v=abc",
+                "page": "https://www.youtube.com/watch?v=abc", "duration": 900.0, "width": 1920, "size": 0,
+                "license": "Creative Commons Attribution license (reuse allowed)", "author": "Kanal X", "attribution_needed": True, "views": 50000, "score": 8}
+        self.assertFalse(bul.restoration_topic("GTA 6"))
+        self.assertTrue(bul.restoration_topic("rust removal restoration"))
+        st = pipeline.Studio()
+        with mock.patch.object(yt_ara, "search", return_value=(refs, {})), mock.patch.object(yt_ara, "add_transcripts"),                 mock.patch("studio.bul.search", return_value=([cand], [])), mock.patch("studio.bul.download", side_effect=AssertionError("onaysiz indirme")):
+            st.bes_run_async("GTA 6", 5)
+            self._wait(st)
+        self.assertIn("GTA 6 gameplay no spoilers", st.message)
+        self.assertIn("onay", st.message)
+        self.assertEqual(len(st.byt["cands"]), 1)
+        vid = _TD / "gta.mp4"
+        vid.write_bytes(b"x")
+        out = _TD / "ciktilar"
+        out.mkdir(exist_ok=True)
+        analysis = {"video": str(vid), "name": "gta", "moments": [{"id": 1, "title": "t", "text": "x"}]}
+
+        def fake_download(c, folder, progress=None):
+            kaynak.add_download(c, vid)
+            return vid
+        with mock.patch("studio.bul.download", fake_download), mock.patch.object(pipeline, "analyze", return_value=analysis) as an,                 mock.patch.object(pipeline, "render", return_value={"folder": str(out), "results": [{"id": i, "file": str(out / "s1.mp4"), "title": f"T{i}", "s": 1.0, "e": 9.0, "score": 60} for i in range(1, 6)], "summary": ""}),                 mock.patch.object(bes, "run", side_effect=AssertionError("restorasyon hatti kullanilmamali")):
+            st.bes_fetch_async([1])
+            self._wait(st)
+        self.assertEqual(st.message, "Beş Shorts hazır. Hangisini beğendin?")
+        self.assertEqual([s["n"] for s in st.bes_result["shorts"]], [1, 2, 3, 4, 5])
+        self.assertEqual(st.bes_result["shorts"][2]["ranges"][0]["e"], 9.0)
+        self.assertIn("Kanal X", st.bes_result["shorts"][0]["description"])
+        an.assert_called_once()
+        self.assertEqual(an.call_args[0][0], str(vid))
+        txt = (out / "kaynaklar.txt").read_text(encoding="utf-8")
+        self.assertIn("Kanal X", txt)                              # atif
+        self.assertIn("Rockstar", txt)                             # telif riski notu
+        self.assertIn("otomatik yüklenmedi", txt)
+
+    def test_cc_arama_canli_yayini_ve_cc_olmayani_eler(self):
+        from studio import bul
+        infos = {"a": {"id": "a", "title": "GTA 6 stream", "duration": 0, "license": "Creative Commons Attribution license (reuse allowed)", "live_status": "is_live"},
+                 "b": {"id": "b", "title": "GTA 6 gameplay", "duration": 600, "license": "Standard YouTube License", "live_status": "not_live"},
+                 "c": {"id": "c", "title": "GTA 6 gameplay tips", "duration": 600, "license": "Creative Commons Attribution license (reuse allowed)",
+                       "live_status": "not_live", "uploader": "U", "view_count": 1000, "tags": []}}
+
+        class FakeYDL:
+            def __init__(self, o): self.flat = bool(o.get("extract_flat"))
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def extract_info(self, url, download=False):
+                if self.flat:
+                    return {"entries": [{"id": "a"}, {"id": "b"}, {"id": "c"}]}
+                return infos[url.rsplit("=", 1)[1]]
+        fake = mock.MagicMock()
+        fake.YoutubeDL = FakeYDL
+        with mock.patch.dict(sys.modules, {"yt_dlp": fake}):
+            got = bul._youtube_cc("GTA 6 gameplay", budget_s=20, limit=5, max_dur=2400)
+        self.assertEqual([c["id"] for c in got], ["youtube-c"])
+        self.assertGreaterEqual(got[0]["score"], 6)                # konu kelimeleri basliktaysa one cikar
+        self.assertEqual(got[0]["views"], 1000)
+
     def test_bes_hazir_mesaji_ve_secim_acar(self):
         from studio import pipeline
         st = pipeline.Studio()

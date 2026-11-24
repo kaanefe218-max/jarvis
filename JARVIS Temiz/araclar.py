@@ -399,7 +399,9 @@ WEB_DECLARATION = {"name": "web_lookup",
 
 
 def run(name: str, args: dict) -> str:
-    """Tum arac cagrilarinin tek girisi: hatalari yalitir (uygulama cokmez), sureyi olcer (router.dispatch)."""
+    """Tum arac cagrilarinin tek girisi: hatalari yalitir (uygulama cokmez), sureyi olcer (router.dispatch).
+    'confirmed' modelden KABUL EDILMEZ: onayi yalniz onay.confirm (confirm_action) verebilir."""
+    args = {k: v for k, v in (args or {}).items() if k != "confirmed"}
     if router is not None:
         return router.dispatch(name, args or {}, HANDLERS)
     fn = HANDLERS.get(name)                       # router yuklenemediyse eski, basit davranis

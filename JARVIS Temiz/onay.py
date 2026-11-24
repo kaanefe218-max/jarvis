@@ -6,16 +6,47 @@ islem ancak o zaman calisir. 'hayir' ya da yeni bir istek bekleyen islemi iptal 
 """
 from __future__ import annotations
 
+import re
 import threading
+import time
 
 _lock = threading.Lock()
 _pending: dict | None = None
+_heard = ""                    # bekleyen istekten SONRA kullanicinin soyledikleri (Core transkripti -> bellek.note)
+# Bu araclarda modelin "onaylandi" demesi yetmez: kullanicinin onay kelimesi gercekten duyulmus olmali.
+STRICT = {"yt_yukle", "yt_yayinla", "yt_altyazi_yukle", "yt_yorum_cevapla", "yt_kanal_uygula"}
+_YES = re.compile(r"\b(evet|onaylıyorum|onayla|onay|tamam|olur|aynen|tabii|tabi|kabul|hadi)\b", re.I)
+_NO = re.compile(r"\b(hayır|hayir|yok|dur|iptal|vazgeç\w*|vazgec\w*|istemiyorum|bekle|yapma|yükleme|gönderme|yayınlama|onaylamıyorum|onaylama|değil)\b", re.I)
+WAIT_S = 2.0
+
+
+def user_spoke(text: str) -> None:
+    """Kullanici transkripti parcasi. Yalniz bekleyen islem varken tutulur, diske yazilmaz."""
+    global _heard
+    with _lock:
+        if _pending is not None:
+            _heard = (_heard + text)[-400:]
+
+
+def _user_said_yes() -> bool:
+    end = time.monotonic() + WAIT_S              # transkript arac cagrisindan biraz sonra gelebilir
+    while True:
+        with _lock:
+            t = _heard
+        if _NO.search(t):
+            return False
+        if _YES.search(t):
+            return True
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.1)
 
 
 def request(tool: str, args: dict, question: str) -> str:
-    global _pending
+    global _pending, _heard
     with _lock:
         _pending = {"tool": tool, "args": dict(args or {})}
+        _heard = ""
     return (f"ONAY GEREKİYOR. Kullanıcıya şunu sor: {question} "
             "Kullanıcı 'evet' derse confirm_action(yes=true), 'hayır' derse confirm_action(yes=false) çağır. "
             "Onay gelmeden işlemi tekrar çağırma.")
@@ -23,6 +54,10 @@ def request(tool: str, args: dict, question: str) -> str:
 
 def confirm(yes: bool = False, **_) -> str:
     global _pending
+    with _lock:
+        strict = bool(_pending and _pending["tool"] in STRICT)
+    if yes and strict and not _user_said_yes():
+        return "Kullanıcının açık onayını duymadım; işlem YAPILMADI. Kullanıcıya sor, 'evet' demesini bekle, sonra confirm_action çağır."
     with _lock:
         pending, _pending = _pending, None
     if not pending:

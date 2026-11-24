@@ -365,3 +365,5 @@ Dikkat: `genai.Client(...)` tek satırda `.models...` zinciri istemciyi GC'ler (
 klasör onun `.venv`'ini kullanıyor). `..\OpenJarvis-gelistirilmis` (Stanford OpenJarvis tabanlı web arayüzlü
 sürüm; kurulu kopya `%LOCALAPPDATA%\OpenJarvis`; yavaş yerel model yüzünden bırakıldı). Masaüstündeki `JARVIS.lnk`
 ise MSI ile kurulu kapalı kaynak JARVIS V4. Kullanıcı eski sürümleri silmek isterse önce liste göster, onay al.
+
+**Kanalı anlatarak kurma (2026-11-25):** API ile kanal OLUŞTURULAMAZ (Google kapalı). `yt_kanal_kur(brief/change/choice)` anlatımdan 3 ad, açıklama, slogan, renk, banner, profil hazırlar (`yt_kurulum.design`); `yt_kanal_olustur(step)` resmi `channel_switcher` ekranını açar, ad/kullanıcı adı/açıklamayı panoya koyar; "Oluştur"a kullanıcı basar. Sonra bağlantı + `yt_kanal_uygula` (onaylı). JARVIS Google hesabında tıklamaz.

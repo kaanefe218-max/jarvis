@@ -194,7 +194,7 @@ DECLARATIONS = [
      "description": ("'Shorts hazırlayalım' denince topic BOŞ çağır: üç konu önerir (sonucu sesli oku). Konu seçilince/verilince "
                      "topic ile çağır: YouTube'da araştırıp 5 Shorts üretir. get='1,2': kullanıcı onayladıysa CC BY referansı indirir."),
      "parameters": {"type": "OBJECT", "properties": {"topic": {"type": "STRING"}, "count": {"type": "INTEGER"}, "get": {"type": "STRING"}}}},
-    {"name": "studio_yt_open", "description": "Hazır Shorts önizlemesini (1-5) açar; kullanıcı 'beşinci' ya da '3' dediğinde.",
+    {"name": "studio_yt_open", "description": "Hazır Shorts'lardan numaralı olanı (1-5) oynatır. Sıra sayısıyla istek BELİRSİZ DEĞİLDİR, sormadan çağır: 'üçüncüyü aç' -> number=3, 'beşinci', '3'ü göster'.",
      "parameters": {"type": "OBJECT", "properties": {"number": {"type": "INTEGER"}}}},
     {"name": "studio_render",
      "description": "Analiz edilmiş videodan seçilen (ids, örn. '1,3') ya da tüm bölümleri Shorts'a çevirir.",

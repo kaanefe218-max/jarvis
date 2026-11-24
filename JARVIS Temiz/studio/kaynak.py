@@ -90,5 +90,14 @@ def find(path: str) -> Optional[dict]:
     return next((e for e in load() if e.get("path") == str(path)), None)
 
 
+def set_block(path: str, reason: str) -> None:
+    """Kaynakta ucuncu taraf goruntu/muzik gorulduyse: cikti uretilebilir ama YUKLENEMEZ."""
+    items = load()
+    for e in items:
+        if e.get("path") == str(path):
+            e["upload_block"] = reason
+    _save(items)
+
+
 def remove(path: str) -> None:
     _save([e for e in load() if e.get("path") != str(path)])

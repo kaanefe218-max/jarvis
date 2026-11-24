@@ -490,6 +490,9 @@ def note(role: str, text: str) -> None:
             _close_turn()
             _cur["role"] = role
         _cur["text"] += text
+        if role == "user":
+            import onay
+            onay.user_spoke(text)
         _last_activity = time.time()
         _ensure_worker()
     except Exception:  # noqa: BLE001

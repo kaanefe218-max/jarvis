@@ -175,6 +175,7 @@ class BesMixin:
         self._label(tt, s["title"], 11, TEXT, True, bg=PANEL2, wraplength=380, justify="left").pack(anchor="w")
         self._label(tt, f"{s['ad']} · {s['duration']:.0f} sn · viral potansiyel (tahmin): {s['potential']['seviye']}", 8, CYAN, bg=PANEL2).pack(anchor="w")
         self._button(top, "▶ Önizle", lambda n=n: self._bes_select(n)).pack(side="right")
+        self._button(top, "Özel yükle", lambda n=n: self._bes_upload(n)).pack(side="right", padx=4)
         self._label(card, s["reason"], 9, TEXT, bg=PANEL2, wraplength=540, justify="left").pack(anchor="w", padx=12, pady=(2, 0))
         self._label(card, "İlk 2 sn: " + s["opening_2s"], 8, DIM, bg=PANEL2, wraplength=540, justify="left").pack(anchor="w", padx=12)
         src = s["sources"][0]
@@ -182,6 +183,8 @@ class BesMixin:
                     justify="left").pack(anchor="w", padx=12)
         self._label(card, "Zamanlar: " + ", ".join(f"{r['s']:.0f}–{r['e']:.0f}" for r in s["ranges"]) + " sn", 8, DIM, bg=PANEL2,
                     wraplength=540, justify="left").pack(anchor="w", padx=12)
+        if s.get("rights_note"):
+            self._label(card, "✘ Yüklenemez: " + s["rights_note"], 9, BAD, bg=PANEL2, wraplength=540, justify="left").pack(anchor="w", padx=12)
         q = s["qc"]
         msg = "✔ kontrol geçti" if q["ok"] else "✘ " + "; ".join(q["sorunlar"][:2])
         if q["uyarilar"]:
@@ -190,6 +193,21 @@ class BesMixin:
         self.cards[n] = {"frame": card, "status": tk.Label(card)}
         for wdg in (card, top):
             wdg.bind("<Button-1>", lambda e, n=n: self._bes_select(n))
+
+    def _bes_upload(self, n: int) -> None:
+        """Kart dugmesi: dosya + hedef kanal + baslik + gorunurluk gosterilir, onaydan sonra OZEL yuklenir."""
+        import threading
+        from tkinter import messagebox
+        import onay
+        import yt_kanal as yk
+        msg = yk.upload_tool(short_no=n)
+        if not msg.startswith("ONAY"):
+            self.stage.set(msg)
+            return
+        args, onay._pending = dict(onay._pending["args"]), None
+        if messagebox.askyesno("Özel yükle", msg.split("sor: ", 1)[1].split(" Kullanıcı 'evet'")[0], parent=self.win):
+            self.stage.set("Yükleniyor…")
+            threading.Thread(target=lambda: self.studio.notify(yk.upload_tool(**args, confirmed=True)), daemon=True).start()
 
     def _bes_select(self, n: int) -> None:
         from .ui import CYAN, LINE

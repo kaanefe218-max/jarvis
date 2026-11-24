@@ -517,6 +517,8 @@ class Studio:
                        if all_srcs else "")
             return (f"Araştırma tamam: {len(refs)} YouTube referansı buldum ama kurguya alınabilecek, hakkı doğrulanmış görüntün yok "
                     f"(YouTube'da herkese açık olması izin sayılmaz).{skipped} Eksik çekim: {miss}.{ccs} Kendi videolarını da Studio'dan ekleyebilirsin.")
+        if not bul.restoration_topic(topic["query"]):          # oyun/haber/yayin: konusma temelli 'en iyi anlar' hatti (ASR + ses/goruntu puani)
+            return self._speech_shorts(prog, topic, srcs, count)
         stamp = dt.datetime.now().strftime("%Y-%m-%d_%H-%M")
         folder = out_root() / f"{stamp} - {safe_name(topic['label'])} - Shorts"
         res = bes.run(topic, refs, srcs, count, folder, prog)
@@ -528,6 +530,35 @@ class Studio:
         if n >= 5:
             return "Beş Shorts hazır. Hangisini beğendin?"
         return (f"{n} Shorts hazır, {count - n} tane hazırlanamadı (kaynak görüntü yetmedi; ayrıntı özet dosyasında). Hangisini beğendin?")
+
+    def _speech_shorts(self, prog: common.Progress, topic: dict, srcs: list[dict], count: int) -> str:
+        """Hakki dogrulanmis (kendi videon / onayla indirilen CC BY) konusmali kaynaktan en guclu anlari bulup Shorts uretir (klasik Studio hatti).
+        Kaynak/atif ve telif riski notu `kaynaklar.txt` dosyasina yazilir."""
+        from . import bul
+        order = sorted(srcs, key=lambda e: (e.get("kind") != "user", -os.path.getmtime(e["path"])))
+        src = order[0]
+        st = Settings(**{**asdict(self.settings), "count": max(1, min(10, int(count or 5)))})
+        a = analyze(src["path"], st, prog)
+        with self.lock:
+            self.video, self.analysis, self.results = a["video"], a, []
+        stamp = dt.datetime.now().strftime("%Y-%m-%d_%H-%M")
+        res = render(a, None, st, prog, out_root() / f"{stamp} - {safe_name(topic['label'])} - Shorts")
+        with self.lock:
+            self.results, self.folder = res["results"], res["folder"]
+        lines = ["KAYNAK VE ATIF", src.get("attribution") or f"{src.get('title')} ({src.get('kind')})", "", bul.RISK_NOTE,
+                 "", "Hiçbir şey otomatik yüklenmedi. YouTube'a yüklemeden önce açıklamaya yukarıdaki atıf satırını ekle."]
+        (Path(res["folder"]) / "kaynaklar.txt").write_text(chr(10).join(lines), encoding="utf-8")
+        from . import bes
+        by = {m["id"]: m for m in a["moments"]}
+        done = bes.from_speech(topic, (self.byt or {}).get("refs") or [], src, res, by)
+        with self.lock:                                  # 1-5 numarali kartlar, "ucuncuyu ac/yukle" bu gruptan calisir
+            self.bes_result, self.bes_sel = done, 0
+            if self.byt:
+                self.byt["need_source"] = False
+        n = len(done["shorts"])
+        if n == 0:
+            return "Bu kaynaktan Shorts çıkmadı."
+        return ("Beş Shorts hazır. Hangisini beğendin?" if n >= 5 else f"{n} Shorts hazır. Hangisini beğendin?")
 
     def bes_fetch_async(self, ids: list[int]) -> str:
         """Arastirmada bulunan CC BY referanslarini (kullanici ONAYLADI) indirir, deftere ekler ve Shorts uretimine devam eder."""
