@@ -2,6 +2,7 @@
 Ag, anahtar ve gercek %APPDATA% kullanmaz; yalniz Pillow ile bellekte kare uretir."""
 import os
 import sys
+os.environ["JARVIS_REELS_FANCY"] = "1"      # bu dosya suslu (emojili) video modunu sinar; varsayilan sade mod tests/test_reels_sade.py
 import tempfile
 import unittest
 from unittest import mock

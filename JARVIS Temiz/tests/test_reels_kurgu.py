@@ -1,6 +1,7 @@
 """Reels kurgusu: fotograflar slayt gibi durmaz (kamera hareketi + vurus), altyazi yaylanarak girer, cikartma ve isik suprulmesi calisir."""
 import os
 import sys
+os.environ["JARVIS_REELS_FANCY"] = "1"      # bu dosya suslu (emojili) video modunu sinar; varsayilan sade mod tests/test_reels_sade.py
 import tempfile
 import time
 import unittest

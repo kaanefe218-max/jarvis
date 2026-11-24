@@ -783,7 +783,11 @@ class Renderer:
         self.title = _text_block(title, 74, W - 160, (255, 255, 255), accent=self.accent, stroke_w=8, max_lines=4)
         self.Image = Image
         self.motion = None   # hareketli gorsel katmani (reels_anim); yuklenemezse video eskisi gibi sadece yazili olur
-        if os.environ.get("JARVIS_REELS_STATIC") != "1":
+        # SADE (varsayilan, kullanici karari 2026-11-24: "emoji falan koymasin, sadece alt yazi olsun ekranda asagida"):
+        # emoji/ikon, parcacik, baslik yazilari, isik suprulmesi YOK; yalniz arka plan (foto/gradyan) + altta altyazi.
+        # JARVIS_REELS_FANCY=1 eski suslu videoyu geri getirir.
+        self.minimal = os.environ.get("JARVIS_REELS_FANCY") != "1"
+        if os.environ.get("JARVIS_REELS_STATIC") != "1" and not self.minimal:
             try:
                 import reels_anim
 
@@ -797,6 +801,7 @@ class Renderer:
         self.src_cache: dict[int, Any] = {}
         self._shade_mask = None
         self.transitions = (self.motion is not None or self.has_photos) and os.environ.get("JARVIS_REELS_STATIC") != "1"
+        self.trans_kinds = ("fade",) if self.minimal else TRANSITIONS
 
     # ---- gercek fotograf: Ken Burns (yavas yakinlasma/uzaklasma + kayma), okunur olsun diye karartma
     def _scene_at(self, t: float) -> int:
@@ -1039,12 +1044,14 @@ class Renderer:
             if jn != jp:
                 p = (t - (self.span_starts[jn] - half)) / TRANSITION
                 img = self._mix(self._backdrop(t, jp), self._backdrop(t, jn), min(1.0, max(0.0, p)),
-                                TRANSITIONS[(jn - 1) % len(TRANSITIONS)])
+                                self.trans_kinds[(jn - 1) % len(self.trans_kinds)])
         if img is None:
             img = self._backdrop(t, j)
         ts = t - self.spans[j]["start"]
         top = 170 if fancy else 300      # ikon/fotograf varken basliklar ustte kalir
-        if t < 2.2 and j == 0:  # opening title card above the first captions
+        if self.minimal:
+            pass     # baslik/ekran yazisi yok: yalniz altyazi
+        elif t < 2.2 and j == 0:  # opening title card above the first captions
             a = self.title
             self._paste_fade(img, a, ((W - a.width) // 2, top + 30), 1.0 if t < 1.9 else (2.2 - t) / 0.3)
         else:
@@ -1053,14 +1060,14 @@ class Renderer:
                 slide = (1 - min(1.0, ts / 0.35)) ** 3 if fancy else 0.0
                 self._paste_fade(img, head, ((W - head.width) // 2, int(top + 60 + slide * 70)),
                                  min(1.0, ts / 0.25) if fancy else 1.0)
-        if fancy:
+        if fancy and not self.minimal:
             self._light_sweep(img, ts)
             if self.photos[j] and self._photo_src(j) is not None:
                 self._sticker(img, j, ts)
         i = bisect.bisect_right(self.starts, t) - 1
         if 0 <= i < len(self.chunks) and t < self.chunks[i]["end"] + 0.25:
             c = self._caption(i, t) if fancy else self._caps(i, self._word_index(i, t))
-            cy = int(H * (0.70 if fancy else 0.56))
+            cy = int(H * (0.76 if self.minimal else 0.70 if fancy else 0.56))
             img.paste(c, ((W - c.width) // 2, cy - c.height // 2), c)
         d = ImageDraw.Draw(img)
         d.rectangle((0, H - 14, int(W * min(1.0, t / self.total)), H), fill=self.accent)
@@ -1078,7 +1085,7 @@ class Renderer:
         a = _text_block(_tr_upper(self.title_text), 118, W - 120, (255, 255, 255), accent=self.accent,
                         stroke_w=14, max_lines=5)
         ty = (H - a.height) // 2 + (150 if self.motion is not None and not on_photo else 0)
-        if self.motion is not None and not on_photo:   # kapakta da ilk sahnenin ikonu
+        if self.motion is not None and not on_photo and not self.minimal:   # kapakta da ilk sahnenin ikonu
             hero = self.motion.hero_sprite(0)
             s = 440 / max(hero.size)
             hero = hero.resize((max(1, int(hero.width * s)), max(1, int(hero.height * s))), self.Image.LANCZOS)

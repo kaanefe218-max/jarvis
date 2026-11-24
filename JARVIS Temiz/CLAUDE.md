@@ -39,6 +39,8 @@ Kullanıcıyla Türkçe konuş, adımları basit tut, her seferinde **tek özell
 | `reels_test.py` + `REELS_TEST.bat` | Reels motorunu kayıtlı anahtarla gerçek olarak çalıştıran test. Sonuç `%APPDATA%\JARVIS Temiz\reels_test.txt`. |
 | `OKU_BENI.txt` | Kullanıcı için kısa kullanım notu. |
 
+**Reels SADE mod (KULLANICI KARARI 2026-11-24, varsayılan):** "video oluştur dediğimde emoji falan koymasın, sadece alt yazı olsun ekranda aşağıda". `reels.Renderer.minimal` (env `JARVIS_REELS_FANCY` ≠ "1"): emoji kahramanı/çıkartma/parçacık/ışık süpürmesi, açılış başlığı ve sahne başlıkları YOK; yalnız arka plan (Pexels/Commons fotoğrafı ya da gradyan) + altta (ekranın %76'sı) karaoke altyazı, sahne geçişi yalnız eriyerek, kapakta emoji yok. Ses, kelime zamanı, foto seçimi aynı. Eski süslü video: `JARVIS_REELS_FANCY=1`. Testler `tests/test_reels_sade.py` (eski emoji/kurgu testleri `JARVIS_REELS_FANCY=1` ile süslü modu sınar).
+
 ## Gemini Live: öğrenilen kritik noktalar
 - **KULLANICI KARARI (2026-11-23): ses Alp Ünlü'nün JARVIS V3'ü gibi.** V3 `gemini-2.5-flash-native-audio-latest` + `Charon` kullanıyor ve sistem talimatında "KONUŞMA TEMPOSU" (doğal, akıcı, acelesiz, kısa duraklamalar, kelimeleri yutma, mekanik okuma yok) var.
   Kullanıcının `ayarlar.json`'u artık `"model": "gemini-2.5-flash-native-audio-latest", "voice": "Charon"` (önceki: model otomatik/3.8-live, Puck; yedek `ayarlar.onceki-ses-modeli.json`). Kod değişmedi: `live_config` korunuyor, model `ayarlar.json`'dan geliyor.
@@ -75,6 +77,21 @@ Kullanıcıyla Türkçe konuş, adımları basit tut, her seferinde **tek özell
 - Metin modeli (reels): ücretsiz anahtarda `gemini-2.5-flash` **404 (yeni kullanıcılara kapalı)**,
   `gemini-3.8-flash` 40 sn+ (zaman aşımı), **`gemini-3.5-flash-lite` 2 sn'de çalışıyor**, bu yüzden ilk sırada.
   Client'ta 40 sn timeout ve tek deneme var; yoksa kota yüzünden sonsuza kadar asılı kalıyordu.
+
+## Gemini Live sohbet davranışı doğrulaması (2026-11-24, "Google Gemini Live deneyimine yaklaştır")
+Kapsam yalnız sesli sohbet; ses altyapısı kodu (`Speaker/BargeDetector/BargeGate/live_config/_session`) DEĞİŞMEDİ (hash testi yeşil). Tek yapay zekâ Gemini Live (`jarvis.py`'de başka STT/TTS/LLM importu yok, testle korunur); kullanıcı sözü sabit komut listesine gitmez (transkript yalnız ekrana/hafızaya yazılır, araçları Gemini seçer).
+**GERÇEK Gemini Live ile sentetik sesli (Edge TTS girdisi) senaryo testi** `tests/canli_sohbet_senaryo.py [model] [senaryo...]` (elle; üretimdeki `live_config` + sürekli mikrofon akışı):
+| Senaryo | gemini-3.8-live | gemini-2.5-flash-native-audio-latest (kullanıcının seçili modeli) |
+|---|---|---|
+| "Bugün ne yapsak?" serbest sohbet | araç yok, doğal sohbet | **düzeltmeden önce `daily_brief` çağırıyordu** (araç açıklaması "bugün neler var denince çağır" diyordu); düzeltmeden sonra sohbet |
+| Cümle ortası duraksama (1,0 / 1,6 sn) | tek cevap, tüm cümleye göre (`get_weather İstanbul`) | "Şey"e erken cevap/8 araç birden / 1011 hata / bazı cümleler hiç algılanmadı |
+| "Şey, bi dakika" + uzun sus | "Tabii, bekliyorum" sonra asıl isteğe tek cevap | cevap gelmedi (oturum sessiz kaldı) |
+| Kendini düzeltme ("üçte, yok yok dörtte") | `set_reminder 16:00` | 3/3 denemede 1011 internal error |
+| Önceki konuşmaya dönme (ikinci fikri aç, "yok ilkini kastetmiştim") | doğru öğeyi açtı (2/2) | doğru öğeyi açtı |
+| Belirsiz "onu biraz açsana" | 4 denemede araç yok, kısa soru (3/4 soru) | kısa soru |
+| Konuşurken araya girme (sunucu tarafı) | `interrupted` geldi, yeni isteğe cevap verdi | 3/3 denemede `interrupted` HİÇ gelmedi, hikâye sürdü (yerel kesmeden sonra `BargeGate` 2,5 sn'de açılınca eski cevabın sesi geri gelebilir) |
+**Yapılan düzeltmeler:** (1) `ozet.daily_brief` tanımı yalnız açık istekte tetiklenir; (2) `SYSTEM_PROMPT`a `SOHBET_KURALI` (REELS_RULE hâlâ en sonda; hedefi belirsiz komutta tahmin yürütüp araç çağırmaz: "onu biraz aç" 8/8 denemede araç yok; sohbette araç yok, yarım cümlede bekle, kendini düzeltmede son söylenen, "onu/az önceki/ikinci fikir" gönderimleri aynı oturumdan çöz, emin değilsen TEK kısa soru, söz kesilince hemen sus); (3) **araya girme**: kullanıcının `ayarlar.json`'unda `aec:false, local_barge:false` vardı → JARVIS konuşurken mikrofon hiç gönderilmiyordu (log: her dakika "susturulan N, söz kesme 0") yani araya girmek MÜMKÜN DEĞİLDİ. Varsayılanlar `aec:true, local_barge:true, barge_rule:"detector"` oldu ve kullanıcının dosyası güncellendi (yedek `ayarlar.onceki-sohbet.json`). Yankı simülasyonu (gerçek WebRTC AEC + gerçek `BargeDetector`, Türkçe TTS kayıtları, yankı kazancı 0,3-1,0 × AEC gecikme tahmini 60/100/160 ms): yalnız yankıda 0 yanlış kesme, kullanıcı araya girince ≈0,6 sn'de kesme; eski "v3" ham eşik kuralı kazanç ≥0,6'da kendi yankısını kesme sanıyor (`tests/test_sohbet.py`, `tests/ses_fixture/`).
+**Doğrulanamayanlar (gerçek mikrofon/hoparlör gerekir):** gerçek laptop hoparlör+mikrofonunda yankının AEC ile gerçekten bastırılması (simülasyon doğrusal oda modelidir; hoparlör bozulması, çift konuşma gerçek cihazda denenmedi), kulaklıksız kullanımda yanlış kesme oranı, gerçek insan sesiyle duraksama davranışı. Liste: `tests/EVDE_YAPILACAK_TESTLER.md` §1b. **Model notu:** tüm bu senaryolarda 3.8-live belirgin biçimde daha güvenilir; 2.5 native audio (kullanıcının 2026-11-23 "Alp'in V3'ü gibi ses" kararı) 1011 hata verdi ve dolgu sözcüğüne erken cevapladı → modeli değiştirmek kullanıcı kararı; **KULLANICI KARARI (2026-11-24): "3.8'e geç"** → `ayarlar.json`'dan `model` satırı silindi (otomatik = gemini-3.8-live, Charon sesi aynı; yedek `ayarlar.onceki-model25.json`). Dikkat: `ayarlar.json` BOM'suz UTF-8 yazılmalı; BOM'lu dosya bozuk sayılıp eski yedekle değiştirilir (bu oturumda PowerShell `Set-Content -Encoding UTF8` ile yaşandı). (Önceki not: bu oturumda kullanıcının seçili modeline dokunulmamıştı) (`ayarlar.json`'dan `model` satırını silmek 3.8'e döndürür).
 
 ## Yankı / söz kesme (en çok uğraştıran kısım)
 Kulaklıksız laptopta JARVIS kendi sesini duyup kendine cevap veriyordu. Şu anki katmanlar:

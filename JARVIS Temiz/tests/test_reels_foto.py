@@ -2,6 +2,7 @@
 import io
 import os
 import sys
+os.environ["JARVIS_REELS_FANCY"] = "1"      # bu dosya suslu (emojili) video modunu sinar; varsayilan sade mod tests/test_reels_sade.py
 import tempfile
 import unittest
 from pathlib import Path
