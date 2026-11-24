@@ -850,7 +850,7 @@ class Renderer:
         z0, z1, mdx, mdy = CAMERA_MOVES[j % len(CAMERA_MOVES)]
         z = z0 + (z1 - z0) * e
         sway_x = sway_y = 0.0
-        if moving:
+        if moving and not self.minimal:        # sade modda her hecede/altyazida kamera vurusu ve el titremesi YOK (kullanici karari)
             i = bisect.bisect_right(self.starts, t) - 1
             if 0 <= i < len(self.starts):
                 z *= 1.0 + BEAT_PUNCH * math.exp(-(t - self.starts[i]) / PUNCH_DECAY)       # hafif nefes
