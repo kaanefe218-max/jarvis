@@ -226,11 +226,11 @@ def relevant(entry: dict, topic_en: str) -> bool:
     kelimeleri (genel olmayanlar) baslikta (5 harflik kok esleşmesiyle) gecmeli. Ayirt edici kelime yoksa kabul."""
     if entry.get("kind") == "user":
         return True
-    spec = [w for w in re.findall(r"[a-z]{4,}", topic_en.lower()) if w not in GENERIC]
+    spec = [w for w in re.findall(r"[a-z0-9]{3,}", topic_en.lower()) if w not in GENERIC]   # 'gta', 'bmw' gibi 3 harflik adlar da ayirt edici (eskiden 'GTA 6' bos kalip her kaynagi kabul ediyordu)
     if not spec:
         return True
     title = (entry.get("title") or "").lower()
-    toks = re.findall(r"[a-z]{4,}", title)
+    toks = re.findall(r"[a-z0-9]{3,}", title)
     return all(any(t[:5] == w[:5] for t in toks) for w in spec)
 
 

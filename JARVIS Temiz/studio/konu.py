@@ -52,6 +52,15 @@ def suggest_text() -> str:
             + " Hangisini seçelim? Alt konuyu da söyleyebilirsin, örneğin 'far parlatma'.")
 
 
+def missing_footage(topic: dict) -> str:
+    """Konu icin gereken goruntu tarifi: onerilen konularda kendi tarifi, serbest konuda (ornegin 'GTA 6') konuya uygun genel tarif."""
+    for tp in TOPICS:
+        if tp["id"] == (topic or {}).get("topic_id"):
+            return tp["footage"]
+    return (f"'{(topic or {}).get('label') or 'konu'}' ile ilgili, hakkı sende olan görüntü: kendi çektiğin video ya da kendi ekran kaydın "
+            "(oyun/ürün ise kendi oynayışın ve kendi anlatımın), ya da izin verilmiş (serbest lisanslı) klip.")
+
+
 def resolve(text: str) -> dict:
     """Serbest metin / numara -> {'label': goruntu adi, 'query': Ingilizce arama ifadesi, 'topic_id'}."""
     t = (text or "").strip()

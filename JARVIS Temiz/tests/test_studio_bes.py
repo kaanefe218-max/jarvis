@@ -303,6 +303,12 @@ class KonuUyumu(unittest.TestCase):
         self.assertTrue(bes.relevant(pl, "rusty pliers restoration"))
         self.assertTrue(bes.relevant({"kind": "user", "title": "IMG_1234"}, "headlight restoration"))   # kullanicinin kendi videosu
         self.assertTrue(bes.relevant({"kind": "pixabay", "title": "headlight, car, polish"}, "headlight restoration"))
+        # kisa adli konular (GTA 6, BMW): ayirt edici kelime 3 harf olsa da alakasiz kaynak KABUL EDILMEZ (eskiden her kaynak kabul ediliyordu)
+        self.assertFalse(bes.relevant(pl, "GTA 6"))
+        self.assertTrue(bes.relevant({"kind": "cc-by", "title": "GTA 6 trailer analysis"}, "GTA 6"))
+        from studio import konu as _k
+        self.assertIn("GTA 6", _k.missing_footage({"label": "GTA 6", "topic_id": ""}))
+        self.assertEqual(_k.missing_footage({"topic_id": _k.TOPICS[0]["id"]}), _k.TOPICS[0]["footage"])
 
 
 class StudioAkisi(unittest.TestCase):

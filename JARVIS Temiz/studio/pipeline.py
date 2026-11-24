@@ -508,7 +508,7 @@ class Studio:
             with self.lock:
                 self.byt["need_source"] = True
                 self.byt["cands"] = cands
-            miss = konu.TOPICS[0]["footage"].rstrip(".")
+            miss = konu.missing_footage(topic).rstrip(".")
             ccs = (" Kurguya alınabilir serbest lisanslı klipler buldum: " + "; ".join(
                 f"{i}. {c['title'][:40]} ({c['source']}, {c['duration']:.0f} sn)" for i, c in enumerate(cands[:3], 1))
                    + ". İndirmem için onay ver (Studio'da işaretleyip indir ya da 'şu numaraları indir de').") if cands else \

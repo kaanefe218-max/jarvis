@@ -126,7 +126,7 @@ class BesMixin:
         if byt.get("need_source"):
             box = tk.Frame(self.inner, bg=PANEL2, highlightthickness=1, highlightbackground=GOLD)
             box.pack(fill="x", padx=8, pady=6)
-            self._label(box, "Kurguya alınabilir görüntü yok — eksik çekim: " + konu.TOPICS[0]["footage"], 9, GOLD, True, bg=PANEL2,
+            self._label(box, "Kurguya alınabilir görüntü yok — eksik çekim: " + konu.missing_footage(byt.get("topic")), 9, GOLD, True, bg=PANEL2,
                         wraplength=520, justify="left").pack(anchor="w", padx=10, pady=(8, 2))
             cands = byt.get("cands") or []
             if cands:
