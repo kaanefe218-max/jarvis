@@ -4,6 +4,9 @@ Pencereler gorunur ekranin DISINDA (x=+6000) acilir; kullanicinin ekranini etkil
 spy/mock ile degistirilir, boylece dugmenin dogru fonksiyonu dogru argumanlarla cagirdigi dogrulanir.
 JARVIS_TEST_GUI=0 ise (panelin kendi 'Testleri calistir' dugmesi) bu dosya atlanir.
 """
+import os as _os, tempfile as _tf  # noqa: E401  (gercek YouTube deposu ve kanal projeleri testlerde KULLANILMAZ)
+_os.environ.setdefault("JARVIS_YT_FILE", _os.path.join(_tf.gettempdir(), "jarvis_test_yt_yok.dpapi"))
+_os.environ.setdefault("JARVIS_PROJE_DIR", _os.path.join(_tf.mkdtemp(prefix="jarvis_kanal_"), "kanallar"))
 import gc
 import os
 import sys

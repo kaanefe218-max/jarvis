@@ -198,6 +198,8 @@ class StudioWindow(BesMixin, RestoreMixin):
         head.pack(fill="x", padx=18, pady=(14, 8))
         self._label(head, "AI SHORTS STUDIO", 17, CYAN, True, bg=BG).pack(side="left")
         self._button(head, "▶ YouTube kanalım", self._open_kanal).pack(side="left", padx=14)
+        from .ui_proje import ChannelBar
+        self.channel_bar = ChannelBar(w, head, self.studio, self._label, self._button)
         gpu = "GPU: CUDA hızlandırma açık" if common.has_cuda() else "GPU yok: CPU modu"
         self._label(head, gpu, 9, GOOD if common.has_cuda() else GOLD, bg=BG).pack(side="right")
         self._label(head, "Puanlar tahmindir, izlenme garantisi değildir  ·  Hiçbir şey otomatik yüklenmez   ", 9, DIM,
@@ -648,6 +650,7 @@ class StudioWindow(BesMixin, RestoreMixin):
                 self._open_kanal()
         except Exception:  # noqa: BLE001
             log.exception("kanal paneli acilamadi")
+        self.channel_bar.refresh()
         try:
             st = self.studio
             busy = st.busy

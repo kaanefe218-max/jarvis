@@ -1,4 +1,7 @@
 """Planli otomasyonlar (zamanli.py): dogrulama, saat/gun mantigi, gunde bir kez, kacan zaman, mesgul durum, bildirim, kalicilik, panel."""
+import os as _os, tempfile as _tf  # noqa: E401  (gercek YouTube deposu ve kanal projeleri testlerde KULLANILMAZ)
+_os.environ.setdefault("JARVIS_YT_FILE", _os.path.join(_tf.gettempdir(), "jarvis_test_yt_yok.dpapi"))
+_os.environ.setdefault("JARVIS_PROJE_DIR", _os.path.join(_tf.mkdtemp(prefix="jarvis_kanal_"), "kanallar"))
 import datetime as dt
 import json
 import os

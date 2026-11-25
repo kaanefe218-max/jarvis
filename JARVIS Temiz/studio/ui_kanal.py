@@ -53,6 +53,7 @@ class KanalWindow:
         self._btn(r, "full", "Tam erişimle bağla", self.connect_full)
         self._btn(r, "secret", "client_secret.json seç…", self.secret)
         self._btn(r, "videos", "Yayınlar", lambda: self.job(lambda: yk.videos(12), self.show_videos))
+        self._btn(r, "inv", "Envanter + taslaklar", lambda: self.job(self._inventory, self.show_text))
         self._btn(r, "best", "Bu ayın en iyisi", lambda: self.job(yk.best_text, self.show_text))
         self._btn(r, "ideas", "Bu hafta ne çekelim?", lambda: self.job(self._ideas, self.show_text))
         r = tk.Frame(w, bg=BG)
@@ -115,6 +116,11 @@ class KanalWindow:
             x.destroy()
         self.imgs.clear()
         self.state.set(yk.status())
+
+    @staticmethod
+    def _inventory():
+        import yt_envanter
+        return yt_envanter.text("hepsi")
 
     @staticmethod
     def _ideas():

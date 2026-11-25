@@ -4,6 +4,9 @@ Klavye / fare / pencere eylemleri SAHTE user32 ile kaydedilir: bu testler gercek
 Salt-okunur parcalar (durum, ag komutu, pencere listesi, ekran goruntusu) gercekten calisir.
 Gercek etkilesim gerektiren denemeler icin: tests/EVDE_YAPILACAK_TESTLER.md
 """
+import os as _os, tempfile as _tf  # noqa: E401  (gercek YouTube deposu ve kanal projeleri testlerde KULLANILMAZ)
+_os.environ.setdefault("JARVIS_YT_FILE", _os.path.join(_tf.gettempdir(), "jarvis_test_yt_yok.dpapi"))
+_os.environ.setdefault("JARVIS_PROJE_DIR", _os.path.join(_tf.mkdtemp(prefix="jarvis_kanal_"), "kanallar"))
 import json
 import os
 import sys

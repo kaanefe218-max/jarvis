@@ -1,5 +1,8 @@
 """Finans ve haber araclari: hisse (Finnhub), altin/gumus (Alpha Vantage + yedek), Tavily web aramasi, GNews haber yedegi.
 Ag ve gercek anahtar YOK: tum istekler sahte, anahtarlar yamali."""
+import os as _os, tempfile as _tf  # noqa: E401  (gercek YouTube deposu ve kanal projeleri testlerde KULLANILMAZ)
+_os.environ.setdefault("JARVIS_YT_FILE", _os.path.join(_tf.gettempdir(), "jarvis_test_yt_yok.dpapi"))
+_os.environ.setdefault("JARVIS_PROJE_DIR", _os.path.join(_tf.mkdtemp(prefix="jarvis_kanal_"), "kanallar"))
 import json
 import os
 import sys

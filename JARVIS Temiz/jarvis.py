@@ -160,7 +160,12 @@ SOHBET_KURALI = (" SOHBET KURALI (kesin): Sohbet cumlelerinde ('bugun ne yapsak'
                  "YURUTUP arac cagirma (ses seviyesi, program, ekran dahil): once 'neyi?' diye sor, cevabi alinca yap. Kullanici sozunu keserse hemen sus, yeni soylediklerine gore devam et.")
 SYSTEM_PROMPT += SOHBET_KURALI
 # En sona (en guclu etki): konu sorulursa kullanici tekrar "hazirla" diyor, model kafasi karisip reels_status cagiriyordu ve hicbir sey baslamiyordu.
-REELS_RULE = (" REELS KURALI (kesin): Kullanici reels, shorts ya da kisa video hazirlamani isterse ve konu soylemediyse KONU SORMA, "
+KANAL_KURALI = (" KANAL KURALI: Profil fotografi/banner/kapak sorulursa yt_gorsel; kanalda ne yuklu, hangi taslaklar duruyor, ne yuklenmedi sorulursa yt_envanter; "
+                "kanala gec / nerede kalmistik yt_proje; Studio'yu ac / Studio ekraninda ne var yt_studio; 'bu kanal icin' video/Shorts istenirse "
+                "make_reels DEGIL kanal_uret cagir. Kanal bilgisini hafizadan soyleme, her seferinde araci cagir. Yuklenmis ile herkese acik ayri seylerdir. "
+                "Arac 'dogrulanamadi' derse oyle soyle.")
+SYSTEM_PROMPT += KANAL_KURALI
+REELS_RULE = (" REELS KURALI (kesin; 'kanal icin' denmediyse): Kullanici reels, shorts ya da kisa video hazirlamani isterse ve konu soylemediyse KONU SORMA, "
               "oneri de sunma: make_reels aracini topic bos birakarak HEMEN cagir; konuyu JARVIS secer. Arac sonucunda hangi "
               "konuyu sectigini kisaca soyle. Kullanici 'sen sec' ya da 'fark etmez' derse de yine HEMEN make_reels cagir. "
               "reels_status'u yalniz kullanici hazirlanan videonun durumunu soruyorsa cagir, yeni video isteginde asla.")
@@ -422,13 +427,22 @@ class BargeGate:
 
 # ================================================================ Gemini Live core
 
+def _proje_satiri() -> str:
+    """Aktif YouTube kanal projesi (tek satir); hata Gemini baglantisini etkilemez."""
+    try:
+        import proje
+        return proje.prompt_line()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def memory_prompt() -> str:
     """Kalici hafiza ozeti (SQLite profil). Sorun olursa eski JSON hafizasina duser; ASLA hata firlatmaz,
     boylece hafiza bozulsa bile Gemini baglantisi etkilenmez."""
     try:
         p = bellek.profile_text()
         if p:
-            return p
+            return p + _proje_satiri()
     except Exception:  # noqa: BLE001
         log.exception("hafiza profili alinamadi")
     try:

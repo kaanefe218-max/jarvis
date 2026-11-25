@@ -1,5 +1,8 @@
 """Kaynak tuketimi: uzun calismada bellek / is parcacigi / tuval ogesi / bekleyen zamanlayici SINIRSIZ BUYUMEMELI.
 Kisa surumdur (birkac saniye); uzun sureli olcum icin tests/dayaniklilik_soak.py elle calistirilir."""
+import os as _os, tempfile as _tf  # noqa: E401  (gercek YouTube deposu ve kanal projeleri testlerde KULLANILMAZ)
+_os.environ.setdefault("JARVIS_YT_FILE", _os.path.join(_tf.gettempdir(), "jarvis_test_yt_yok.dpapi"))
+_os.environ.setdefault("JARVIS_PROJE_DIR", _os.path.join(_tf.mkdtemp(prefix="jarvis_kanal_"), "kanallar"))
 import gc
 import os
 import sys

@@ -53,6 +53,9 @@ ozet = _optional("ozet")                   # gunluk ozet (mevcut salt-okunur ara
 viral = _optional("viral")                 # viral kisa video analizi (internet arastirmasi + oyun kitabi), salt okunur
 yt_kanal = _optional("yt_kanal")           # kendi YouTube kanalin: salt okunur analitik + ONAYLI ozel taslak yukleme/altyazi (OAuth, DPAPI)
 yt_yonet = _optional("yt_yonet")           # kanal yazma islemleri (duzenle/planla/kapak/liste/sil): hepsi STRICT onayli
+proje = _optional("proje")                 # her YouTube kanali ayri yerel proje (sabit kanal kimligi)
+yt_envanter = _optional("yt_envanter")     # gercek envanter + yerel taslak karsilastirma + kanal gorselleri
+yt_ekran = _optional("yt_ekran")           # YouTube Studio sayfalari: ac, pencereye bak, guvenli tikla
 finans = _optional("finans")               # hisse (Finnhub) + altin/gumus (Alpha Vantage); API sekmesi anahtarlari, salt okunur
 IS_WIN = sys.platform == "win32"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -379,7 +382,7 @@ DECLARATIONS += shorts.DECLARATIONS
 HANDLERS = {"open_app": open_app, "open_website": open_website, "open_map": open_map,
             **hafiza.HANDLERS, **reels.HANDLERS, **hava.HANDLERS, **notlar.HANDLERS,
             **sistem.HANDLERS, **shorts.HANDLERS, "confirm_action": onay.confirm}
-for _m in (studio_voice, bellek, pc, panel_arac, haber, ozet, finans, viral, yt_kanal, yt_yonet):      # opsiyonel moduller yuklenebildiyse eklenir
+for _m in (studio_voice, bellek, pc, panel_arac, haber, ozet, finans, viral, yt_kanal, yt_yonet, proje, yt_envanter, yt_ekran):      # opsiyonel moduller yuklenebildiyse eklenir
     if _m is not None:
         DECLARATIONS += _m.DECLARATIONS
         HANDLERS.update(_m.HANDLERS)

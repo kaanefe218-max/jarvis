@@ -26,14 +26,17 @@ def signals(refs: Optional[list] = None) -> dict[str, str]:
             sig[f"Y{i}"] = "izleyici yorumu: " + x["text"][:140]
     try:
         from studio import kaynak
-        for i, e in enumerate(kaynak.usable()[:8], 1):
+        import proje
+        for i, e in enumerate(kaynak.usable(proje.active())[:8], 1):
             sig[f"G{i}"] = f"elimizdeki görüntü: {e['title'][:70]} ({e['kind']})"
     except Exception:  # noqa: BLE001
         pass
     if refs is None:
         try:
             from studio import konu, yt_ara
-            refs, _ = yt_ara.search(queries[0] if queries else konu.TOPICS[0]["subtopics"][0][1], want=10, budget_s=25)
+            import proje
+            topic = proje.get(proje.active()).get("topic", "")
+            refs, _ = yt_ara.search(queries[0] if queries else konu.resolve(topic)["query"] if topic else konu.TOPICS[0]["subtopics"][0][1], want=10, budget_s=25)
         except Exception as exc:  # noqa: BLE001
             log.info("oneri referanslari alinamadi: %s", type(exc).__name__)
             refs = []

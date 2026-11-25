@@ -8,6 +8,9 @@ Burada sınananlar: tek yapay zekâ (Gemini Live) ilkesi, sohbet kuralları (ser
    girince söz kesme SAYILMAZ, kullanıcı araya girince sayılır.
 GERÇEK mikrofon/hoparlör ve gerçek Gemini ile doğrulama: tests/canli_sohbet_senaryo.py (elle) ve tests/EVDE_YAPILACAK_TESTLER.md.
 """
+import os as _os, tempfile as _tf  # noqa: E401  (gercek YouTube deposu ve kanal projeleri testlerde KULLANILMAZ)
+_os.environ.setdefault("JARVIS_YT_FILE", _os.path.join(_tf.gettempdir(), "jarvis_test_yt_yok.dpapi"))
+_os.environ.setdefault("JARVIS_PROJE_DIR", _os.path.join(_tf.mkdtemp(prefix="jarvis_kanal_"), "kanallar"))
 import ast
 import os
 import subprocess

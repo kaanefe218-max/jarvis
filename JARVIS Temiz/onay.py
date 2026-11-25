@@ -14,7 +14,7 @@ _lock = threading.Lock()
 _pending: dict | None = None
 _heard = ""                    # bekleyen istekten SONRA kullanicinin soyledikleri (Core transkripti -> bellek.note)
 # Bu araclarda modelin "onaylandi" demesi yetmez: kullanicinin onay kelimesi gercekten duyulmus olmali.
-STRICT = {"yt_yukle", "yt_yayinla", "yt_altyazi_yukle", "yt_yorum_cevapla", "yt_kanal_uygula", "yt_video_yonet", "yt_video_sil", "yt_liste", "yt_yorum_yonet"}
+STRICT = {"yt_yukle", "yt_yayinla", "yt_altyazi_yukle", "yt_yorum_cevapla", "yt_kanal_uygula", "yt_video_yonet", "yt_video_sil", "yt_liste", "yt_yorum_yonet", "yt_studio"}
 # Kalici silmede siradan "evet" yetmez: bu kelime de duyulmus olmali.
 PHRASE = {"yt_video_sil": re.compile(r"\bsil(elim|ebilirsin|iyorum|meyi|inmesini|insin|in)?\b", re.I)}
 _YES = re.compile(r"\b(evet|onaylıyorum|onayla|onay|tamam|olur|aynen|tabii|tabi|kabul|hadi)\b", re.I)
@@ -46,8 +46,15 @@ def _user_said_yes(need=None) -> bool:
 
 def request(tool: str, args: dict, question: str) -> str:
     global _pending, _heard
+    pend = {"tool": tool, "args": dict(args or {})}
+    if tool.startswith("yt_"):                          # onay O kanal icin alinir: arada kanal degisirse gecersiz
+        try:
+            import yt_kanal
+            pend["kanal"] = yt_kanal.active_id()
+        except Exception:  # noqa: BLE001
+            pass
     with _lock:
-        _pending = {"tool": tool, "args": dict(args or {})}
+        _pending = pend
         _heard = ""
     return (f"ONAY GEREKİYOR. Kullanıcıya şunu sor: {question} "
             "Kullanıcı 'evet' derse confirm_action(yes=true), 'hayır' derse confirm_action(yes=false) çağır. "
@@ -67,6 +74,10 @@ def confirm(yes: bool = False, **_) -> str:
         return "Bekleyen bir işlem yok."
     if not yes:
         return "Tamam, işlemi iptal ettim."
+    if "kanal" in pending:
+        import yt_kanal
+        if yt_kanal.active_id() != pending["kanal"]:
+            return "Onaydan sonra aktif kanal değişmiş; işlem YAPILMADI. Hangi kanal için olduğunu sor, sonra yeniden iste."
     import araclar
     args = dict(pending["args"])
     args["confirmed"] = True
@@ -74,6 +85,9 @@ def confirm(yes: bool = False, **_) -> str:
     if fn is None:
         return "Bu işlem artık kullanılamıyor."
     try:
+        if "kanal" in pending:
+            with yt_kanal.on_channel(pending["kanal"]):      # islem boyunca hedef kanal sabit
+                return fn(**args)
         return fn(**args)
     except Exception as exc:  # noqa: BLE001
         return f"İşlem sırasında hata oldu: {exc}"

@@ -1,6 +1,9 @@
 """Proje butunlugu: tum kaynak dosyalari derlenir, modullerin cogu iceri alinir, panelde islevsiz (komutsuz) dugme kalmaz,
 pasif dugmeler 'Henüz kullanılamıyor' der, Gemini arac tanimlari ile isleyiciler birbirine uyar, Gemini'ye bagli olmayan kodun
 yeni bagimlilik getirmedigi (yalniz standart/kurulu paketler) denetlenir."""
+import os as _os, tempfile as _tf  # noqa: E401  (gercek YouTube deposu ve kanal projeleri testlerde KULLANILMAZ)
+_os.environ.setdefault("JARVIS_YT_FILE", _os.path.join(_tf.gettempdir(), "jarvis_test_yt_yok.dpapi"))
+_os.environ.setdefault("JARVIS_PROJE_DIR", _os.path.join(_tf.mkdtemp(prefix="jarvis_kanal_"), "kanallar"))
 import ast
 import importlib
 import os
@@ -60,7 +63,7 @@ class Derleme(unittest.TestCase):
         std = set(sys.stdlib_module_names)
         known = {"google", "numpy", "PIL", "cv2", "pyaudio", "livekit", "psutil", "win32api", "win32con", "win32gui", "win32process",
                  "win32clipboard", "pythoncom", "pywintypes", "edge_tts", "imageio_ffmpeg", "webrtcvad", "faster_whisper", "ctranslate2",
-                 "yt_dlp", "av", "requests", "scenedetect", "torch", "onnxruntime", "winsound", "comtypes", "pycaw", "keyboard", "mss",
+                 "yt_dlp", "av", "requests", "scenedetect", "torch", "onnxruntime", "winsound", "win32ui", "comtypes", "pycaw", "keyboard", "mss",
                  "pyautogui", "pynput", "win32com", "wmi", "yaml", "certifi", "tzdata", "nvidia", "soundfile", "scipy", "pygame",
                  "openai", "httpx", "websockets", "pyperclip", "bs4", "lxml", "duckduckgo_search", "ddgs", "tkinterdnd2", "ollama",
                  "_winapi", "msvcrt", "winreg", "kokoro_onnx"}

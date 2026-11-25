@@ -1,4 +1,7 @@
 """Reels sade mod (varsayılan; kullanıcı kararı 2026-11-24): emoji/ikon/başlık yok, yalnız altta altyazı."""
+import os as _os, tempfile as _tf  # noqa: E401  (gercek YouTube deposu ve kanal projeleri testlerde KULLANILMAZ)
+_os.environ.setdefault("JARVIS_YT_FILE", _os.path.join(_tf.gettempdir(), "jarvis_test_yt_yok.dpapi"))
+_os.environ.setdefault("JARVIS_PROJE_DIR", _os.path.join(_tf.mkdtemp(prefix="jarvis_kanal_"), "kanallar"))
 import os
 import sys
 import tempfile

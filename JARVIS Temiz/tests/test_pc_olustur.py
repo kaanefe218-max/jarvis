@@ -1,5 +1,8 @@
 """PC: klasor/dosya olusturma, kopyalama, tasima, yeniden adlandirma (pc.py). Gercek masaustune DOKUNMAZ:
 yer adlari gecici bir klasore yonlendirilir; hicbir sey ezilmez/silinmez; korunan yerler reddedilir."""
+import os as _os, tempfile as _tf  # noqa: E401  (gercek YouTube deposu ve kanal projeleri testlerde KULLANILMAZ)
+_os.environ.setdefault("JARVIS_YT_FILE", _os.path.join(_tf.gettempdir(), "jarvis_test_yt_yok.dpapi"))
+_os.environ.setdefault("JARVIS_PROJE_DIR", _os.path.join(_tf.mkdtemp(prefix="jarvis_kanal_"), "kanallar"))
 import os
 import shutil
 import sys

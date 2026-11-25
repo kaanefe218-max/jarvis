@@ -1,4 +1,7 @@
 """Atlas arayuzu: tema anahtari (geri donus), cekirdek cizimi, kutucuk tiklama, durum eslemesi, panel yerlesimi."""
+import os as _os, tempfile as _tf  # noqa: E401  (gercek YouTube deposu ve kanal projeleri testlerde KULLANILMAZ)
+_os.environ.setdefault("JARVIS_YT_FILE", _os.path.join(_tf.gettempdir(), "jarvis_test_yt_yok.dpapi"))
+_os.environ.setdefault("JARVIS_PROJE_DIR", _os.path.join(_tf.mkdtemp(prefix="jarvis_kanal_"), "kanallar"))
 import math
 import os
 import sys

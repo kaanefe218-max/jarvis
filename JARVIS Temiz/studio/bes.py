@@ -289,8 +289,11 @@ def subject_phrase(src_title: str, topic_en: str) -> str:
     return " ".join(t.split()[:6]).title() or konu.english_phrase(topic_en)
 
 
-def make_title(template: str, topic_en: str, vocab: list[str], src_title: str = "", total: float = 15.0) -> str:
+def make_title(template: str, topic_en: str, vocab: list[str], src_title: str = "", total: float = 15.0, lang: str = "") -> str:
     ph = subject_phrase(src_title, topic_en)
+    if (lang or "").strip().lower().startswith(("tr", "tür", "tur")):      # kanalin dili Turkce
+        return {"hikaye": f"{ph}: Öncesi ve Sonrası", "kanca": f"Sonucu Bekle: {ph}", "asmr": f"{ph} ASMR (Sesi Aç)", "yakin": f"{ph}: Yakın Plan",
+                "hizli": f"{int(round(total))} Saniyede {ph}", "dongu": f"{ph}: Rahatlatan Döngü"}[template]
     v = next((w.capitalize() for w in vocab if w not in ph.lower() and w not in GENERIC and w.isalpha() and len(w) > 4), "")
     return {"hikaye": f"{ph}: Before & After",
             "kanca": f"Wait for the Reveal: {ph}",
@@ -314,7 +317,7 @@ def reason_sentence(template: str, plan: dict, mom: dict, src: dict) -> str:
 # ---------------------------------------------------------------- ana akis
 
 def run(topic: dict, refs: list[dict], sources: list[dict], count: int, folder: Path,
-        progress: Optional[common.Progress] = None) -> dict:
+        progress: Optional[common.Progress] = None, lang: str = "", done: Optional[dict] = None) -> dict:
     """topic: konu.resolve() sonucu. sources: kaynak.usable() girdileri. En cok `count` Short uretir."""
     progress = progress or common.Progress()
     folder.mkdir(parents=True, exist_ok=True)
@@ -330,7 +333,7 @@ def run(topic: dict, refs: list[dict], sources: list[dict], count: int, folder: 
             raise
         except Exception as exc:  # noqa: BLE001
             log.info("kaynak hazirlanamadi: %s", exc)
-    used: dict[str, list] = {p["key"]: [] for p in prepared}
+    used: dict[str, list] = {p["key"]: [tuple(x) for x in (done or {}).get(str(p["video"]), [])] for p in prepared}   # kanalda daha once YUKLENEN anlar tekrarlanmaz
     # ham an listesi (rapor): her kaynagin en iyi pencereleri
     moments = []
     for p in prepared:
@@ -375,7 +378,7 @@ def run(topic: dict, refs: list[dict], sources: list[dict], count: int, folder: 
                                 "eksik": kurgu.shot_list(topic["query"])[:3]})
             continue
         used[src["key"]] += used_ranges(plan)
-        title = make_title(tpl["id"], topic["query"], vocab, src["title"], plan["total"])
+        title = make_title(tpl["id"], topic["query"], vocab, src["title"], plan["total"], lang)
         name = f"short{n}_{re.sub(r'[^A-Za-z0-9]+', '_', title)[:40].strip('_')}"
         r = montaj.render(src["video"], src["info"], plan, folder, src["key"], "asmr", None, progress, name=name)
         q = kontrol.check(Path(r["file"]), plan, folder=folder, expect_audio=bool(src["info"].get("has_audio")))
@@ -410,7 +413,7 @@ def run(topic: dict, refs: list[dict], sources: list[dict], count: int, folder: 
                     for y in b["ranges"]:
                         if min(x["e"], y["e"]) - max(x["s"], y["s"]) > 0.05:
                             overlap.append((a["n"], b["n"]))
-    out = {"v": 1, "topic": topic, "folder": str(folder), "shorts": shorts, "unavailable": unavailable, "moments": moments[:12],
+    out = {"v": 1, "topic": topic, "lang": lang, "folder": str(folder), "shorts": shorts, "unavailable": unavailable, "moments": moments[:12],
            "refs": [{k: r[k] for k in ("title", "channel", "url", "date", "views", "vpd", "is_short", "access", "access_note", "tier")} for r in refs],
            "overlaps": overlap, "created": time.strftime("%Y-%m-%d %H:%M")}
     (folder / "bes_shorts.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")

@@ -46,7 +46,7 @@ def _upsert(e: dict) -> dict:
     return e
 
 
-def add_user(paths: list[str]) -> list[dict]:
+def add_user(paths: list[str], project: str = "") -> list[dict]:
     """Kullanicinin kendi videolari: 'benim yukledigim' = hak kullaniciya ait varsayilir (kullanici beyani)."""
     out = []
     for p in paths:
@@ -54,7 +54,7 @@ def add_user(paths: list[str]) -> list[dict]:
         if not pp.is_file() or pp.suffix.lower() not in common.VIDEO_EXT:
             raise RuntimeError("Video dosyası bulunamadı: " + str(pp))
         out.append(_upsert({"path": str(pp), "title": pp.stem, "kind": "user", "license": "Kullanıcının kendi videosu",
-                            "verified": True, "page": "", "author": "", "attribution": "", "added_by": "kullanici"}))
+                            "verified": True, "page": "", "author": "", "attribution": "", "added_by": "kullanici", **({"project": project} if project else {})}))
     return out
 
 
@@ -62,7 +62,8 @@ def add_download(c: dict, path: Path) -> dict:
     """bul.download sonrasi: serbest lisansli indirilen klip."""
     cc = bool(c.get("attribution_needed"))
     from . import bul
-    return _upsert({"path": str(path), "title": c.get("title", path.stem), "kind": "cc-by" if cc else "pixabay",
+    import proje
+    return _upsert({**({"project": proje.job_pid()} if proje.job_pid() else {}), "path": str(path), "title": c.get("title", path.stem), "kind": "cc-by" if cc else "pixabay",
                     "license": c.get("license", ""), "verified": True, "page": c.get("page", ""), "author": c.get("author", ""),
                     "attribution": bul.attribution(c) if cc else "", "added_by": "bul"})
 
@@ -82,8 +83,12 @@ def register_youtube_cc(path: Path, url: str) -> dict:
     return add_download(c, Path(path))
 
 
-def usable() -> list[dict]:
-    return [e for e in load() if e.get("verified") and Path(e["path"]).is_file()]
+def usable(project: str = "") -> list[dict]:
+    """Kurguya alinabilir kaynaklar. Kanal projesi verilirse: baska projeye ait olanlar ve yuklenemez isaretliler disarida."""
+    out = [e for e in load() if e.get("verified") and Path(e["path"]).is_file()]
+    if project:
+        out = [e for e in out if e.get("project", project) == project and not e.get("upload_block")]
+    return out
 
 
 def find(path: str) -> Optional[dict]:

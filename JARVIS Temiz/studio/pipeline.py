@@ -51,6 +51,11 @@ def desktop_dir() -> Path:
 
 
 def out_root() -> Path:
+    """Cikti kok klasoru: is bir kanal projesine bagliysa o projenin uretim klasoru, degilse Masaustu\\shorts."""
+    import proje
+    b = proje.output_root()
+    if b is not None:
+        return b
     r = desktop_dir() / "shorts"
     r.mkdir(parents=True, exist_ok=True)
     return r
@@ -70,7 +75,8 @@ def resolve_source(src: str, progress: Optional[common.Progress] = None) -> Path
         import yt_dlp
 
         ff = common.find_ffmpeg()
-        dl = common.CACHE_DIR / "downloads"
+        import proje
+        dl = proje.sub(proje.job_pid(), "kaynaklar") if proje.job_pid() else common.CACHE_DIR / "downloads"
         dl.mkdir(parents=True, exist_ok=True)
         if progress:
             progress.set("YouTube videosu indiriliyor", 1)
@@ -213,16 +219,50 @@ def render(analysis: dict, ids: Optional[list[int]], st: Settings, progress: Opt
 
 # ---------------------------------------------------------------- durum yoneticisi
 
+class _PerProject:
+    """Kanal projesine ait durum alani. Is parcaciginda isin baslangicindaki projeye, arayuzde aktif projeye yazilir/okunur:
+    is surerken kanal degisse bile cikti yanlis projeye dusmez."""
+
+    def __init__(self, default=None):
+        self.default = default
+
+    def __set_name__(self, _owner, name):
+        self.name = name
+
+    def __get__(self, obj, _cls=None):
+        if obj is None:
+            return self
+        d = obj._state()
+        if self.name not in d:
+            d[self.name] = self.default() if callable(self.default) else self.default
+        return d[self.name]
+
+    def __set__(self, obj, v):
+        obj._state()[self.name] = v
+
+    def __delete__(self, obj):
+        obj._state().pop(self.name, None)
+
+
 class Studio:
     """Arayuz ve sesli komutlarin ortak kullandigi, tek is calistiran yonetici."""
 
+    video, analysis, folder = _PerProject(), _PerProject(), _PerProject()
+    results = _PerProject(list)
+    ranalysis, rfolder = _PerProject(), _PerProject()
+    rresults, rfound, rfound_notes = _PerProject(list), _PerProject(list), _PerProject(list)
+    byt, bes_result, bes_sel = _PerProject(), _PerProject(), _PerProject(0)
+
+    def _state(self) -> dict:
+        import proje
+        b = getattr(proje._tl, "cid", None)
+        return self._states.setdefault(self.pid if b is None else b, {})
+
     def __init__(self) -> None:
         self.lock = threading.RLock()
+        self._states: dict[str, dict] = {}
+        self.pid = ""                # arayuzde gosterilen kanal projesi ('' = proje yok)
         self.settings = Settings()
-        self.video: Optional[str] = None
-        self.analysis: Optional[dict] = None
-        self.results: list[dict] = []
-        self.folder: Optional[str] = None
         self.busy = False
         self.stage = ""
         self.pct = 0.0
@@ -234,15 +274,35 @@ class Studio:
         # restorasyon / ASMR modu (konusmasiz kaynaklar; yerel analiz) -- bkz. restorasyon.py
         from .restorasyon import RestoreSettings
         self.rsettings = RestoreSettings()
-        self.ranalysis: Optional[dict] = None
-        self.rresults: list[dict] = []
-        self.rfolder: Optional[str] = None
-        self.rfound: list[dict] = []          # "ucretsiz klip bul" adaylari (indirme onay bekler)
-        self.rfound_notes: list[str] = []
-        # konu -> YouTube arastirma -> bes Shorts (bes.py)
-        self.byt: Optional[dict] = None       # {"topic","refs","vocab","need_source"}
-        self.bes_result: Optional[dict] = None
-        self.bes_sel = 0
+
+    # -- kanal projesi
+    def project_changed(self, cid: str) -> None:
+        """Aktif kanal degisti: o projenin kayitli taslak grubu ve arastirmasi gosterilir (suren is etkilenmez)."""
+        import proje
+        with self.lock:
+            self.pid = cid
+            if cid and cid not in self._states:
+                st: dict = {}
+                try:
+                    g = proje.group(cid)
+                    if g:
+                        st["bes_result"] = {"unavailable": [], "moments": [], "refs": [], **g}
+                    r = proje._rd(proje.folder(cid) / "arastirma" / "son.json", {})
+                    if r.get("topic"):
+                        st["byt"] = r
+                    elif g:
+                        st["byt"] = {"topic": g.get("topic") or {"label": "", "query": ""}, "refs": g.get("refs") or [], "vocab": [], "count": 5}
+                except Exception:  # noqa: BLE001
+                    log.exception("proje durumu okunamadi")
+                self._states[cid] = st
+        self._bump()
+
+    def restore_project(self) -> None:
+        """Acilista: aktif proje ve kayitli taslaklar geri gelir."""
+        import proje
+        cid = proje.active()
+        if cid and cid != self.pid:
+            self.project_changed(cid)
 
     # -- yardimcilar
     def _bump(self) -> None:
@@ -260,14 +320,45 @@ class Studio:
         self.stage, self.pct = stage, pct
         self._bump()
 
-    def _run(self, fn: Callable[[common.Progress], str], what: str) -> str:
+    def _run(self, fn: Callable[[common.Progress], str], what: str, detail: str = "") -> str:
+        """Is, BASLADIGI andaki aktif kanal projesine baglanir (bitene kadar degismez)."""
+        import proje
         with self.lock:
             if self.busy:
                 return f"Şu an bir Studio işi sürüyor ({self.stage}). Bitince yenisine geçerim."
+            try:
+                pid = proje.active()
+                if pid != self.pid and (pid or self.pid):
+                    self.project_changed(pid)
+                jid = proje.job_start(pid, what, detail) if pid else ""
+            except Exception:  # noqa: BLE001
+                log.exception("is projeye baglanamadi")
+                return "Bu işi bir kanal projesine bağlayamadım; başlatmadım."
             self.busy, self.error, self.message = True, "", ""
-            self.progress = common.Progress(self._on_progress)
+            last = {"t": 0.0}
+
+            def on_progress(stage: str, pct: float) -> None:
+                self._on_progress(stage, pct)
+                if jid and time.monotonic() - last["t"] > 5:      # yarim kalirsa nerede kaldigi bilinsin
+                    last["t"] = time.monotonic()
+                    proje.job_set(pid, jid, stage=f"{stage} (%{pct:.0f})")
+            self.progress = common.Progress(on_progress)
             prog = self.progress
         self._bump()
+
+        def end(state: str) -> None:
+            if jid:
+                try:
+                    proje.job_set(pid, jid, state=state, end=time.strftime("%Y-%m-%d %H:%M"), message=self.message[:300])
+                except Exception:  # noqa: BLE001
+                    log.exception("is kaydi yazilamadi")
+
+        def say(msg: str) -> None:
+            try:
+                other = pid and proje.active() != pid
+            except Exception:  # noqa: BLE001
+                other = False
+            self.notify(f"{proje.title(pid)} kanalı için: {msg}" if other else msg)
 
         def work() -> None:
             try:    # dusuk oncelik: JARVIS'in mikrofon/ses dongusu her zaman once calissin
@@ -276,19 +367,23 @@ class Studio:
             except Exception:  # noqa: BLE001
                 pass
             try:
-                msg = fn(prog)
+                with proje.bound(pid):
+                    msg = fn(prog)
                 self.message = msg
                 self.stage, self.pct = "hazır", 100
-                self.notify(msg)
+                end("bitti")
+                say(msg)
             except common.Cancelled:
                 self.message = f"{what} iptal edildi."
                 self.stage = "iptal edildi"
+                end("iptal edildi")
             except Exception as exc:  # noqa: BLE001
                 log.exception("studio isi basarisiz")
                 self.error = str(exc)
                 self.message = f"{what} başarısız: {exc}"
                 self.stage = "hata"
-                self.notify(self.message)
+                end("hata")
+                say(self.message)
             finally:
                 self.busy = False
                 self._bump()
@@ -476,6 +571,7 @@ class Studio:
         from . import bes, konu, kaynak, yt_ara
         topic = konu.resolve(topic_text)
         count = max(1, min(5, int(count or 5)))
+        import proje
 
         def job(prog: common.Progress) -> str:
             prog.set(f"araştırma başlıyor: {topic['query']}", 3)
@@ -484,17 +580,48 @@ class Studio:
             with self.lock:
                 self.byt = {"topic": topic, "refs": refs, "vocab": yt_ara.title_vocab(refs), "stats": st, "count": count}
                 self.bes_result, self.bes_sel = None, 0
+            self._save_research()
             self._bump()
             return self._bes_produce(prog)
-        r = self._run(job, "Shorts araştırması")
-        return r or f"'{topic['label']}' için YouTube'da araştırıp en güçlü anlardan {count} Shorts hazırlıyorum; bitince haber veririm."
+        r = self._run(job, "Shorts üretimi", topic["label"])
+        who = f"{proje.title(self.pid)} kanalı: " if self.pid else ""
+        return r or f"{who}'{topic['label']}' için YouTube'da araştırıp en güçlü anlardan {count} Shorts hazırlıyorum; bitince haber veririm."
+
+    def _save_research(self, res: Optional[dict] = None) -> None:
+        """Arastirma (referanslar, izinli klip adaylari, guclu anlarin zaman damgalari) kanal projesine yazilir."""
+        import proje
+        pid = proje.job_pid()
+        if not pid or not self.byt:
+            return
+        try:
+            d = proje.sub(pid, "arastirma")
+            proje._wr(d / "son.json", self.byt)
+            name = f"{dt.datetime.now().strftime('%Y-%m-%d_%H-%M')} - {safe_name(self.byt['topic']['label'])}.json"
+            proje._wr(d / name, {**self.byt, "moments": (res or {}).get("moments") or [], "shorts": [
+                {"n": s["n"], "title": s["title"], "file": s["file"], "ranges": s["ranges"], "sources": s["sources"]} for s in (res or {}).get("shorts") or []]})
+        except Exception:  # noqa: BLE001
+            log.exception("arastirma projeye yazilamadi")
+
+    def _bind_result(self, res: dict) -> None:
+        """Paket kanal kimligiyle damgalanir ve projenin secili taslak grubu olur."""
+        import proje
+        pid = proje.job_pid()
+        if not pid:
+            return
+        res["channel_id"], res["channel"] = pid, proje.title(pid)
+        proje._wr(Path(res["folder"]) / "bes_shorts.json", res)
+        if res.get("shorts"):
+            proje.update(pid, group=res["folder"])
+        self._save_research(res)
 
     def _bes_produce(self, prog: common.Progress) -> str:
         from . import bes, kaynak, konu
+        import proje
+        pid = proje.job_pid()
         from . import bul
         byt = self.byt or {}
         topic, refs, count = byt["topic"], byt["refs"], byt.get("count", 5)
-        all_srcs = kaynak.usable()
+        all_srcs = kaynak.usable(pid)
         srcs = [e for e in all_srcs if bes.relevant(e, topic["query"])]
         if not srcs:
             prog.set("kurguya alınabilir serbest lisanslı klip aranıyor", 40)
@@ -508,6 +635,7 @@ class Studio:
             with self.lock:
                 self.byt["need_source"] = True
                 self.byt["cands"] = cands
+            self._save_research()
             miss = konu.missing_footage(topic).rstrip(".")
             ccs = (" Kurguya alınabilir serbest lisanslı klipler buldum: " + "; ".join(
                 f"{i}. {c['title'][:40]} ({c['source']}, {c['duration']:.0f} sn)" for i, c in enumerate(cands[:3], 1))
@@ -521,9 +649,13 @@ class Studio:
             return self._speech_shorts(prog, topic, srcs, count)
         stamp = dt.datetime.now().strftime("%Y-%m-%d_%H-%M")
         folder = out_root() / f"{stamp} - {safe_name(topic['label'])} - Shorts"
-        res = bes.run(topic, refs, srcs, count, folder, prog)
+        kw = {"lang": proje.get(pid).get("language", ""), "done": proje.used_ranges(pid)} if pid else {}
+        res = bes.run(topic, refs, srcs, count, folder, prog, **kw)
         with self.lock:
-            self.bes_result, self.byt["need_source"] = res, False
+            self.byt["need_source"] = False
+        self._bind_result(res)
+        with self.lock:
+            self.bes_result, self.bes_sel = res, 0
         n = len(res["shorts"])
         if n == 0:
             return "Kaynaklardan Shorts çıkaramadım: " + (res["unavailable"][0]["neden"] if res["unavailable"] else "uygun eylem görüntüsü yok") + "."
@@ -551,6 +683,7 @@ class Studio:
         from . import bes
         by = {m["id"]: m for m in a["moments"]}
         done = bes.from_speech(topic, (self.byt or {}).get("refs") or [], src, res, by)
+        self._bind_result(done)
         with self.lock:                                  # 1-5 numarali kartlar, "ucuncuyu ac/yukle" bu gruptan calisir
             self.bes_result, self.bes_sel = done, 0
             if self.byt:
@@ -563,6 +696,7 @@ class Studio:
     def bes_fetch_async(self, ids: list[int]) -> str:
         """Arastirmada bulunan CC BY referanslarini (kullanici ONAYLADI) indirir, deftere ekler ve Shorts uretimine devam eder."""
         from . import bul, kaynak
+        import proje
         byt = self.byt
         if not byt:
             return "Önce bir konuyla araştırma yapalım."
@@ -574,7 +708,7 @@ class Studio:
         def job(prog: common.Progress) -> str:
             for k, c in enumerate(picks):
                 prog.set(f"{k + 1}/{len(picks)} indiriliyor: {c['title'][:30]}", 5 + 20 * k / len(picks))
-                bul.download(c, common.CACHE_DIR / "bulunan", prog)        # ONAYLANDI: indirir, lisansi deftere yazar
+                bul.download(c, proje.sub(proje.job_pid(), "kaynaklar") if proje.job_pid() else common.CACHE_DIR / "bulunan", prog)        # ONAYLANDI: indirir, lisansi deftere yazar
             return self._bes_produce(prog)
         r = self._run(job, "Klip indirme + Shorts")
         return r or "Onayladığın CC BY klipleri indirip Shorts'a çeviriyorum; bitince haber veririm."
@@ -582,7 +716,8 @@ class Studio:
     def bes_add_user_files(self, paths: list[str]) -> str:
         from . import kaynak
         try:
-            e = kaynak.add_user(paths)
+            import proje
+            e = kaynak.add_user(paths, proje.active())
         except RuntimeError as exc:
             return str(exc)
         self._bump()
@@ -592,14 +727,17 @@ class Studio:
         res = self.bes_result
         sh = next((s for s in (res["shorts"] if res else []) if s["n"] == n), None)
         if not sh:
-            return "Böyle bir Shorts yok."
+            import proje
+            who = f"{proje.title(self.pid)} projesinde " if self.pid else ""
+            return f"{who}{n}. taslak yok." + (f" Hazır olanlar: {', '.join(str(s['n']) for s in res['shorts'])}." if res and res["shorts"] else " Henüz hazır taslak grubu yok.")
         self.bes_sel = n
         self._bump()
         try:
             os.startfile(sh["file"])  # type: ignore[attr-defined]
         except Exception:  # noqa: BLE001
             pass
-        return f"{n}. Shorts'u açtım: {sh['title']}."
+        import proje
+        return (f"{proje.title(self.pid)} projesinin " if self.pid else "") + f"{n}. Shorts'u açtım: {sh['title']}."
 
     def restore_replan(self, **opts) -> str:
         from . import restorasyon

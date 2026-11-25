@@ -58,7 +58,7 @@ ALLOWED_HOSTS = ("googleapis.com", "accounts.google.com")
 
 _lock = threading.Lock()
 _conn = {"state": "yok", "detail": ""}          # baglanti sureci: yok / bekliyor / tamam / hata
-_tok = {"access": "", "exp": 0.0}
+_tok = {"access": "", "exp": 0.0, "cid": None}        # cid: jetonun ait oldugu kanal (baska kanalda KULLANILMAZ)
 
 
 # ---------------------------------------------------------------- sifreli depo (DPAPI)
@@ -67,21 +67,106 @@ def _dpapi(data: bytes, decrypt: bool) -> bytes:
     return anahtarlar._dpapi(data, decrypt)
 
 
-def _load() -> dict:
+# Cok kanal: depoda {"accounts": {<kanal kimligi>: {refresh_token, level, channel}}, "active": <kanal kimligi>}. Kimlik SABIT YouTube kanal
+# kimligidir (ad/@ad degisebilir). _load() aktif (ya da on_channel ile sabitlenen) hesabi eski duz alanlarla gosterir; eski tek hesapli dosya
+# okunurken tasinir.
+ACC = ("refresh_token", "level", "channel")
+_tl = threading.local()
+
+
+class on_channel:
+    """Bu is parcaciginda tum YouTube islemleri belirtilen kanala sabitlenir (aktif kanal degisse bile)."""
+
+    def __init__(self, cid: str):
+        self.cid = cid
+
+    def __enter__(self):
+        self.old = getattr(_tl, "cid", None)
+        _tl.cid = self.cid
+        return self
+
+    def __exit__(self, *_a):
+        _tl.cid = self.old
+        return False
+
+
+def _read() -> dict:
     try:
-        raw = _store().read_bytes()
-        d = json.loads(_dpapi(raw, True).decode("utf-8"))
-        return d if isinstance(d, dict) else {}
+        d = json.loads(_dpapi(_store().read_bytes(), True).decode("utf-8"))
     except Exception:  # noqa: BLE001
-        return {}
+        return {"accounts": {}, "active": ""}
+    if not isinstance(d, dict):
+        return {"accounts": {}, "active": ""}
+    if not isinstance(d.get("accounts"), dict):          # eski tek hesapli bicim
+        acc = {k: d[k] for k in ACC if k in d}
+        cid = (acc.get("channel") or {}).get("id", "")
+        d["accounts"], d["active"] = ({cid: acc} if acc else {}), cid
+        d["_eski"] = True
+    return d
+
+
+def _cid(raw: dict) -> str:
+    c = getattr(_tl, "cid", None)
+    return c if c is not None else str(raw.get("active") or "")
+
+
+def _load() -> dict:
+    raw = _read()
+    out = {k: v for k, v in raw.items() if k not in ACC and k != "_eski"}
+    out.update(raw["accounts"].get(_cid(raw)) or {})
+    return out
 
 
 def _save(d: dict) -> None:
+    acc = {k: d[k] for k in ACC if k in d}
+    base = {k: v for k, v in d.items() if k not in ACC}
+    accs = dict(base.get("accounts") or {})
+    cid = _cid(base)
+    new = (acc.get("channel") or {}).get("id") or cid
+    if new != cid and not cid:
+        accs.pop("", None)
+    if acc:
+        accs[new] = acc
+    else:
+        accs.pop(new, None)
+    base["accounts"] = accs
+    if getattr(_tl, "cid", None) is None:
+        base["active"] = new
+    _write(base)
+
+
+def _write(base: dict) -> None:
+    base = {k: v for k, v in base.items() if k not in ACC and k != "_eski"}
+    base.update(base["accounts"].get(base.get("active") or "") or {})      # eski surum de okuyabilsin (aktif hesabin aynasi)
     st = _store()
     st.parent.mkdir(parents=True, exist_ok=True)
+    if st.is_file() and _read().get("_eski"):
+        bak = st.with_suffix(".tekkanal.yedek")                              # tasima oncesi sifreli dosya bir kez saklanir
+        if not bak.exists():
+            bak.write_bytes(st.read_bytes())
     tmp = st.with_suffix(".tmp")
-    tmp.write_bytes(_dpapi(json.dumps(d).encode("utf-8"), False))
+    tmp.write_bytes(_dpapi(json.dumps(base).encode("utf-8"), False))
     os.replace(tmp, st)
+
+
+def active_id() -> str:
+    """Bu is parcaciginda gecerli kanal kimligi (yoksa bos)."""
+    return _cid(_read())
+
+
+def set_active(cid: str) -> None:
+    with _lock:
+        raw = _read()
+        raw["active"] = cid
+        _write(raw)
+
+
+def accounts() -> list[dict]:
+    """Bagli kanallar: [{'id','title','handle','level','connected','avatar'}]"""
+    raw = _read()
+    return [{"id": cid, "title": (a.get("channel") or {}).get("title", ""), "handle": (a.get("channel") or {}).get("handle", ""),
+             "avatar": (a.get("channel") or {}).get("avatar", ""), "level": a.get("level", ""), "connected": bool(a.get("refresh_token"))}
+            for cid, a in raw["accounts"].items() if cid]
 
 
 def level() -> str:
@@ -112,12 +197,14 @@ def import_client(path: str) -> str:
     except Exception:  # noqa: BLE001
         return "client_secret.json okunamadı (geçerli bir JSON değil)."
     with _lock:
-        d = _load()
+        d = _read()
+        if d.get("client_id") != cid:                    # jetonlar istemciye baglidir: farkli istemciyle eskileri calismaz
+            for a in d["accounts"].values():
+                a.pop("refresh_token", None)
+                a.pop("level", None)
         d.update({"client_id": cid, "client_secret": sec})
-        d.pop("refresh_token", None)
-        d.pop("level", None)
-        _save(d)
-        _tok.update(access="", exp=0.0)
+        _write(d)
+        _tok.update(access="", exp=0.0, cid=None)
     return ("İstemci kimliğini şifreli olarak kaydettim. Güvenlik için indirdiğin client_secret.json dosyasını silebilirsin. "
             "Şimdi yt_baglan ile Google izin ekranını aç.")
 
@@ -167,9 +254,10 @@ def _access_token() -> str:
     """Yenileme jetonundan kisa omurlu erisim jetonu. Yoksa/gecersizse bos doner (baglan mesaji arac tarafinda)."""
     now = time.time()
     with _lock:
-        if _tok["access"] and _tok["exp"] - 60 > now:
-            return _tok["access"]
         d = _load()
+        cid = _cid(d)
+        if _tok["access"] and _tok["exp"] - 60 > now and _tok.get("cid") in (None, cid):
+            return _tok["access"]
     if not d.get("refresh_token") or not d.get("client_id"):
         return ""
     form = urllib.parse.urlencode({"client_id": d["client_id"], "client_secret": d["client_secret"],
@@ -182,7 +270,7 @@ def _access_token() -> str:
     j = _json(body)
     if st == 200 and j.get("access_token"):
         with _lock:
-            _tok.update(access=j["access_token"], exp=now + float(j.get("expires_in", 3000)))
+            _tok.update(access=j["access_token"], exp=now + float(j.get("expires_in", 3000)), cid=cid)
         return j["access_token"]
     if j.get("error") == "invalid_grant":            # kullanici izni geri cekti / jeton suresi doldu
         with _lock:
@@ -267,15 +355,36 @@ def _connect_job(lvl: str, wait_s: float, open_browser: bool) -> None:
         return
     granted = set((j.get("scope") or "").split())
     real = "tam" if SC_CAP in granted else "yukleme" if SC_UP in granted else "okuma"
-    with _lock:
-        dd = _load()
-        dd.update({"refresh_token": j["refresh_token"], "level": real})
-        dd.pop("channel", None)
-        _save(dd)
-        _tok.update(access=j.get("access_token", ""), exp=time.time() + float(j.get("expires_in", 3000)))
-    ch = channel(refresh=True)                       # salt okunur erisimi HEMEN dogrula: hangi kanal yetkilendirildi?
-    name = f" Kanal: {ch['title']}." if not ch.get("error") else f" Kanal okunamadı: {ch['error']}"
-    _conn.update(state="tamam", detail=f"Bağlandı (izin seviyesi: {real}).{name}")
+    with on_channel(""):                              # yeni hesap once "adsiz" yuvada: diger bagli kanallara dokunulmaz
+        with _lock:
+            raw = _read()
+            raw["accounts"][""] = {"refresh_token": j["refresh_token"], "level": real}
+            _write(raw)
+            _tok.update(access=j.get("access_token", ""), exp=time.time() + float(j.get("expires_in", 3000)), cid="")
+        ch = channel(refresh=True)                   # salt okunur erisimi HEMEN dogrula: hangi kanal yetkilendirildi?
+    if ch.get("error"):
+        with _lock:
+            raw = _read()
+            others = [c for c in raw["accounts"] if c]
+            if others:                                # kanal okunamadi: yarim baglanti calisan kanalin yerine gecmesin
+                raw["accounts"].pop("", None)
+                _tok.update(access="", exp=0.0, cid=None)
+            else:
+                raw["active"] = ""
+            _write(raw)
+        if others:
+            _conn.update(state="hata", detail=f"Yeni kanal okunamadı, bağlanmadı: {ch['error']}")
+        else:
+            _conn.update(state="tamam", detail=f"Bağlandı (izin seviyesi: {real}). Kanal okunamadı: {ch['error']}")
+        return
+    set_active(ch["id"])
+    _tok.update(cid=ch["id"])
+    try:
+        import proje
+        proje.connected(ch)
+    except Exception as exc:  # noqa: BLE001
+        log.info("proje olusturulamadi: %s", type(exc).__name__)
+    _conn.update(state="tamam", detail=f"Bağlandı (izin seviyesi: {real}). Kanal: {ch['title']}.")
 
 
 def find_secret() -> str:
@@ -310,13 +419,12 @@ def connect(lvl: str = "okuma", wait_s: float = 240.0, open_browser: bool = True
 
 def disconnect() -> str:
     with _lock:
-        d = _load()
-        d.pop("refresh_token", None)
-        d.pop("level", None)
-        d.pop("channel", None)
-        _save(d)
-        _tok.update(access="", exp=0.0)
-    return "YouTube bağlantısı kaldırıldı (istemci kimliği duruyor). Google'da erişimi tamamen kesmek için hesap izinlerinden de kaldır."
+        raw = _read()
+        raw["accounts"].pop(_cid(raw), None)
+        _write(raw)
+        _tok.update(access="", exp=0.0, cid=None)
+    return ("YouTube bağlantısı kaldırıldı (istemci kimliği, proje dosyaları ve diğer kanallar duruyor). "
+            "Google'da erişimi tamamen kesmek için hesap izinlerinden de kaldır.")
 
 
 def status() -> str:
@@ -331,6 +439,9 @@ def status() -> str:
         parts.append("İstemci kimliği kayıtlı ama YouTube'a bağlı değil (yt_baglan).")
     else:
         parts.append("YouTube kurulmamış: Google Cloud OAuth istemcisi (client_secret.json) gerekiyor.")
+    n = [a for a in accounts() if a["connected"]]
+    if len(n) > 1:
+        parts.append(f"Bağlı {len(n)} kanal: " + ", ".join(a["title"] for a in n) + ".")
     if _conn["state"] in ("bekliyor", "hata"):
         parts.append(_conn["detail"])
     return " ".join(parts)
@@ -457,6 +568,8 @@ def latest_shorts() -> Optional[dict]:
     for p in cands:
         try:
             d = json.loads(p.read_text(encoding="utf-8"))
+            if d.get("channel_id"):
+                continue                              # bir projeye ait paket baska baglamda kullanilmaz
             d["_dir"] = str(p.parent)
             return d
         except Exception:  # noqa: BLE001
@@ -465,7 +578,18 @@ def latest_shorts() -> Optional[dict]:
 
 
 def active_group() -> Optional[dict]:
-    """Studio'da EKRANDA olan grup; yoksa en son uretilen paket."""
+    """Aktif projenin taslak grubu. Proje yoksa (kanal bagli degil) Studio'da ekranda olan / en son uretilen paket."""
+    try:
+        import proje
+        pid = proje.active()
+        if pid:
+            from studio.pipeline import STUDIO
+            g = STUDIO.bes_result
+            if not g or g.get("channel_id", pid) != pid:       # ekrandaki grup baska projeninse kullanilmaz
+                g = proje.group(pid)
+            return {**g, "_dir": str(g.get("folder") or ".")} if g else None
+    except Exception as exc:  # noqa: BLE001
+        log.info("proje grubu okunamadi: %s", type(exc).__name__)
     try:
         from studio.pipeline import STUDIO
         if STUDIO.bes_result:
@@ -645,7 +769,7 @@ def _upload_once(path: str, title: str, description: str, tags: Optional[list], 
         if r.get("error"):
             return r
         loc, sent = r["loc"], 0
-        _job_set(key, loc=loc, title=meta["snippet"]["title"], t=time.time())
+        _job_set(key, loc=loc, title=meta["snippet"]["title"], t=time.time(), path=str(p))
     return _send_chunks(p, loc, sent, size, ctype, key)
 
 
@@ -707,7 +831,14 @@ def _send_chunks(p: Path, loc: str, sent: int, size: int, ctype: str, key: str) 
     return _finish_upload(key, j) if state == "done" else {"error": "Yükleme bitmiş olabilir ama doğrulanamadı; tekrar 'yükle' dersen önce durumu kontrol ederim."}
 
 
-def upload_tool(short_no: int = 0, path: str = "", title: str = "", description: str = "", confirmed: bool = False, **_) -> str:
+def upload_tool(short_no: int = 0, path: str = "", title: str = "", description: str = "", channel_id: str = "", confirmed: bool = False, **_) -> str:
+    if confirmed and channel_id and channel_id != active_id():
+        return "Aktif kanal onaydan sonra değişmiş; yanlış kanala yüklememek için durdum."
+    with on_channel(channel_id or active_id()):          # yukleme surerken kanal degisse bile hedef degismez
+        return _upload_tool(short_no, path, title, description, confirmed)
+
+
+def _upload_tool(short_no: int, path: str, title: str, description: str, confirmed: bool) -> str:
     err = _need("yukleme")
     if err:
         return err
@@ -723,11 +854,15 @@ def upload_tool(short_no: int = 0, path: str = "", title: str = "", description:
         description = description or info["description"]
     if not path:
         return "Hangi videoyu? short_no (1-5) ya da dosya yolu ver."
+    import proje
+    owner = proje.owner(path)
+    if owner and owner != active_id():
+        return f"Bu video '{proje.title(owner)}' projesine ait; şu an '{proje.title(active_id())}' aktif. Yanlış kanala yüklemiyorum; önce o kanala geç."
     bad = check_video_file(path)
     if bad:
         return bad
     title = _clean(title, 100) or Path(path).stem[:100]
-    ch = channel()
+    ch = channel(refresh=confirmed)                  # onaydan sonra hedef kanal YouTube'dan o an dogrulanir
     if ch.get("error"):
         return "Hedef kanalı okuyamadım, bu yüzden yüklemiyorum: " + ch["error"]
     done = _job(_job_key(Path(path)))
@@ -737,7 +872,7 @@ def upload_tool(short_no: int = 0, path: str = "", title: str = "", description:
     if not confirmed:
         import onay
         mb = Path(path).stat().st_size / 1e6
-        return onay.request("yt_yukle", {"short_no": short_no, "path": path, "title": title, "description": description},
+        return onay.request("yt_yukle", {"short_no": short_no, "path": path, "title": title, "description": description, "channel_id": ch["id"]},
                             f"{str(short_no) + '. Short: ' if short_no else ''}'{title}' ({Path(path).name}, {mb:.0f} MB) videosunu '{ch['title']}' kanalına "
                             "ÖZEL (private) olarak yükleyeyim mi? Yalnız sen görürsün." + (" Yarıda kalan yükleme kaldığı yerden sürecek." if done.get("loc") else ""))
     r = upload_private(path, title, description, (info or {}).get("tags") or ["shorts"])
@@ -746,6 +881,7 @@ def upload_tool(short_no: int = 0, path: str = "", title: str = "", description:
         return "Yükleme olmadı: " + r["error"]
     log.info("youtube ozel taslak yuklendi: %s", r.get("id"))
     v = verify_video(r["id"])
+    proje.record_upload(ch["id"], path, r["id"], title, v.get("privacy") or r.get("privacy") or "")
     priv = v.get("privacy") or r.get("privacy")
     if priv and priv != "private":
         return f"DİKKAT: video yüklendi ama görünürlüğü ÖZEL DEĞİL, '{_priv(priv)}': {r['url']} . Hemen YouTube Studio'dan kontrol et."
@@ -834,11 +970,16 @@ def channel(refresh: bool = False) -> dict:
     if not it:
         return {"error": "Bu Google hesabının YouTube kanalı yok. Nasıl bir kanal istediğini anlatırsan hazırlarım."}
     sn, stt = it.get("snippet") or {}, it.get("statistics") or {}
-    ch = {"id": it.get("id", ""), "title": sn.get("title", ""), "handle": sn.get("customUrl", ""), "description": sn.get("description", ""),
+    th = sn.get("thumbnails") or {}
+    ch = {"id": it.get("id", ""), "avatar": (th.get("high") or th.get("medium") or th.get("default") or {}).get("url", ""),
+          "banner": ((it.get("brandingSettings") or {}).get("image") or {}).get("bannerExternalUrl", ""), "title": sn.get("title", ""), "handle": sn.get("customUrl", ""), "description": sn.get("description", ""),
           "subs": None if stt.get("hiddenSubscriberCount") else _num(stt.get("subscriberCount")), "views": _num(stt.get("viewCount")),
           "count": _num(stt.get("videoCount")), "uploads": ((it.get("contentDetails") or {}).get("relatedPlaylists") or {}).get("uploads", "")}
     with _lock:
         dd = _load()
+        want = _cid(dd)
+        if want and ch["id"] != want:                # jeton baska kanala aitse ASLA o kanal gibi davranma
+            return {"error": f"Bu bağlantı beklenen kanala değil '{ch['title']}' kanalına ait; yeniden bağla."}
         dd["channel"] = ch
         _save(dd)
     return ch
@@ -1133,7 +1274,7 @@ def uygula_tool(confirmed: bool = False, **_) -> str:
 
 _S = {"type": "STRING"}
 EK_DECLARATIONS = [
-    {"name": "yt_videolar", "description": "Kendi kanalının son yayınları, görünürlükleri ve sayıları. 'Son videolarım', 'kanalımda ne var'.",
+    {"name": "yt_videolar", "description": "Son yayınların izlenme/beğeni/yorum SAYILARI. Ne yüklü, hangi taslaklar duruyor, kanalda ne var soruları için yt_envanter.",
      "parameters": {"type": "OBJECT", "properties": {"limit": {"type": "INTEGER"}}}},
     {"name": "yt_yorumlar", "description": "Kendi videonun yorumlarını özetler; video_id boşsa SON video. 'Son videonun yorumlarını özetle'.",
      "parameters": {"type": "OBJECT", "properties": {"video_id": _S}}},

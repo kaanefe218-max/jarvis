@@ -1,4 +1,7 @@
 """Kulak bekcisi: oturum kullaniciyi hic duymuyorsa yenilenir; normal durumda asla."""
+import os as _os, tempfile as _tf  # noqa: E401  (gercek YouTube deposu ve kanal projeleri testlerde KULLANILMAZ)
+_os.environ.setdefault("JARVIS_YT_FILE", _os.path.join(_tf.gettempdir(), "jarvis_test_yt_yok.dpapi"))
+_os.environ.setdefault("JARVIS_PROJE_DIR", _os.path.join(_tf.mkdtemp(prefix="jarvis_kanal_"), "kanallar"))
 import os
 import sys
 import unittest
@@ -21,8 +24,11 @@ class Kulak(unittest.TestCase):
     def test_konustu_duyulmadi_yeniler(self):
         self.go(2, 100)
         self.assertFalse(self.go(2, 2000))
-        self.assertFalse(self.go(3, 100))          # cevap icin sure tani
-        self.assertTrue(self.go(4, 100))
+        self.assertFalse(self.k.slow(self.t))
+        self.assertFalse(self.go(20, 100))         # yavas sunucuda yazi 18 sn sonra gelebilir: oturuma dokunma
+        self.assertTrue(self.k.slow(self.t))       # ama bir kez 'yavas' de
+        self.assertFalse(self.k.slow(self.t))
+        self.assertTrue(self.go(7, 100))
 
     def test_duyulduysa_yenilemez(self):
         self.go(2, 2000)
@@ -48,13 +54,13 @@ class Kulak(unittest.TestCase):
         for _ in range(8):
             self.s = object()
             self.go(2, 2000)
-            n += self.go(10, 100)
+            n += self.go(28, 100)
             self.go(60, 100)
         self.assertEqual(n, kulak.MAX_RENEW)
         self.k.heard()                               # duyunca sayac sifirlanir
         self.s = object()
         self.go(2, 2000)
-        self.assertTrue(self.go(10, 100))
+        self.assertTrue(self.go(28, 100))
 
     def test_oturum_yokken_yenilemez(self):
         self.s = None

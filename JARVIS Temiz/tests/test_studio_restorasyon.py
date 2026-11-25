@@ -4,6 +4,9 @@ Sentetik kaynak (tests/sentetik_restorasyon.py: pasli plaka + firca/el + sarsint
 YAPIYI sinar; gercek restorasyon goruntusunde kurgu KALITESININ kaniti degildir. Gercek ffmpeg/OpenCV kullanilir, ag ve gercek
 %APPDATA% kullanilmaz (onbellek ve cikti klasoru gecici dizine alinir). Gemini cagrisi yapilmaz (sahte).
 """
+import os as _os, tempfile as _tf  # noqa: E401  (gercek YouTube deposu ve kanal projeleri testlerde KULLANILMAZ)
+_os.environ.setdefault("JARVIS_YT_FILE", _os.path.join(_tf.gettempdir(), "jarvis_test_yt_yok.dpapi"))
+_os.environ.setdefault("JARVIS_PROJE_DIR", _os.path.join(_tf.mkdtemp(prefix="jarvis_kanal_"), "kanallar"))
 import json
 import os
 import subprocess

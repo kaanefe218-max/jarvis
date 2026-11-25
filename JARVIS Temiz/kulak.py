@@ -10,7 +10,8 @@ import time
 log = logging.getLogger("jarvis")
 LOUD = 900          # ham mikrofon rms; gercek konusma ~1300-3000
 SPEECH = 1.0        # en az bu kadar toplam yuksek ses (sn)
-WAIT = 6.0          # sustuktan sonra yazi icin taninan sure
+WAIT = 25.0         # sustuktan sonra yazi icin taninan sure. 2026-11-25: yavas sunucuda yazi 18 sn sonra geldi; 6 sn'de yenilemek cevabi olduruyordu
+SLOW = 8.0          # bu kadar sonra yalniz 'yavas' bilgisi verilir
 GAP = 45.0          # iki yenileme arasi en az
 MAX_RENEW = 3       # duyulana kadar en cok
 
@@ -23,9 +24,17 @@ class Kulak:
         self.last_loud = self.last_t = 0.0
         self.renewed, self.renew_t = 0, -1e9
         self.peak = 0.0
+        self.slow_said = False
 
     def heard(self) -> None:
-        self.ok, self.loud, self.renewed = True, 0.0, 0
+        self.ok, self.loud, self.renewed, self.slow_said = True, 0.0, 0, False
+
+    def slow(self, now: float) -> bool:
+        """Bir kez True: konusuldu, yazi gecikti (oturuma dokunulmaz)."""
+        if self.s is None or self.ok or self.slow_said or self.loud < SPEECH or now - self.last_loud < SLOW:
+            return False
+        self.slow_said = True
+        return True
 
     def step(self, now: float, level: float, busy: bool, muted: bool, session) -> bool:
         """~0,1 sn'de bir. True: oturum yenilenmeli."""
@@ -60,6 +69,8 @@ def watch(core) -> threading.Thread:
                     log.info("kulak: konusma var (en yuksek %.0f) ama oturum duymuyor; yenileniyor (%d)", k.peak, k.renewed)
                     core.emit("text", ("sys", "Seni duyamadım, bağlantıyı yeniliyorum. Birazdan tekrar söyle."))
                     core.renew_request = True
+                if k.slow(time.monotonic()):
+                    core.emit("text", ("sys", "Gemini şu an yavaş, sözünü bekliyorum…"))
                 n += 1
                 if ses is not None and not k.ok and n % 200 == 0 and shown != (id(ses), int(k.peak)):
                     shown = (id(ses), int(k.peak))

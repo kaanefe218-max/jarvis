@@ -105,8 +105,32 @@ def studio_yt(topic: str = "", count: int = 0, get: str = "", **_) -> str:
     return STUDIO.bes_run_async(topic, int(count) if count else konu.parse_count(topic))
 
 
+def kanal_uret(topic: str = "", count: int = 0, channel: str = "", **_) -> str:
+    """Aktif (ya da söylenen) kanal projesi için Shorts üretir; iş o kanalın kimliğine bağlanır."""
+    import proje
+    cid = proje.active()
+    if channel:
+        p, err = proje.find(channel)
+        if err:
+            return err
+        cid = p["id"]
+    if not cid:
+        return "Hangi kanal için? Önce YouTube kanalını bağlayalım."
+    d = proje.get(cid)
+    t = (topic or "").strip() or d.get("topic", "")
+    if not t:
+        return f"{d['title']} kanalının konusunu bilmiyorum. Kanalın konusu ne? (Cevabı yt_proje set ile kaydet, sonra tekrar kanal_uret çağır.)"
+    if cid != proje.active():
+        proje.switch(cid)
+    _open_ui()
+    return STUDIO.bes_run_async(t, int(count) if count else 5)
+
+
 def studio_yt_open(number: int = 0, **_) -> str:
     """Hazır Shorts önizlemesini (1-5) açar."""
+    import proje
+    if proje.active() != STUDIO.pid:
+        STUDIO.restore_project()
     return STUDIO.bes_select(int(number or 0))
 
 
@@ -194,7 +218,10 @@ DECLARATIONS = [
      "description": ("'Shorts hazırlayalım' denince topic BOŞ çağır: üç konu önerir (sonucu sesli oku). Konu seçilince/verilince "
                      "topic ile çağır: YouTube'da araştırıp 5 Shorts üretir. get='1,2': kullanıcı onayladıysa CC BY referansı indirir."),
      "parameters": {"type": "OBJECT", "properties": {"topic": {"type": "STRING"}, "count": {"type": "INTEGER"}, "get": {"type": "STRING"}}}},
-    {"name": "studio_yt_open", "description": "Hazır Shorts'lardan numaralı olanı (1-5) oynatır. Sıra sayısıyla istek BELİRSİZ DEĞİLDİR, sormadan çağır: 'üçüncüyü aç' -> number=3, 'beşinci', '3'ü göster'.",
+    {"name": "kanal_uret", "description": "'Bu kanal için video/Shorts hazırla', 'X kanalına beş Shorts' denince: aktif kanal projesinin konusu, dili ve izinli "
+     "kaynaklarıyla Shorts üretir. topic yalnız kullanıcı ayrıca konu söylediyse. Kanal sözü geçmiyorsa çağırma.",
+     "parameters": {"type": "OBJECT", "properties": {"topic": {"type": "STRING"}, "count": {"type": "INTEGER"}, "channel": {"type": "STRING"}}}},
+    {"name": "studio_yt_open", "description": "Aktif kanalın hazır taslaklarından/Shorts'larından numaralı olanı (1-5) oynatır. Sıra sayısıyla istek BELİRSİZ DEĞİLDİR, sormadan çağır: 'üçüncüyü aç' -> number=3, 'beşinci', '3'ü göster'.",
      "parameters": {"type": "OBJECT", "properties": {"number": {"type": "INTEGER"}}}},
     {"name": "studio_render",
      "description": "Analiz edilmiş videodan seçilen (ids, örn. '1,3') ya da tüm bölümleri Shorts'a çevirir.",
@@ -218,7 +245,12 @@ DECLARATIONS = [
      "parameters": {"type": "OBJECT", "properties": {}}},
 ]
 
-HANDLERS = {"studio_yt": studio_yt, "studio_yt_open": studio_yt_open, "studio_restore": studio_restore, "studio_analyze": studio_analyze, "studio_make": studio_make, "studio_render": studio_render,
+HANDLERS = {"kanal_uret": kanal_uret, "studio_yt": studio_yt, "studio_yt_open": studio_yt_open, "studio_restore": studio_restore, "studio_analyze": studio_analyze, "studio_make": studio_make, "studio_render": studio_render,
             "studio_captions": studio_captions, "studio_settings": studio_settings,
             "studio_status": studio_status, "studio_cancel": studio_cancel, "studio_open": studio_open,
             "studio_open_folder": studio_open_folder}
+
+try:                                                  # acilis: aktif kanal projesi ve kayitli taslaklari geri gelir
+    STUDIO.restore_project()
+except Exception:  # noqa: BLE001
+    common.log.exception("kanal projesi geri yuklenemedi")

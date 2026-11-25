@@ -1,5 +1,8 @@
 """Reels animasyonu (reels_anim.py + reels.Renderer): emoji secimi, hareketin gercekten degismesi, yedek yollar.
 Ag, anahtar ve gercek %APPDATA% kullanmaz; yalniz Pillow ile bellekte kare uretir."""
+import os as _os, tempfile as _tf  # noqa: E401  (gercek YouTube deposu ve kanal projeleri testlerde KULLANILMAZ)
+_os.environ.setdefault("JARVIS_YT_FILE", _os.path.join(_tf.gettempdir(), "jarvis_test_yt_yok.dpapi"))
+_os.environ.setdefault("JARVIS_PROJE_DIR", _os.path.join(_tf.mkdtemp(prefix="jarvis_kanal_"), "kanallar"))
 import os
 import sys
 os.environ["JARVIS_REELS_FANCY"] = "1"      # bu dosya suslu (emojili) video modunu sinar; varsayilan sade mod tests/test_reels_sade.py

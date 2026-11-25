@@ -1,6 +1,9 @@
 """Holografik arayuz: efekt kalitesi, animasyonlar (acilis/kapanis/gecis), pencere denetimleri (kucult/geri al/kapat),
 basari-hata isigi, mesgul gostergesi, gorsellestirme bilesenleri (dugum agi, gorev akisi, zaman cizelgesi), onay penceresi,
 ana ekran yorungeleri/etiketleri. Gercek tkinter penceresi ekran disinda acilir."""
+import os as _os, tempfile as _tf  # noqa: E401  (gercek YouTube deposu ve kanal projeleri testlerde KULLANILMAZ)
+_os.environ.setdefault("JARVIS_YT_FILE", _os.path.join(_tf.gettempdir(), "jarvis_test_yt_yok.dpapi"))
+_os.environ.setdefault("JARVIS_PROJE_DIR", _os.path.join(_tf.mkdtemp(prefix="jarvis_kanal_"), "kanallar"))
 import os
 import sys
 import time

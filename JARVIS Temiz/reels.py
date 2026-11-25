@@ -1346,9 +1346,23 @@ def run_job(topic: str, tone: str, seconds: int, video: bool, voice: str) -> dic
             "seconds": round(total), "viral_score": (sc.get("viral") or {}).get("score")}
 
 
-def _worker(topic: str, tone: str, seconds: int, video: bool, voice: str) -> None:
+def _active_project() -> str:
+    try:
+        import proje
+        return proje.active()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _worker(topic: str, tone: str, seconds: int, video: bool, voice: str, pid: str = "") -> None:
     try:
         res = run_job(topic, tone, seconds, video, voice)
+        if pid:                                       # is basladiginda aktif olan kanal projesine baglanir (dosyalar yerinde)
+            try:
+                import proje
+                proje.link(pid, str(res["folder"]), "üretim")
+            except Exception as exc:  # noqa: BLE001
+                log.info("reels projeye baglanamadi: %s", type(exc).__name__)
         what = "Reels videon hazır" if res["video"] else "Reels metnin hazır"
         msg = f"{what}: {res['title']}. Masaüstündeki JARVIS Reels klasöründe."
         if res.get("viral_score") is not None:
@@ -1448,7 +1462,7 @@ def start(topic: str, tone: str = "makara", seconds: int = DEFAULT_SEC, video: b
         JOB.clear()
         JOB.update(topic=topic, tone=tone, seconds=seconds, video=video, stage="başlıyor", progress=0,
                    started=time.time(), done=False)
-    threading.Thread(target=_worker, args=(topic, tone, seconds, video, voice), daemon=True,
+    threading.Thread(target=_worker, args=(topic, tone, seconds, video, voice, _active_project()), daemon=True,
                      name="jarvis-shorts").start()
     kind = "Reels videosunu" if video else "Reels metnini ve sesini"
     pre = f"Konu söylemediğin için ben \"{topic}\" konusunu seçtim. " if auto else ""

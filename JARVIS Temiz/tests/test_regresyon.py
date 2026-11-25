@@ -3,6 +3,9 @@
 Calistirma:  python -m unittest discover -s tests -v      (ya da TEST_CALISTIR.bat)
 Gercek mikrofon, ekran, Gemini agi ya da masaustu etkilesimi GEREKTIRMEZ.
 """
+import os as _os, tempfile as _tf  # noqa: E401  (gercek YouTube deposu ve kanal projeleri testlerde KULLANILMAZ)
+_os.environ.setdefault("JARVIS_YT_FILE", _os.path.join(_tf.gettempdir(), "jarvis_test_yt_yok.dpapi"))
+_os.environ.setdefault("JARVIS_PROJE_DIR", _os.path.join(_tf.mkdtemp(prefix="jarvis_kanal_"), "kanallar"))
 import ast
 import os
 import re
@@ -153,14 +156,14 @@ print(json.dumps(out, ensure_ascii=False))
 
     def test_tek_tek_ve_hepsi_bozuk(self):
         full = self._run("")["n"]
-        for blocked, lost in (("bellek", 5), ("pc", 12), ("router", 12), ("studio.voice", 12)):
+        for blocked, lost in (("bellek", 5), ("pc", 12), ("router", 12), ("studio.voice", 13)):
             r = self._run(blocked)
             self.assertEqual(r["n"], full - lost, f"{blocked} bozukken arac sayisi")
             self.assertIn("Sistem durumu", r["sys"], blocked)
             self.assertIn("yok", r["bilinmeyen"].lower(), blocked)
             self.assertTrue(r["prompt"])
         r = self._run("bellek,pc,router,studio.voice")
-        self.assertEqual(r["n"], full - 29)
+        self.assertEqual(r["n"], full - 30)
         self.assertIn("Sistem durumu", r["sys"])
 
 

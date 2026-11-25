@@ -1,5 +1,8 @@
 """Reels: kullanici konu soylemeden "reels hazirla" derse JARVIS konuyu kendisi secip hemen baslar (eskiden soru soruyor/durum
 araci cagiriyor ve hicbir sey baslamiyordu)."""
+import os as _os, tempfile as _tf  # noqa: E401  (gercek YouTube deposu ve kanal projeleri testlerde KULLANILMAZ)
+_os.environ.setdefault("JARVIS_YT_FILE", _os.path.join(_tf.gettempdir(), "jarvis_test_yt_yok.dpapi"))
+_os.environ.setdefault("JARVIS_PROJE_DIR", _os.path.join(_tf.mkdtemp(prefix="jarvis_kanal_"), "kanallar"))
 import json
 import os
 import sys

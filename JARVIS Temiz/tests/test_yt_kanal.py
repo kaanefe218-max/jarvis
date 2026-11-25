@@ -1,4 +1,7 @@
 """yt_kanal.py: kendi YouTube kanalin icin analitik (A), onayli ozel taslak yukleme (B), altyazi (C). Ag ve gercek Google YOK (HTTP taklit)."""
+import os as _os, tempfile as _tf  # noqa: E401  (gercek YouTube deposu ve kanal projeleri testlerde KULLANILMAZ)
+_os.environ.setdefault("JARVIS_YT_FILE", _os.path.join(_tf.gettempdir(), "jarvis_test_yt_yok.dpapi"))
+_os.environ.setdefault("JARVIS_PROJE_DIR", _os.path.join(_tf.mkdtemp(prefix="jarvis_kanal_"), "kanallar"))
 import json
 import os
 import sys
@@ -208,6 +211,9 @@ class OnayliYukleme(Temel):
 
         def fake(method, url, headers=None, data=None, timeout=20):
             seen.append((method, url, data))
+            if "/channels?" in url:
+                seen.pop()
+                return 200, {}, json.dumps({"items": [{"id": "UC1", "snippet": {"title": "Kanalım"}}]}).encode()
             if method == "GET":
                 return 200, {}, json.dumps({"items": [{"status": {"privacyStatus": "private", "uploadStatus": "uploaded"}}]}).encode()
             if method == "POST":
@@ -448,6 +454,8 @@ class YuklemeKurtarma(Temel):
 
     def test_gorunurluk_ozel_degilse_uyarir(self):
         def fake(method, url, headers=None, data=None, timeout=20):
+            if "/channels?" in url:
+                return 200, {}, b'{"items":[{"id":"UC1","snippet":{"title":"Kanal"}}]}'
             if method == "GET":
                 return 200, {}, b'{"items":[{"status":{"privacyStatus":"public"}}]}'
             if method == "POST":
@@ -501,7 +509,7 @@ class KanalOkuma(Temel):
 
     def test_baglaninca_kanal_adi_okunur(self):
         self.connected()
-        with self.api(channels={"items": [{"id": "UC9", "snippet": {"title": "Gerçek Kanal"}, "statistics": {"hiddenSubscriberCount": True},
+        with self.api(channels={"items": [{"id": "UC1", "snippet": {"title": "Gerçek Kanal"}, "statistics": {"hiddenSubscriberCount": True},
                                            "contentDetails": {"relatedPlaylists": {"uploads": "UU9"}}}]}):
             self.assertEqual(yk.channel(refresh=True)["title"], "Gerçek Kanal")
         self.assertIsNone(yk.channel()["subs"])
