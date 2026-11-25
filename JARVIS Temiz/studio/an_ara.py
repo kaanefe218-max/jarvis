@@ -305,6 +305,11 @@ def evidence(m: dict) -> str:
     return ", ".join(out) or "zaman damgalı etkileşim verisi yok; gözleme dayanıyor"
 
 
+def taken(m: dict, used: Optional[dict]) -> bool:
+    """An, bu kanalda daha once kullanilmis bir araligin icinde/hemen yaninda mi? (pencere ortusmesi degil, ZIRVENIN kendisi)"""
+    return any(x - 12 <= m["t"] <= y + 12 for x, y in (used or {}).get(m["vid"], ()))
+
+
 def compare(vids: list[dict], sub: dict, prog: Optional[common.Progress] = None, used: Optional[dict] = None, bonus=None, n_ref: int = 6, n_use: int = 11,
             budget_s: float = 270.0) -> list[dict]:
     """Guclu sinyalli videolarin pencerelerini izletir; puanli anlar (guclu once). Konu disi cikan anlar dusurulur."""
@@ -328,7 +333,7 @@ def compare(vids: list[dict], sub: dict, prog: Optional[common.Progress] = None,
             if prog:
                 prog.set(f"videoların içindeki anlar izleniyor ({n}/{len(jobs)})", 36 + 20 * n / max(1, len(jobs)))
             m = f.result()
-            if m and m["konu"]:
+            if m and m["konu"] and not taken(m, used):
                 if bonus:
                     m["score"] = round(m["score"] + bonus(m), 1)
                 out.append(m)

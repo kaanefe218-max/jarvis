@@ -95,6 +95,15 @@ class Anlar(unittest.TestCase):
         self.assertEqual([w["t"] for w in an_ara.windows(v, 2)], [500.0, 2000.0])
         self.assertEqual([w["t"] for w in an_ara.windows(v, 2, ((490.0, 530.0),))], [2000.0])
 
+    def test_kullanilan_an_kenardan_da_geri_gelmez(self):
+        # gercek kayit (2026-11-25 23:47): 3044-3067 kullanilmisti, pencere ortusmesi 23,4 sn < 25 oldugu icin ayni an (3055) yeniden secildi
+        v = vid(id="kbnucTwDNYI", duration=5859.0, stamps=[(3050.0, 5), (3052.0, 1)])
+        with mock.patch.object(an_ara, "inspect", lambda v, w, s: an_ara.moment(v, w, {"zirve_sn": 3055.0 - w["a"], "guc": 80, "goruntu": "kendi_oynayisi"})):
+            self.assertEqual(an_ara.compare([v], SUB, None, {"kbnucTwDNYI": [(3044.03, 3067.43)]}), [])
+            self.assertEqual(len(an_ara.compare([v], SUB, None, {})), 1)
+        with mock.patch.object(an_ara, "inspect", lambda v, w, s: an_ara.moment(v, w, {"zirve_sn": w["b"] - w["a"] - 2, "guc": 80, "goruntu": "kendi_oynayisi"})):
+            self.assertEqual(len(an_ara.compare([vid(stamps=[(500.0, 1)])], SUB, None, {"AAAAAAAAAAA": [(440.0, 462.0)]})), 1)      # ayni videonun baska ani serbest
+
     def test_tarama_konu_disini_okumadan_eler(self):
         def flat(q, cc, n):
             return [{"id": "g6%09d" % i, "title": f"GTA 6 stream {i}", "view_count": i, "duration": 100, "channel": "c"} for i in range(30)] + \
@@ -253,6 +262,56 @@ class Render(tp.Temel):
         self.assertTrue(10 <= p["duration"] <= 40)
         self.assertEqual(b["hook"], DET["kanca"])
 
+    def test_yeniden_yazan_yalniz_zirveden_oncesini_izler(self):
+        cut = {}                                                                    # gercek kayit: metinden yazdirilinca otoyol sahnesine 'Kuzeyin vahşi doğası' uydurdu
+
+        def proxy(v, out, a=0.0, dur=0.0, height=360):
+            cut.update(a=a, b=a + dur)
+            out.write_bytes(b"x")
+            return out
+        dst = self.d / "v.mp4"
+        with mock.patch.object(izle, "proxy", proxy), mock.patch.object(izle, "watch_file", return_value={"kanca": "Kapı", "baglam": "", "baslik": ""}) as w:
+            self.assertEqual(gunluk.rewrite(dst, 20.0, 30.0, "patlama", SUB, "tr")["kanca"], "Kapı")
+        self.assertEqual(cut["a"], 20.0)
+        self.assertLess(cut["b"], 30.0)                                             # zirve goruntude yok
+        self.assertEqual(list(self.d.glob("_oncesi*")), [])
+        self.assertNotIn("olay", w.call_args[0][2])
+
+    def test_son_bakistaki_belirsiz_konu_sozu_videoyu_silmez(self):
+        f = self.d / "out"                                                       # gercek kayit: 'gerçek dışı/kurgu video' dedigi icin kutup ayisi ani silinmisti
+        f.mkdir()
+        with mock.patch.object(gunluk, "second_look", return_value={"zirve_sn": 8, "gorulen": "kutup ayısı saldırısı", "baska_konu": "gerçek dışı/kurgu video"}):
+            b = gunluk.build(self.m, SUB, "tr", f, common.Progress())
+        self.assertTrue(Path(b["file"]).is_file())
+        self.assertTrue(any("kurgu video" in w for w in b["warn"]))
+        with mock.patch.object(izle, "watch_file", lambda *a, **k: {**DET, "gorulen": "sokak"}), \
+                mock.patch.object(gunluk, "second_look", return_value={"zirve_sn": 8, "gorulen": "Fortnite", "baska_konu": "Fortnite"}), self.assertRaises(gunluk.Skip):
+            gunluk.build(self.m, SUB, "tr", f, common.Progress())                 # iki izleme de konuyu gormediyse yine reddedilir
+
+    def test_hak_sorusunda_izlemeler_celisirse_ucuncu_bakis(self):
+        f = self.d / "out"
+        f.mkdir()
+        no = {**DET, "goruntu": "baskasinin_yayini"}
+        with mock.patch.object(izle, "watch_file", side_effect=[dict(no), {"goruntu": "kendi_oynayisi", "ucuncu_taraf": ""}]):
+            self.assertTrue(gunluk.build(self.m, SUB, "tr", f, common.Progress())["verify"]["ok"])
+        for third in (dict(goruntu="baskasinin_yayini", ucuncu_taraf=""), dict(goruntu="kendi_oynayisi", ucuncu_taraf="Fox News"), None):
+            with mock.patch.object(izle, "watch_file", side_effect=[dict(no), third]), self.assertRaises(gunluk.Skip):
+                gunluk.build(self.m, SUB, "tr", f, common.Progress())
+        with mock.patch.object(izle, "watch_file", side_effect=[{**no, "ucuncu_taraf": "Fox News"}]), self.assertRaises(gunluk.Skip):
+            gunluk.build(self.m, SUB, "tr", f, common.Progress())                 # adi belli ucuncu taraf: dogrudan ret
+
+    def test_kesit_engeli_yalniz_o_kesite(self):
+        proje.update(tp.A, topic="GTA 6")
+        self.go([])
+        f = self.d / "k.mp4"
+        f.write_bytes(b"x")
+        kaynak._upsert({"path": str(f), "title": "GTA 6", "verified": True, "page": "https://www.youtube.com/watch?v=AAAAAAAAAAA", "section": [100.0, 200.0], "upload_block": "x"})
+        got = []
+        ms = [{**self.m, "t": 150.0}, {**self.m, "t": 900.0}]
+        with mock.patch.object(an_ara, "compare", return_value=ms), mock.patch.object(gunluk, "build", lambda m, *a: got.append(m["t"]) or (_ for _ in ()).throw(gunluk.Skip("y"))):
+            gunluk.run(tp.A, "GTA 6", common.Progress(), lambda m: None, self.d)
+        self.assertEqual(got, [900.0])
+
     def test_sizan_yazi_yeniden_yazdirilir(self):
         f = self.d / "out"
         f.mkdir()
@@ -266,7 +325,7 @@ class Render(tp.Temel):
         f = self.d / "out"
         f.mkdir()
         looks = [{"zirve_sn": 8, "gorulen": "GTA 6", "baska_konu": "", "yazi_uygun": False}, {"zirve_sn": 8, "gorulen": "GTA 6", "baska_konu": "", "yazi_uygun": True}]
-        with mock.patch.object(gunluk, "second_look", side_effect=looks):
+        with mock.patch.object(gunluk, "second_look", side_effect=looks), mock.patch.object(gunluk, "rewrite", return_value={}):
             b = gunluk.build(self.m, SUB, "tr", f, common.Progress())
         self.assertIn("sonunu bekle", b["hook"])
         self.assertEqual(len(list(f.glob("*.mp4"))), 1)
