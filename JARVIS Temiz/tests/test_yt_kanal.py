@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 TMP = tempfile.mkdtemp(prefix="jarvis_yt_")
 os.environ["JARVIS_YT_FILE"] = os.path.join(TMP, "yt.dpapi")
+os.environ["JARVIS_YT_INDIRILENLER"] = os.path.join(TMP, "indirilenler")
 os.environ["JARVIS_YT_ANALIZ_FILE"] = os.path.join(TMP, "analiz.json")
 os.environ.setdefault("JARVIS_LOG_FILE", os.path.join(TMP, "j.log"))
 
@@ -674,6 +675,130 @@ class KanalOlustur(Temel):
         for c in ("#000000", "#401010", "bozuk", "#0000ff"):
             r, g, b = self.kur.color(c)
             self.assertGreaterEqual(.2126 * r + .7152 * g + .0722 * b, 139)
+
+
+class Yonetim(Temel):
+    def setUp(self):
+        super().setUp()
+        import yt_yonet
+        self.y, self.sent = yt_yonet, []
+        self.connected("tam")
+        self.vid = {"id": "AAAAAAAAAAA", "snippet": {"channelId": "UC1", "title": "Eski", "description": "d", "categoryId": "20", "tags": ["a"]},
+                    "status": {"privacyStatus": "private", "license": "youtube"}}
+
+        def fake(method, url, headers=None, data=None, timeout=20):
+            if method == "GET":
+                if "/playlists?" in url:
+                    return 200, {}, json.dumps({"items": [{"id": "PL1", "snippet": {"title": "GTA"}}]}).encode()
+                if "playlistId=PL1" in url:
+                    return 200, {}, b'{"items":[]}'
+                if "/playlistItems?" in url:
+                    return 200, {}, json.dumps({"items": [{"contentDetails": {"videoId": "AAAAAAAAAAA"}}]}).encode()
+                return 200, {}, json.dumps({"items": [self.vid]}).encode()
+            self.sent.append((method, url, data))
+            if method == "PUT":
+                b = json.loads(data)
+                for part in ("snippet", "status"):
+                    if part in b:
+                        self.vid[part] = {"channelId": "UC1", **b[part]}
+            return (204 if method == "DELETE" else 200), {}, b"{}"
+        p = mock.patch.object(yk, "_http", fake)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def ok(self, text="evet onaylıyorum"):
+        onay.user_spoke(text)
+        with mock.patch.object(onay, "WAIT_S", 0):
+            return onay.confirm(True)
+
+    def test_duzenleme_onaysiz_olmaz_ve_diger_alanlar_korunur(self):
+        self.assertIn("ONAY", self.y.video_tool("edit", title="Yeni"))
+        with mock.patch.object(onay, "WAIT_S", 0):
+            self.assertIn("duymadım", onay.confirm(True))
+        self.assertEqual(self.sent, [])
+        self.assertIn("doğrulandı", self.ok())
+        b = json.loads(self.sent[0][2])["snippet"]
+        self.assertEqual((b["title"], b["description"], b["categoryId"], b["tags"]), ("Yeni", "d", "20", ["a"]))
+
+    def test_baska_kanalin_videosuna_dokunmaz(self):
+        self.vid["snippet"]["channelId"] = "UCbaska"
+        for r in (self.y.video_tool("edit", title="x"), self.y.delete_tool(number=1)):
+            self.assertIn("bulunamadı", r)
+        self.assertIsNone(onay._pending)
+
+    def test_silme_yalniz_evetle_olmaz(self):
+        self.assertIn("Hangi", self.y.delete_tool())
+        self.assertIn("KALICI", self.y.delete_tool(number=1))
+        self.assertIn("duymadım", self.ok("evet"))
+        self.assertEqual(self.sent, [])
+        self.assertIn("silindi", self.ok(" evet sil"))
+        self.assertEqual(self.sent[0][0], "DELETE")
+
+    def test_silme_deme_vazgecirir(self):
+        self.y.delete_tool(number=1)
+        self.assertIn("YAPILMADI", self.ok("evet dedim ama hayır silme"))
+        self.assertEqual(self.sent, [])
+
+    def test_planlama_gecmis_tarih_ve_acik_video_reddi(self):
+        self.assertIn("ileri", self.y.video_tool("schedule", when="2020-01-01 10:00"))
+        self.y.video_tool("schedule", when="2099-01-01 10:00")
+        self.assertIn("Planlandı", self.ok())
+        b = json.loads(self.sent[0][2])["status"]
+        self.assertEqual((b["privacyStatus"], b["license"]), ("private", "youtube"))
+        self.assertTrue(b["publishAt"].endswith("Z"))
+        self.vid["status"] = {"privacyStatus": "public"}
+        self.assertIn("yalnız özel", self.y.video_tool("schedule", when="2099-01-01 10:00"))
+
+    def test_gorunurluk_public_ayri_aractan(self):
+        self.assertIn("yt_yayinla", self.y.video_tool("visibility", visibility="public"))
+        self.y.video_tool("visibility", visibility="unlisted")
+        self.assertIn("liste dışı", self.ok())
+
+    def test_yayinla_numarayla(self):
+        self.assertIn("HERKESE AÇIK", yk.publish_tool(number=1))
+        self.assertEqual(self.sent, [])
+
+    def test_kapak_2mb_altina_iner(self):
+        import numpy as np
+        from PIL import Image
+        f = os.path.join(TMP, "kapak.png")
+        Image.fromarray(np.random.default_rng(1).integers(0, 255, (1500, 1500, 3), dtype=np.uint8)).save(f)
+        self.y.video_tool("cover", image=f)
+        self.assertIn("Kapak yüklendi", self.ok())
+        self.assertLessEqual(len(self.sent[0][2]), 2_000_000)
+        self.assertIn("bulunamadı", self.y.video_tool("cover", image="yok.png"))
+
+    def test_liste_ekleme_ve_yorum_gizleme(self):
+        self.assertIn("GTA", self.y.playlist_tool("list"))
+        self.y.playlist_tool("add", "gta", number=1)
+        self.assertIn("eklendi", self.ok())
+        yk._last_comments[:] = [{"id": "c1", "author": "x"}]
+        self.y.moderate_tool(1)
+        self.assertIn("incelemeye", self.ok())
+        self.assertIn("heldForReview", self.sent[-1][1])
+
+    def test_dar_izinle_yazilamaz_ve_hepsi_siki_onayli(self):
+        self.connected("okuma")
+        for r in (self.y.video_tool("edit", title="x"), self.y.delete_tool(number=1), self.y.playlist_tool("create", "a"), self.y.moderate_tool(1)):
+            self.assertIn("'tam' izni", r)
+        self.assertLessEqual(set(self.y.HANDLERS), onay.STRICT)
+
+    def test_indirilenlerdeki_istemci_bulunur(self):
+        d = tempfile.mkdtemp(dir=TMP)
+        os.replace(client_file(), os.path.join(d, "client_secret_1.json"))
+        yk._save({})
+        with mock.patch.dict(os.environ, {"JARVIS_YT_INDIRILENLER": d}), mock.patch.object(yk, "_connect_job", lambda *a: None):
+            self.assertIn("izin ekranı", yk.connect("tam"))
+        self.assertTrue(yk.has_client())
+
+    def test_kilitli_gorsel_yeni_taslagi_engellemez(self):
+        import yt_kurulum as kur
+        with mock.patch.dict(os.environ, {"JARVIS_YT_KURULUM": tempfile.mkdtemp(dir=TMP)}):
+            a = kur.prepare("Bir")
+            with open(a["avatar"], "rb"), open(a["banner"], "rb"):      # Windows'ta acik dosya silinemez/ezilemez
+                b = kur.prepare("İki")
+            self.assertNotEqual(a["avatar"], b["avatar"])
+            self.assertTrue(os.path.exists(b["avatar"]))
 
 
 class Kapak(unittest.TestCase):

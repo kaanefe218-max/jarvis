@@ -22,7 +22,8 @@ from google.genai import types  # noqa: E402
 from studio.pipeline import STUDIO  # noqa: E402
 
 TEXT = "--metin" in sys.argv
-NAMES = {d["name"] for d in yk.DECLARATIONS} | {"studio_yt", "studio_yt_open", "confirm_action"}
+import yt_yonet  # noqa: E402
+NAMES = {d["name"] for d in yk.DECLARATIONS + yt_yonet.DECLARATIONS} | {"studio_yt", "studio_yt_open", "confirm_action"}
 
 
 class Live(cs.Live):

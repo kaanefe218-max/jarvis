@@ -101,10 +101,17 @@ def prepare(name: str, handle: str = "", description: str = "", tagline: str = "
     d = out_dir()
     d.mkdir(parents=True, exist_ok=True)
     tagline = (tagline or "").strip()[:80]
-    info = banner(name, tagline, d / "banner.jpg", color(accent))
-    avatar(name, d / "profil.png", color(accent))
-    k = {"name": name, "handle": "@" + h if len(h) >= 3 else "", "description": (description or "").strip()[:1000], "banner": str(d / "banner.jpg"),
-         "avatar": str(d / "profil.png"), "font": info["size"],
+    for f in (*d.glob("banner*.jpg"), *d.glob("profil*.png")):   # goruntuleyicide acik dosya kilitli olabilir: her taslak yeni ad alir
+        try:
+            f.unlink()
+        except OSError:
+            pass
+    v = time.strftime("%H%M%S") + f"{time.time_ns() // 1000 % 1000000:06d}"
+    bp, ap = d / f"banner_{v}.jpg", d / f"profil_{v}.png"
+    info = banner(name, tagline, bp, color(accent))
+    avatar(name, ap, color(accent))
+    k = {"name": name, "handle": "@" + h if len(h) >= 3 else "", "description": (description or "").strip()[:1000], "banner": str(bp),
+         "avatar": str(ap), "font": info["size"],
          "tagline": tagline, "accent": accent}
     old = load()
     for key in ("brief", "names"):                       # anlatim ve ad secenekleri ad degisince kaybolmasin
@@ -233,7 +240,7 @@ def create(step: str = "start") -> str:
             os.startfile(str(out_dir()))  # type: ignore[attr-defined]
         except OSError:
             return "Klasör açılamadı."
-        return "Profil resmi ve banner'ın klasörünü açtım; resmi sayfada profil.png dosyasını seç."
+        return "Profil resmi ve banner'ın klasörünü açtım; resmi sayfada adı 'profil' ile başlayan dosyayı seç."
     if step in ("handle", "description", "name"):
         field, label = STEPS[step]
         v = k.get(field, "").lstrip("@") if field == "handle" else k.get(field, "")

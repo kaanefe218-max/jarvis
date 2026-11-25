@@ -1,6 +1,6 @@
 """Kendi YouTube kanalin icin: salt okunur analitik (A), ONAYLI ozel taslak yukleme (B), altyazi yukleme (C).
 
-Ilke: JARVIS yayin yapmaz, yorum yazmaz, silmez, kanal ayari degistirmez. Yukleme HER ZAMAN `private` (yalniz sen gorursun; yayina sen
+Ilke: her yazma DUYULAN kullanici onayi ister (yazma islemlerinin bir kismi yt_yonet.py'de). Yukleme HER ZAMAN `private` (yalniz sen gorursun; yayina sen
 alirsin) ve her yukleme/altyazi ONCE sesli/yazili onay ister (`onay.request`). Dis bagimlilik YOK (yalniz standart kutuphane).
 Giris: Google OAuth (masaustu istemcisi, PKCE, 127.0.0.1 donus adresi). Istemci kimligi + yenileme jetonu Windows DPAPI ile sifreli
 `%APPDATA%\\JARVIS Temiz\\youtube_kanal.dpapi` dosyasinda; kayda/mesaja/yedege YAZILMAZ. Izin seviyeleri:
@@ -278,13 +278,25 @@ def _connect_job(lvl: str, wait_s: float, open_browser: bool) -> None:
     _conn.update(state="tamam", detail=f"Bağlandı (izin seviyesi: {real}).{name}")
 
 
+def find_secret() -> str:
+    """Kullanici 'bagla' dediginde Indirilenler'deki en yeni client_secret*.json (icerik yalniz sifreli depoya gider)."""
+    d = Path(os.environ.get("JARVIS_YT_INDIRILENLER") or (Path.home() / "Downloads"))
+    try:
+        fs = sorted(d.glob("client_secret*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        return ""
+    return str(fs[0]) if fs else ""
+
+
 def connect(lvl: str = "okuma", wait_s: float = 240.0, open_browser: bool = True, block: bool = False) -> str:
     lvl = (lvl or "okuma").lower()
     if lvl not in LEVELS:
         return "İzin seviyesi okuma, yukleme ya da tam olmalı."
+    if not has_client() and find_secret():
+        import_client(find_secret())
     if not has_client():
         return ("Önce Google Cloud'da bir 'Masaüstü uygulaması' OAuth istemcisi oluşturup client_secret.json dosyasını indir; "
-                "dosya yolunu söyle (yt_baglan client_secret_path).")
+                "İndirilenler klasöründe kalsın, sonra yine 'kanalımı bağla' de.")
     if _conn["state"] == "bekliyor":
         return "Google izin ekranı zaten açık; orada onay vermeni bekliyorum."
     t = threading.Thread(target=_connect_job, args=(lvl, wait_s, open_browser), daemon=True, name="yt-oauth")
@@ -314,7 +326,7 @@ def status() -> str:
         ch = _load().get("channel") or {}
         parts.append(f"YouTube bağlı (kanal: {ch.get('title') or 'henüz okunmadı'}, izin: {lv}). " + {"okuma": "Yalnız analitik okunur.",
                                                          "yukleme": "Onayınla özel taslak yüklenebilir.",
-                                                         "tam": "Onayınla özel taslak ve altyazı yüklenebilir."}[lv])
+                                                         "tam": "Onayınla yükleme, yayın, düzenleme, planlama, kapak, liste, yorum ve kanal ayarı yapılabilir."}[lv])
     elif has_client():
         parts.append("İstemci kimliği kayıtlı ama YouTube'a bağlı değil (yt_baglan).")
     else:
@@ -1020,11 +1032,17 @@ def reply_tool(number: int = 0, text: str = "", comment_id: str = "", confirmed:
     return "Cevap gönderildi." if st == 200 else "Cevap gönderilemedi: " + _api_error(st, b)
 
 
-def publish_tool(video_id: str = "", confirmed: bool = False, **_) -> str:
+def publish_tool(video_id: str = "", number: int = 0, confirmed: bool = False, **_) -> str:
     """Herkese acik yayin: yuklemeden AYRI onay."""
     err = _need("tam")
     if err:
         return err
+    if not video_id and number:
+        import yt_yonet
+        got, err = yt_yonet.resolve("", number)
+        if err:
+            return err
+        video_id = got["id"]
     if not re.fullmatch(r"[A-Za-z0-9_-]{6,20}", video_id or ""):
         return "Hangi video? Kimliğini ya da önce yüklenen videoyu söyle."
     r = _get("videos", {"part": "status,snippet", "id": video_id})
@@ -1128,7 +1146,7 @@ EK_DECLARATIONS = [
     {"name": "yt_oneri", "description": "'Bu hafta ne çekelim?', 'ne video çekelim' denince: kanal verisi + YouTube örnekleri + eldeki çekimlerden üç konu önerir.",
      "parameters": {"type": "OBJECT", "properties": {}}},
     {"name": "yt_yayinla", "description": "Yüklenmiş videoyu HERKESE AÇIK yapar (ayrı onay ister). Yalnız kullanıcı açıkça yayınla deyince.",
-     "parameters": {"type": "OBJECT", "properties": {"video_id": _S}, "required": ["video_id"]}},
+     "parameters": {"type": "OBJECT", "properties": {"video_id": _S, "number": {"type": "INTEGER", "description": "kanaldaki sıra (en yeni=1)"}}}},
     {"name": "yt_panel", "description": "YouTube kanal panelini açar (bağlan, yayınlar, yorumlar, kurulum).", "parameters": {"type": "OBJECT", "properties": {}}},
     {"name": "yt_kanal_kur", "description": "Kullanıcı açmak istediği YouTube kanalını ANLATINCA çağır: ad seçenekleri, açıklama, slogan, profil ve banner taslağı hazırlar "
      "(hesapta bir şey yapmaz). Yalnız kanal açma/kurma/yenileme istenince; kanalın konusu hiç söylenmediyse önce tek soruyla konusunu sor.",
@@ -1175,7 +1193,7 @@ DECLARATIONS = [
      "parameters": {"type": "OBJECT", "properties": {}}},
     {"name": "yt_baglan",
      "description": ("Kendi YouTube kanalını bağlar (Google izin ekranı açılır, girişi kullanıcı yapar). level: okuma (analitik), yukleme "
-                     "(+özel taslak yükleme), tam (+altyazı). İlk kurulumda client_secret_path (Google Cloud OAuth masaüstü istemcisi). "
+                     "(+özel taslak yükleme), tam (kanal yönetimi: yayın, düzenleme, yorum...). Kullanıcı 'kanalımı yönet / tam erişim' derse tam. İlk kurulumda client_secret_path (Google Cloud OAuth masaüstü istemcisi). "
                      "Yalnız kullanıcı isteyince; sohbette ASLA."),
      "parameters": {"type": "OBJECT", "properties": {
          "level": {"type": "STRING", "description": "okuma | yukleme | tam"},

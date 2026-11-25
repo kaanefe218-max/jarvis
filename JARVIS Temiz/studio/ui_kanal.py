@@ -50,6 +50,7 @@ class KanalWindow:
         r = tk.Frame(w, bg=BG)
         r.pack(fill="x", padx=16)
         self._btn(r, "connect", "YouTube Kanalını Bağla", self.connect)
+        self._btn(r, "full", "Tam erişimle bağla", self.connect_full)
         self._btn(r, "secret", "client_secret.json seç…", self.secret)
         self._btn(r, "videos", "Yayınlar", lambda: self.job(lambda: yk.videos(12), self.show_videos))
         self._btn(r, "best", "Bu ayın en iyisi", lambda: self.job(yk.best_text, self.show_text))
@@ -202,6 +203,11 @@ class KanalWindow:
                                                        parent=self.win):
             webbrowser.open("https://console.cloud.google.com/apis/credentials")
         self.state.set(yk.connect("okuma"))             # once yalniz okuma; yukleme/cevap izni gerektiginde istenir
+
+    def connect_full(self):
+        if messagebox.askyesno("YouTube", "JARVIS kanalında yükleme, düzenleme, yorum ve ayar değişikliği yapabilsin mi? Google izni sen verirsin; her değişiklik ayrıca onay ister.",
+                               parent=self.win):
+            self.state.set(yk.connect("tam"))
 
     def open_studio(self):
         ch = yk._load().get("channel") or {}

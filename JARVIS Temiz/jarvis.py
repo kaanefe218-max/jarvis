@@ -39,6 +39,7 @@ except Exception:  # noqa: BLE001 - hafiza modulu bozuksa JARVIS yine acilir (ha
         def turn_end(*a, **k):
             return None
 import kamera
+import kulak
 import konum
 import sesler
 import yanki
@@ -455,10 +456,22 @@ class Core:
         self.session = None      # aktif Gemini oturumu (sesli selamlama icin)
         self._loop = None        # asyncio dongusu (arayuzden oturuma is gondermek icin)
         self.renew_request = False   # panelden "yeni sohbet": oturum bir sonraki turda temiz acilir
+        self.kulak = kulak.Kulak()   # oturum kullaniciyi hic duymuyorsa yeniletir
         self.silence_until = 0.0     # panelden "konusmayi durdur": gelen ses bu ana kadar calinmaz
 
     def emit(self, kind: str, value=None) -> None:
         self.events.put((kind, value))
+        if kind == "text" and value and value[0] == "user":
+            self.kulak.heard()
+        # Teshis izi: "cevap vermiyor" denince hangi halkada kaldigi gorulsun. Konusma ICERIGI yazilmaz.
+        if kind == "status" and value != getattr(self, "_iz_durum", None):
+            self._iz_durum = value
+            log.info("durum: %s", value)
+        elif kind == "text" and value and value[0] in ("user", "jarvis") and getattr(self, "_iz_kim", None) != value[0]:
+            self._iz_kim = value[0]
+            log.info("konusma: %s", "kullanici duyuldu" if value[0] == "user" else "jarvis cevapladi")
+        elif kind == "turn_end":
+            self._iz_kim = None
 
     def crypto_lookup(self, coins: str = "") -> str:
         """Kripto verisini ceker, panelde sekmeler halinde acar; yorum yapmaz."""
@@ -675,6 +688,8 @@ class Core:
     # ---- main loop
     def run(self, key: str) -> None:
         self.key = key
+        if getattr(self, "_kulak_is", None) is None or not self._kulak_is.is_alive():
+            self._kulak_is = kulak.watch(self)
         araclar.warm_up()
         import notlar
         notlar.set_notifier(self.say_text)   # zamanlayici/hatirlaticilar sesli soylensin
