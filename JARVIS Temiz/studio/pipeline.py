@@ -621,6 +621,12 @@ class Studio:
                     self.opener()
                 except Exception:  # noqa: BLE001
                     log.exception("studio penceresi acilamadi")
+            try:                                          # yayin paketi (baslik/aciklama/kredi/kapak/beyan) hazirlanir; HICBIR SEY yuklenmez
+                import yt_yayin
+                yt_yayin.prepare(pid, out)
+                return res["message"] + " Önizlemeyi izle; 'videoyu aç' dersen sesli açarım. Sonra yayın bilgilerini gösterip soracağım."
+            except Exception:  # noqa: BLE001
+                log.exception("yayin paketi hazirlanamadi")
             return res["message"]
         r = self._run(job, "Günün videosu", f"{topic_text} · {time.strftime('%Y-%m-%d')}")
         return r or (f"{proje.title(self.pid)} kanalı için bugünkü video işini başlattım. Konu {topic_text}. YouTube'daki yayınları ve tepkileri tarayıp "

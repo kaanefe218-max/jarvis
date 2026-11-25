@@ -52,6 +52,7 @@ class Player:
         self.playing = False
         self.photo = None
         self.job = None
+        self.on_loop = None       # video bir kez sonuna kadar oynadi (yayin akisi: "izledikten sonra")
         self.crop = None          # (x0, x1) kaynak genisliginin orani: Shorts'a girecek alan cercevesi
 
     def _frame_to_photo(self, bgr):
@@ -109,6 +110,8 @@ class Player:
         ok, fr = self.cap.read()
         pos = self.cap.get(cv2.CAP_PROP_POS_MSEC) / 1000.0
         if not ok or pos > self.t1:
+            if self.on_loop:
+                self.on_loop(self.path)
             self.cap.set(cv2.CAP_PROP_POS_MSEC, self.t0 * 1000)
             ok, fr = self.cap.read()
             if not ok:
@@ -160,10 +163,28 @@ class StudioWindow(BesMixin, RestoreMixin):
         self.rvars: dict[int, dict] = {}
         self.found_vars: dict[int, tk.BooleanVar] = {}
         self.player: Optional[Player] = None
+        self._yayin_seen = 0 if self._yayin_open() else self._yayin_ver()
         self._style()
         self._build()
         self._load_settings()
         self.win.after(200, self._poll)
+
+    @staticmethod
+    def _yayin_ver() -> int:
+        try:
+            import yt_yayin
+            return yt_yayin.VER["show"]
+        except Exception:  # noqa: BLE001
+            return 0
+
+    @staticmethod
+    def _yayin_open() -> bool:
+        """Pencere, onay ekrani istendigi icin mi aciliyor?"""
+        try:
+            import yt_yayin
+            return yt_yayin.VER["show"] > 0 and yt_yayin.current().get("state") == "onay"
+        except Exception:  # noqa: BLE001
+            return False
 
     # ------------------------------------------------------------------ stil / yapi
     def _style(self) -> None:
@@ -644,6 +665,18 @@ class StudioWindow(BesMixin, RestoreMixin):
 
     # ------------------------------------------------------------------ durum dongusu
     def _poll(self) -> None:
+        """Pencere dongusu: tek bir hata (bozuk kayit vb.) donguyu DURDURMAZ; yoksa yayin onay ekrani hic acilmazdi."""
+        try:
+            self._poll_body()
+        except tk.TclError:
+            return
+        except Exception:  # noqa: BLE001
+            if not getattr(self, "_poll_err", False):
+                self._poll_err = True
+                log.exception("studio penceresi dongusu")
+        self.win.after(250, self._poll)
+
+    def _poll_body(self) -> None:
         try:                                            # sesli "YouTube panelini ac"
             import yt_kanal
             n = yt_kanal.PANEL_REQUEST["n"]
@@ -653,6 +686,7 @@ class StudioWindow(BesMixin, RestoreMixin):
         except Exception:  # noqa: BLE001
             log.exception("kanal paneli acilamadi")
         self.channel_bar.refresh()
+        self._poll_yayin()
         if self.studio.ui_mode:                               # sesli komut: ilgili mod bir kez acilir
             m, self.studio.ui_mode = self.studio.ui_mode, ""
             if self._mode() != m:
@@ -704,8 +738,30 @@ class StudioWindow(BesMixin, RestoreMixin):
                 if st.video and not self.src.get():
                     self.src.set(st.video)
         except tk.TclError:
-            return
-        self.win.after(250, self._poll)
+            raise
+
+    def _poll_yayin(self) -> None:
+        """Yayin onay ekrani istendiyse acilir; onizleme bir kez bitince 'izlendi' bildirilir (soru is parcaciginda)."""
+        try:
+            import yt_yayin
+            if self.player is not None and self.player.on_loop is None:
+                self.player.on_loop = self._watched
+            if yt_yayin.VER["show"] != self._yayin_seen:
+                self._yayin_seen = yt_yayin.VER["show"]
+                from . import ui_yayin
+                ui_yayin.open_window(self.win)
+        except tk.TclError:
+            raise
+        except Exception:  # noqa: BLE001
+            log.exception("yayin ekrani")
+
+    def _watched(self, path: str) -> None:
+        import threading
+        import proje
+        import yt_yayin
+        p = yt_yayin.current()
+        if p.get("state") == "onizleme" and p.get("file") == path:
+            threading.Thread(target=yt_yayin.watched, args=(proje.active(), path), daemon=True).start()
 
     def close(self) -> None:
         try:

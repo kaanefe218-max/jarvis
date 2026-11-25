@@ -14,7 +14,7 @@ _lock = threading.Lock()
 _pending: dict | None = None
 _heard = ""                    # bekleyen istekten SONRA kullanicinin soyledikleri (Core transkripti -> bellek.note)
 # Bu araclarda modelin "onaylandi" demesi yetmez: kullanicinin onay kelimesi gercekten duyulmus olmali.
-STRICT = {"yt_yukle", "yt_yayinla", "yt_altyazi_yukle", "yt_yorum_cevapla", "yt_kanal_uygula", "yt_video_yonet", "yt_video_sil", "yt_liste", "yt_yorum_yonet", "yt_studio"}
+STRICT = {"yt_yukle", "yt_yayinla", "yt_altyazi_yukle", "yt_yorum_cevapla", "yt_kanal_uygula", "yt_video_yonet", "yt_video_sil", "yt_liste", "yt_yorum_yonet", "yt_studio", "yt_yayin"}
 # Kalici silmede siradan "evet" yetmez: bu kelime de duyulmus olmali.
 PHRASE = {"yt_video_sil": re.compile(r"\bsil(elim|ebilirsin|iyorum|meyi|inmesini|insin|in)?\b", re.I)}
 _YES = re.compile(r"\b(evet|onaylıyorum|onayla|onay|tamam|olur|aynen|tabii|tabi|kabul|hadi)\b", re.I)
@@ -44,6 +44,19 @@ def _user_said_yes(need=None) -> bool:
         time.sleep(0.1)
 
 
+def _decide() -> str:
+    """Yayin onayi: hangi islemin onaylandigi ('public'/'private') kullanicinin DUYULAN sozunden okunur; 'evet/tamam/beğendim' yetmez."""
+    import yt_yayin
+    end = time.monotonic() + WAIT_S
+    while True:
+        with _lock:
+            t = _heard
+        d = yt_yayin.decision(t)
+        if d or time.monotonic() >= end:
+            return d
+        time.sleep(0.1)
+
+
 def request(tool: str, args: dict, question: str) -> str:
     global _pending, _heard
     pend = {"tool": tool, "args": dict(args or {})}
@@ -66,7 +79,14 @@ def confirm(yes: bool = False, **_) -> str:
     with _lock:
         strict = bool(_pending and _pending["tool"] in STRICT)
         need = PHRASE.get(_pending["tool"]) if _pending else None
-    if yes and strict and not _user_said_yes(need):
+        tool = _pending["tool"] if _pending else ""
+    decided = ""
+    if yes and tool == "yt_yayin":
+        import yt_yayin
+        decided = _decide()
+        if not decided:
+            return yt_yayin.NOT_HEARD
+    elif yes and strict and not _user_said_yes(need):
         return "Kullanıcının açık onayını duymadım; işlem YAPILMADI. Kullanıcıya sor, " + ("'evet, sil' demesini" if need else "'evet' demesini") + " bekle, sonra confirm_action çağır."
     with _lock:
         pending, _pending = _pending, None
@@ -77,10 +97,14 @@ def confirm(yes: bool = False, **_) -> str:
     if "kanal" in pending:
         import yt_kanal
         if yt_kanal.active_id() != pending["kanal"]:
+            if tool == "yt_yayin":
+                return yt_yayin.wrong_channel(yt_yayin.asked_package(pending["args"]))
             return "Onaydan sonra aktif kanal değişmiş; işlem YAPILMADI. Hangi kanal için olduğunu sor, sonra yeniden iste."
     import araclar
     args = dict(pending["args"])
     args["confirmed"] = True
+    if decided:
+        args["decision"] = decided
     fn = araclar.HANDLERS.get(pending["tool"])
     if fn is None:
         return "Bu işlem artık kullanılamıyor."

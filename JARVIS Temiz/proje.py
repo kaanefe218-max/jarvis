@@ -389,12 +389,14 @@ def uploads(cid: str) -> list[dict]:
     return _rd(folder(cid) / "gecmis" / "yuklemeler.json", [])
 
 
-def record_upload(cid: str, path: str, vid: str, ttl: str, privacy: str = "") -> None:
+def record_upload(cid: str, path: str, vid: str, ttl: str, privacy: str = "", **kw) -> None:
     if not valid(cid) or not get(cid):
         return
     with _lock:
+        old = next((u for u in uploads(cid) if u.get("id") == vid), {})
         ups = [u for u in uploads(cid) if u.get("id") != vid]
-        ups.append({"id": vid, "title": ttl, "file": str(path), "hash": file_hash(path), "at": time.strftime("%Y-%m-%d %H:%M"), "privacy": privacy})
+        ups.append({**old, "id": vid, "title": ttl, "file": str(path), "hash": file_hash(path), "at": old.get("at") or time.strftime("%Y-%m-%d %H:%M"), "privacy": privacy,
+                    **{k: v for k, v in kw.items() if v not in ("", None)}, "checked": time.strftime("%Y-%m-%d %H:%M")})
         _wr(folder(cid) / "gecmis" / "yuklemeler.json", ups)
 
 
@@ -455,6 +457,14 @@ def status_text(cid: str) -> str:
     return " ".join(parts)
 
 
+def _yayin_line(cid: str) -> str:
+    try:
+        import yt_yayin
+        return yt_yayin.prompt_line(cid)
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def prompt_line() -> str:
     """Sistem talimatina eklenen tek satir (baglanti aninda)."""
     try:
@@ -464,7 +474,7 @@ def prompt_line() -> str:
         ps = all_projects()
         d = get(cid)
         return (f"\nYOUTUBE PROJELERI: {', '.join(p['title'] for p in ps)}. Aktif: {d.get('title')}"
-                + (f" (konu: {d['topic'][:80]})" if d.get("topic") else "") + ". 'Bu kanal' aktif projedir; guncel durum icin arac cagir.\n")
+                + (f" (konu: {d['topic'][:80]})" if d.get("topic") else "") + ". 'Bu kanal' aktif projedir; guncel durum icin arac cagir." + _yayin_line(cid) + "\n")
     except Exception as exc:  # noqa: BLE001
         log.info("proje satiri yok: %s", type(exc).__name__)
         return ""

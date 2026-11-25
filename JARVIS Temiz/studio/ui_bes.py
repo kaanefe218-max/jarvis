@@ -62,7 +62,7 @@ class BesMixin:
 
     def _bes_refresh_sources(self) -> None:
         us = kaynak.usable()
-        self.bv_src.set("\n".join(f"• {e['title'][:34]} — {e['license'][:34]}" for e in us[:6]) or "Henüz yok. Kendi videolarını ekle ya da CC BY referansı onayla.")
+        self.bv_src.set("\n".join(f"• {e['title'][:34]} — {e.get('license', '')[:34]}" for e in us[:6]) or "Henüz yok. Kendi videolarını ekle ya da CC BY referansı onayla.")
 
     def _bes_add_files(self) -> None:
         ps = filedialog.askopenfilenames(parent=self.win, title="Kendi videoların (kullanım hakkı sende olanlar)",
@@ -209,6 +209,17 @@ class BesMixin:
             self._link(self.src_box, g["link"], PANEL)
         else:
             self._label(self.src_box, "Kaynak: kendi kaydın · " + s["sources"][0]["title"][:40], 8, DIM).pack(anchor="w")
+        self._button(self.src_box, "Yayın ekranı (onay gerekir)", self._yayin_screen).pack(fill="x", pady=(8, 0))
+
+    def _yayin_screen(self) -> None:
+        import threading
+        import yt_yayin
+        if not yt_yayin.current():
+            self.stage.set("Bu video için yayın paketi yok.")
+            return
+        threading.Thread(target=lambda: yt_yayin.tool("like"), daemon=True).start()
+        from . import ui_yayin
+        ui_yayin.open_window(self.win)
 
     def _bes_card(self, s: dict) -> None:
         from .ui import CYAN, DIM, F, GOLD, GOOD, BAD, LINE, PANEL, PANEL2, TEXT

@@ -50,6 +50,36 @@ def make(video: Path, out: Path, n: int = 14) -> Optional[float]:
     return round(best[1], 2)
 
 
+def candidates(video: Path, folder: Path, until: float = 0.0, n: int = 3) -> list[str]:
+    """Kapak adaylari: zirveden once (until>0), birbirinden ayri en iyi n kare; ilk ve son 0,3 sn haric. JPEG yollari (iyiden kotuye)."""
+    cap = cv2.VideoCapture(str(video))
+    got = []
+    try:
+        fps, total = cap.get(cv2.CAP_PROP_FPS) or 30, int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        dur = total / fps
+        end = min(dur - 0.3, until - 0.5 if until > 1.5 else dur - 0.3)
+        for k in range(16):
+            t = 0.3 + (end - 0.3) * k / 15
+            cap.set(cv2.CAP_PROP_POS_FRAMES, int(t * fps))
+            ok, a = cap.read()
+            if ok:
+                got.append((quality(cv2.cvtColor(cv2.resize(a, (180, 320)), cv2.COLOR_BGR2GRAY)), t, a))
+    finally:
+        cap.release()
+    out, used = [], []
+    for q, t, a in sorted(got, key=lambda x: -x[0]):
+        if all(abs(t - u) >= max(0.6, (end - 0.3) / 6) for u in used):
+            ok, buf = cv2.imencode(".jpg", a, [cv2.IMWRITE_JPEG_QUALITY, 92])
+            if ok:
+                f = folder / f"{video.stem}_kapak{len(out) + 1}.jpg"
+                f.write_bytes(buf.tobytes())
+                out.append(str(f))
+                used.append(t)
+        if len(out) >= n:
+            break
+    return out
+
+
 def description(title: str, source: dict, tags: list[str]) -> str:
     """Ingilizce aciklama + zorunlu atif. Icerik hakkinda dogrulanmamis iddia eklenmez."""
     att = source.get("attribution") or ""

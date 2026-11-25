@@ -52,6 +52,7 @@ haber = _optional("haber")                 # haber basliklari + doviz kurlari (s
 ozet = _optional("ozet")                   # gunluk ozet (mevcut salt-okunur araclari toplar)
 viral = _optional("viral")                 # viral kisa video analizi (internet arastirmasi + oyun kitabi), salt okunur
 yt_kanal = _optional("yt_kanal")           # kendi YouTube kanalin: salt okunur analitik + ONAYLI ozel taslak yukleme/altyazi (OAuth, DPAPI)
+yt_yayin = _optional("yt_yayin")           # gunun videosunu onayli yayinlama (STRICT: duyulan 'onaylıyorum, yayınla' / 'özel yükle')
 yt_yonet = _optional("yt_yonet")           # kanal yazma islemleri (duzenle/planla/kapak/liste/sil): hepsi STRICT onayli
 proje = _optional("proje")                 # her YouTube kanali ayri yerel proje (sabit kanal kimligi)
 yt_envanter = _optional("yt_envanter")     # gercek envanter + yerel taslak karsilastirma + kanal gorselleri
@@ -382,7 +383,7 @@ DECLARATIONS += shorts.DECLARATIONS
 HANDLERS = {"open_app": open_app, "open_website": open_website, "open_map": open_map,
             **hafiza.HANDLERS, **reels.HANDLERS, **hava.HANDLERS, **notlar.HANDLERS,
             **sistem.HANDLERS, **shorts.HANDLERS, "confirm_action": onay.confirm}
-for _m in (studio_voice, bellek, pc, panel_arac, haber, ozet, finans, viral, yt_kanal, yt_yonet, proje, yt_envanter, yt_ekran):      # opsiyonel moduller yuklenebildiyse eklenir
+for _m in (studio_voice, bellek, pc, panel_arac, haber, ozet, finans, viral, yt_kanal, yt_yonet, yt_yayin, proje, yt_envanter, yt_ekran):      # opsiyonel moduller yuklenebildiyse eklenir
     if _m is not None:
         DECLARATIONS += _m.DECLARATIONS
         HANDLERS.update(_m.HANDLERS)

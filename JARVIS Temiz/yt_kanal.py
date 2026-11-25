@@ -723,18 +723,18 @@ def verify_video(vid: str) -> dict:
 _uploading = threading.Lock()
 
 
-def upload_private(path: str, title: str, description: str = "", tags: Optional[list] = None, token: str = "") -> dict:
+def upload_private(path: str, title: str, description: str = "", tags: Optional[list] = None, token: str = "", extra: Optional[dict] = None) -> dict:
     """Kurtarilabilir, TEKRARSIZ yukleme. Ayni dosya ayni kanala bir kez yuklenir; yarida kalan oturum kaldigi yerden surer."""
     if not _uploading.acquire(blocking=False):
         return {"error": "Şu an başka bir yükleme sürüyor."}
     try:
-        return _upload_once(path, title, description, tags, token)
+        return _upload_once(path, title, description, tags, token, extra)
     finally:
         _uploading.release()
 
 
-def _upload_once(path: str, title: str, description: str, tags: Optional[list], token: str) -> dict:
-    """privacyStatus SABIT 'private' (parametre degil). Dondurur {'id','url',...} ya da {'error'}."""
+def _upload_once(path: str, title: str, description: str, tags: Optional[list], token: str, extra: Optional[dict] = None) -> dict:
+    """privacyStatus SABIT 'private' (parametre degil; herkese acma ayri adim). extra: kategori, dil ve icerik beyanlari (yt_yayin). Dondurur {'id','url',...} ya da {'error'}."""
     tok = token or _access_token()
     if not tok:
         return {"error": "Google oturumu yok/yenilenemedi; yt_baglan ile yeniden bağlan."}
@@ -763,26 +763,37 @@ def _upload_once(path: str, title: str, description: str, tags: Optional[list], 
     meta = {"snippet": {"title": _clean(title, 100) or p.stem[:100], "description": (description or "")[:4900], "categoryId": "22",
                         "tags": [_clean(t, 30) for t in (tags or []) if _clean(t, 30)][:15]},
             "status": {"privacyStatus": "private", "selfDeclaredMadeForKids": False, "embeddable": True}}
+    if extra:
+        meta["snippet"].update(categoryId=extra["categoryId"], defaultLanguage=extra["defaultLanguage"])
+        meta["status"].update(selfDeclaredMadeForKids=extra["kids"], containsSyntheticMedia=extra["synthetic"])
+        meta["paidProductPlacementDetails"] = {"hasPaidProductPlacement": extra["paid"]}        # 2026-11-16: artik varsayilan degil, acikca gonderilmeli
+    note = ""
     ctype = mimetypes.guess_type(str(p))[0] or "video/mp4"
     if not loc:
         r = _start_session(tok, meta, size, ctype)
+        if r.get("error") and r.get("status") == 400 and "paidProductPlacementDetails" in meta and not extra["paid"]:
+            meta.pop("paidProductPlacementDetails")             # YouTube bu alani kabul etmediyse ('hayir' zaten varsayilan durum) onsuz dene, kullaniciya soyle
+            note = "Ücretli tanıtım beyanı API'den kabul edilmedi; gerekiyorsa Studio'dan işaretle."
+            r = _start_session(tok, meta, size, ctype)
         if r.get("error"):
             return r
         loc, sent = r["loc"], 0
         _job_set(key, loc=loc, title=meta["snippet"]["title"], t=time.time(), path=str(p))
-    return _send_chunks(p, loc, sent, size, ctype, key)
+    r = _send_chunks(p, loc, sent, size, ctype, key)
+    return {**r, "note": note} if note else r
 
 
 def _start_session(tok: str, meta: dict, size: int, ctype: str) -> dict:
+    parts = "snippet,status" + (",paidProductPlacementDetails" if "paidProductPlacementDetails" in meta else "")
     try:
-        st, hd, body = _http("POST", "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status",
+        st, hd, body = _http("POST", "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=" + parts,
                              _auth(tok, {"Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Length": str(size),
                                          "X-Upload-Content-Type": ctype}), json.dumps(meta).encode("utf-8"))
     except Exception as exc:  # noqa: BLE001
         return {"error": "YouTube'a ulaşılamadı: " + type(exc).__name__}
     loc = next((v for k, v in hd.items() if k.lower() == "location"), "")
     if st != 200 or not loc or not _host_ok(loc):
-        return {"error": _api_error(st, body)}
+        return {"error": _api_error(st, body), "status": st}
     return {"loc": loc}
 
 

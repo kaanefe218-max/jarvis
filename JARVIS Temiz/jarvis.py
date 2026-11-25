@@ -165,6 +165,10 @@ KANAL_KURALI = (" KANAL KURALI: Profil fotografi/banner/kapak sorulursa yt_gorse
                 "make_reels DEGIL, konu SORMADAN kanal_uret cagir (sayi soylenmediyse count verme). Kanal bilgisini hafizadan soyleme, her seferinde araci cagir. Yuklenmis ile herkese acik ayri seylerdir. "
                 "Arac 'dogrulanamadi' derse oyle soyle.")
 SYSTEM_PROMPT += KANAL_KURALI
+YAYIN_KURALI = (" YAYIN KURALI: Hazir gunun videosu icin yalniz yt_yayin kullan (yt_yukle/yt_yayinla DEGIL). 'Videoyu ac' -> yt_yayin open (hangisi diye sorma). 'Begendim', 'guzel olmus' -> yt_yayin like: "
+                "bu onay DEGILDIR, hicbir sey yuklenmez; aracin verdigi soruyu aynen sor ve bekle. YALNIZ kullanici 'onayliyorum, yayinla' derse publish, 'ozel yukle' derse private. "
+                "Baslik/aciklama/kapak degisikligi -> edit, sonra guncel bilgileri soyle ve yeniden sor. Yayinlandi demeyi yalniz arac dogruladiysa soyle; 'isleniyor' derse oyle soyle.")
+SYSTEM_PROMPT += YAYIN_KURALI
 REELS_RULE = (" REELS KURALI (kesin; 'kanal icin' ya da 'kanala' denmediyse): Kullanici reels, shorts ya da kisa video hazirlamani isterse ve konu soylemediyse KONU SORMA, "
               "oneri de sunma: make_reels aracini topic bos birakarak HEMEN cagir; konuyu JARVIS secer. Arac sonucunda hangi "
               "konuyu sectigini kisaca soyle. Kullanici 'sen sec' ya da 'fark etmez' derse de yine HEMEN make_reels cagir. "
