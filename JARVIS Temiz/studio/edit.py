@@ -32,7 +32,7 @@ ANCHOR = 0.38          # yuz merkezi, pencerenin ustten %38'inde
 
 @dataclass
 class EditOptions:
-    layout: str = "auto"        # auto | face | fit | fill
+    layout: str = "auto"        # auto | face | fit | fill | kare (1:1 oyun penceresi) | cam (ustte yayinci kamerasi, altta oyun)
     zoom: bool = True
     captions: bool = True
     caption_style: str = "vurgu"
@@ -281,7 +281,7 @@ def render_moment(video: Path, info: dict, moment: dict, out: Path, opts: EditOp
     ff = common.find_ffmpeg()
     W0, H0 = info["width"], info["height"]
     words = moment["words"]
-    keeps = plan_keeps(words, moment["s"], moment["e"], opts, moment.get("next_s"), info.get("duration", 1e9))
+    keeps = moment.get("keeps") or plan_keeps(words, moment["s"], moment["e"], opts, moment.get("next_s"), info.get("duration", 1e9))
     lens = [b - a for a, b in keeps]
     offs = np.concatenate([[0.0], np.cumsum(lens)])
     total = float(offs[-1])
@@ -323,8 +323,9 @@ def render_moment(video: Path, info: dict, moment: dict, out: Path, opts: EditOp
         zf[i] = cur if opts.zoom else 1.0
 
     # yuz takibi ve kadraj
-    path = build_path(track_faces(ff, video, keeps, W0, H0, check), total)   # dikey kaynakta da yuz takibi
     layout = opts.layout
+    path = None if layout in ("kare", "cam") else build_path(track_faces(ff, video, keeps, W0, H0, check), total)   # dikey kaynakta da yuz takibi
+    view = moment.get("view") or {}
     portrait = W0 < H0 * 0.8
     if layout == "auto":
         layout = "fill" if portrait else ("face" if path and path["presence"] >= 0.5 else "fit")
@@ -360,7 +361,9 @@ def render_moment(video: Path, info: dict, moment: dict, out: Path, opts: EditOp
     track = (captions.CaptionTrack(out_words, opts.caption_style, opts.upper, opts.lang)
              if opts.captions else None)
     title = _title_img(opts.title) if (opts.show_title and opts.title) else None
-    cap_y = {"face": 1470, "fit": 1410, "fill": 1430}[layout]
+    texts = [(a, b, _title_img(t)) for a, b, t in moment.get("texts") or []]
+    text_y = CAM_H + 24 if layout == "cam" else 150 if layout == "kare" else 70
+    cap_y = {"face": 1470, "fit": 1410, "fill": 1430, "kare": 1560, "cam": 1500}[layout]
     fi = 0
     last = None
     try:
@@ -370,8 +373,8 @@ def render_moment(video: Path, info: dict, moment: dict, out: Path, opts: EditOp
             for fr in decode(ff, video, a, b - a, W0, H0, FPS):
                 if got >= want:
                     break
-                canvas, face_box = _compose(cv2, fr, fi, layout, path, zf, z_base, W0, H0)
-                _overlays(canvas, fi / FPS, face_box, track, title, cap_y)
+                canvas, face_box = _compose(cv2, fr, fi, layout, path, zf, z_base, W0, H0, view)
+                _overlays(canvas, fi / FPS, face_box, track, title, cap_y, texts, text_y)
                 canvas = _fade(canvas, fi, n_out)
                 enc.stdin.write(canvas.tobytes())  # type: ignore[union-attr]
                 last = fr
@@ -382,8 +385,8 @@ def render_moment(video: Path, info: dict, moment: dict, out: Path, opts: EditOp
                     if on_progress:
                         on_progress(fi / max(1, n_out))
             while got < want and last is not None:      # eksik kare: sonuncuyu tekrarla
-                canvas, face_box = _compose(cv2, last, fi, layout, path, zf, z_base, W0, H0)
-                _overlays(canvas, fi / FPS, face_box, track, title, cap_y)
+                canvas, face_box = _compose(cv2, last, fi, layout, path, zf, z_base, W0, H0, view)
+                _overlays(canvas, fi / FPS, face_box, track, title, cap_y, texts, text_y)
                 canvas = _fade(canvas, fi, n_out)
                 enc.stdin.write(canvas.tobytes())  # type: ignore[union-attr]
                 got += 1
@@ -420,7 +423,7 @@ def re_sentence_start(out_words: list[dict], w: dict) -> bool:
 
 
 def _compose(cv2, fr: np.ndarray, i: int, layout: str, path: Optional[dict], zf: np.ndarray, z_base: float,
-             W0: int, H0: int):
+             W0: int, H0: int, view: Optional[dict] = None):
     """Tek kare -> 1080x1920 tuval; yuzun cikis koordinatlarini (x,y,w,h) da dondurur."""
     face_box = None
     i = min(i, len(zf) - 1)
@@ -431,6 +434,20 @@ def _compose(cv2, fr: np.ndarray, i: int, layout: str, path: Optional[dict], zf:
         y0 = (OH - fh) // 2 - 40
         bg[y0:y0 + fh] = fg
         return bg, None
+    if layout == "kare":                                  # oyun goruntusu: 1:1 pencere (yatay odak view['cx']), ust/alt bulanik
+        side = min(W0, H0)
+        x0 = int(np.clip((view or {}).get("cx", 0.5) * W0 - side / 2, 0, W0 - side))
+        canvas = _bg(cv2, fr)
+        canvas[SQ_TOP:SQ_TOP + OW] = cv2.resize(fr[(H0 - side) // 2:(H0 - side) // 2 + side, x0:x0 + side], (OW, OW), interpolation=cv2.INTER_AREA)
+        return canvas, None
+    if layout == "cam":                                   # ustte yayincinin kamerasi (tepki), altta oyun
+        bx, by, bw, bh = view["cam"]
+        canvas = np.empty((OH, OW, 3), np.uint8)
+        canvas[:CAM_H] = cv2.resize(fr[by:by + bh, bx:bx + bw], (OW, CAM_H), interpolation=cv2.INTER_CUBIC)
+        gw = int(min(W0, H0 * OW / (OH - CAM_H)))
+        x0 = int(np.clip(view.get("cx", 0.5) * W0 - gw / 2, 0, W0 - gw))
+        canvas[CAM_H:] = cv2.resize(fr[:, x0:x0 + gw], (OW, OH - CAM_H), interpolation=cv2.INTER_AREA)
+        return canvas, None
     ar = 0.8 if layout == "face" else 9 / 16
     crop_w = min(W0, (H0 * ar))
     z = z_base * zf[i]
@@ -458,6 +475,7 @@ def _compose(cv2, fr: np.ndarray, i: int, layout: str, path: Optional[dict], zf:
     return fg, face_box
 
 
+SQ_TOP, CAM_H = 380, 608      # 'kare' penceresinin ust kenari; 'cam' kamera seridinin yuksekligi
 FADE_N = 9      # son 0,3 sn: goruntu karariyor (sert kesilme hissini yumusatir)
 
 
@@ -479,7 +497,10 @@ def _bg(cv2, fr: np.ndarray) -> np.ndarray:
     return cv2.convertScaleAbs(bg, alpha=0.5)
 
 
-def _overlays(canvas: np.ndarray, t: float, face_box, track, title, cap_y: int) -> None:
+def _overlays(canvas: np.ndarray, t: float, face_box, track, title, cap_y: int, texts=(), text_y: int = 70) -> None:
+    for a, b, (rgb, al) in texts:                         # acilis merak cumlesi + baglam (zamani verilen yazilar)
+        if a <= t < b:
+            _blend(canvas, rgb, al, (OW - al.shape[1]) // 2, text_y, min(1.0, (t - a) / 0.2 + 0.25, (b - t) / 0.25))
     if title is not None and t < 3.2:
         k = 1.0 if t < 2.7 else max(0.0, (3.2 - t) / 0.5)
         k *= min(1.0, t / 0.25 + 0.2)

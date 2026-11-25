@@ -106,7 +106,7 @@ def studio_yt(topic: str = "", count: int = 0, get: str = "", **_) -> str:
 
 
 def kanal_uret(topic: str = "", count: int = 0, channel: str = "", **_) -> str:
-    """Aktif (ya da söylenen) kanal projesi için Shorts üretir; iş o kanalın kimliğine bağlanır."""
+    """Aktif (ya da söylenen) kanal projesi için: tek video (günün videosu, zirve ortada) ya da count>1 ise Shorts grubu. İş o kanalın kimliğine bağlanır."""
     import proje
     cid = proje.active()
     if channel:
@@ -119,10 +119,20 @@ def kanal_uret(topic: str = "", count: int = 0, channel: str = "", **_) -> str:
     d = proje.get(cid)
     t = (topic or "").strip() or d.get("topic", "")
     if not t:
+        from . import gunluk
+        t = gunluk.infer_topic(d)                        # kanal aciklamasinda acikca yaziyorsa (GTA 6) sorma, projeye yaz
+        if t:
+            proje.update(cid, topic=t, topic_from="kanal açıklaması")
+    if not t:
         return f"{d['title']} kanalının konusunu bilmiyorum. Kanalın konusu ne? (Cevabı yt_proje set ile kaydet, sonra tekrar kanal_uret çağır.)"
     if cid != proje.active():
         proje.switch(cid)
+    from . import bul
+    STUDIO.ui_mode = "bes"
     _open_ui()
+    if int(count or 0) <= 1 and not bul.restoration_topic(t):
+        STUDIO.opener = _open_ui
+        return STUDIO.daily_async(t)
     return STUDIO.bes_run_async(t, int(count) if count else 5)
 
 
@@ -218,8 +228,8 @@ DECLARATIONS = [
      "description": ("'Shorts hazırlayalım' denince topic BOŞ çağır: üç konu önerir (sonucu sesli oku). Konu seçilince/verilince "
                      "topic ile çağır: YouTube'da araştırıp 5 Shorts üretir. get='1,2': kullanıcı onayladıysa CC BY referansı indirir."),
      "parameters": {"type": "OBJECT", "properties": {"topic": {"type": "STRING"}, "count": {"type": "INTEGER"}, "get": {"type": "STRING"}}}},
-    {"name": "kanal_uret", "description": "'Bu kanal için video/Shorts hazırla', 'X kanalına beş Shorts' denince: aktif kanal projesinin konusu, dili ve izinli "
-     "kaynaklarıyla Shorts üretir. topic yalnız kullanıcı ayrıca konu söylediyse. Kanal sözü geçmiyorsa çağırma.",
+    {"name": "kanal_uret", "description": "'Bu kanala bugün yeni bir video üret', 'kanal için video/Shorts hazırla', 'X kanalına beş Shorts' denince. count verme: konuyu araştırır, "
+     "en güçlü anı seçer, TEK video üretir; count yalnız kullanıcı sayı söylediyse. topic yalnız kullanıcı ayrıca konu söylediyse (konu kayıtlı, SORMA).",
      "parameters": {"type": "OBJECT", "properties": {"topic": {"type": "STRING"}, "count": {"type": "INTEGER"}, "channel": {"type": "STRING"}}}},
     {"name": "studio_yt_open", "description": "Aktif kanalın hazır taslaklarından/Shorts'larından numaralı olanı (1-5) oynatır. Sıra sayısıyla istek BELİRSİZ DEĞİLDİR, sormadan çağır: 'üçüncüyü aç' -> number=3, 'beşinci', '3'ü göster'.",
      "parameters": {"type": "OBJECT", "properties": {"number": {"type": "INTEGER"}}}},

@@ -143,6 +143,7 @@ class BesMixin:
                 self._button(box, "SEÇİLENLERİ İNDİR VE 5 SHORTS HAZIRLA  (indirme onayı)", self._bes_fetch, True).pack(fill="x", padx=10, pady=8)
             else:
                 self._label(box, "Uygun serbest lisanslı klip bulunamadı. Sol taraftan kendi videolarını ekleyebilirsin.", 9, DIM, bg=PANEL2).pack(anchor="w", padx=10, pady=(0, 8))
+        self._bes_research(byt.get("gunluk"))
         # --- referanslar
         self._label(self.inner, "YOUTUBE REFERANSLARI  (izlenme yaşa göre değerlendirildi; erişim durumu gerçeği yansıtır)", 9, DIM, True).pack(
             anchor="w", padx=12, pady=(10, 2))
@@ -162,6 +163,53 @@ class BesMixin:
                             f" · kadraj {'tamam' if m['crop_ok'] else 'zor'}", 9, TEXT).pack(anchor="w", padx=12)
                 self._label(self.inner, "   " + m["opening_2s"], 8, DIM, wraplength=520, justify="left").pack(anchor="w", padx=12)
 
+    def _bes_research(self, g) -> None:
+        """Gunun arastirmasi: karsilastirilan anlar (gercek kaynak + zaman damgasi), secilen/elenen adaylar, elenen dosyalar."""
+        from .ui import CYAN, DIM, GOLD, GOOD, PANEL2, TEXT
+        if not g:
+            return
+        self._label(self.inner, f"BUGÜNÜN ARAŞTIRMASI · {g['topic']} · {g['read']} video okundu, {len(g['moments'])} an izlendi", 9, GOLD, True).pack(anchor="w", padx=12, pady=(8, 2))
+        why = {(x["title"], x["stamp"]): x["why"] for x in g.get("tried") or []}
+        for m in g["moments"][:8]:
+            t = why.get((m["title"], m["stamp"]))
+            row = tk.Frame(self.inner, bg=PANEL2)
+            row.pack(fill="x", padx=8, pady=1)
+            self._label(row, f"{m['score']:.0f}", 12, GOOD if t == "SEÇİLDİ" else CYAN if m["usable"] else DIM, True, bg=PANEL2).pack(side="left", padx=8)
+            box = tk.Frame(row, bg=PANEL2)
+            box.pack(side="left", fill="x", expand=True)
+            self._label(box, f"{m['stamp']} · {m['title'][:58]}", 9, TEXT, True, bg=PANEL2).pack(anchor="w")
+            self._label(box, f"{m['neden'] or m['olay']}" + (f"  —  {t}" if t else f"  —  {m['doubt']}" if m["doubt"] else ""), 8, DIM, bg=PANEL2, wraplength=470,
+                        justify="left").pack(anchor="w")
+            if m["link"]:
+                self._link(box, m["link"], PANEL2, 470)
+        gone = g.get("eliminated_files") or []
+        if gone:
+            self._label(self.inner, "Render'a alınmayan dosyalar: " + "; ".join(f"{x['title'][:26]} ({x['why'][:24]})" for x in gone[:6]), 8, DIM, wraplength=540,
+                        justify="left").pack(anchor="w", padx=12, pady=(2, 0))
+        self._label(self.inner, "Kanal geçmişi: " + g.get("history", ""), 8, DIM, wraplength=540, justify="left").pack(anchor="w", padx=12)
+
+    def _link(self, parent, url: str, bg: str, wrap: int = 296) -> None:
+        import webbrowser
+        l = self._label(parent, url, 8, "#5dddef", bg=bg, cursor="hand2", wraplength=wrap, justify="left")
+        l.pack(anchor="w")
+        if url.startswith("https://www.youtube.com/"):
+            l.bind("<Button-1>", lambda _e: webbrowser.open(url))
+
+    def _bes_source_panel(self, s) -> None:
+        """Onizlemenin yani: kaynak linki, kaynak zaman damgasi, en guclu anin ciktidaki saniyesi."""
+        from .ui import DIM, GOLD, PANEL, TEXT
+        for c in self.src_box.winfo_children():
+            c.destroy()
+        g = (s or {}).get("gunluk")
+        if not g:
+            return
+        self._label(self.src_box, f"En güçlü an: {g['peak_out']:.1f}. saniye / {s['duration']:.1f} sn", 11, GOLD, True).pack(anchor="w")
+        self._label(self.src_box, f"Kaynak zamanı: {g['stamp']}  ·  {g['channel'][:28]}", 9, TEXT).pack(anchor="w")
+        if g["link"]:
+            self._link(self.src_box, g["link"], PANEL)
+        else:
+            self._label(self.src_box, "Kaynak: kendi kaydın · " + s["sources"][0]["title"][:40], 8, DIM).pack(anchor="w")
+
     def _bes_card(self, s: dict) -> None:
         from .ui import CYAN, DIM, F, GOLD, GOOD, BAD, LINE, PANEL, PANEL2, TEXT
         n = s["n"]
@@ -170,14 +218,21 @@ class BesMixin:
         top = tk.Frame(card, bg=PANEL2)
         top.pack(fill="x", padx=10, pady=(8, 2))
         self._label(top, f"{n}", 20, GOLD, True, bg=PANEL2).pack(side="left", padx=(0, 10))
-        tt = tk.Frame(top, bg=PANEL2)
-        tt.pack(side="left", fill="x", expand=True)
-        self._label(tt, s["title"], 11, TEXT, True, bg=PANEL2, wraplength=380, justify="left").pack(anchor="w")
-        self._label(tt, f"{s['ad']} · {s['duration']:.0f} sn · viral potansiyel (tahmin): {s['potential']['seviye']}", 8, CYAN, bg=PANEL2).pack(anchor="w")
         self._button(top, "▶ Önizle", lambda n=n: self._bes_select(n)).pack(side="right")
         self._button(top, "Özel yükle", lambda n=n: self._bes_upload(n)).pack(side="right", padx=4)
+        tt = tk.Frame(top, bg=PANEL2)
+        tt.pack(side="left", fill="x", expand=True)
+        self._label(tt, s["title"], 11, TEXT, True, bg=PANEL2, wraplength=320, justify="left").pack(anchor="w")
+        self._label(tt, f"{s['ad']} · {s['duration']:.0f} sn · viral potansiyel (tahmin): {s['potential']['seviye']}", 8, CYAN, bg=PANEL2).pack(anchor="w")
         self._label(card, s["reason"], 9, TEXT, bg=PANEL2, wraplength=540, justify="left").pack(anchor="w", padx=12, pady=(2, 0))
-        self._label(card, "İlk 2 sn: " + s["opening_2s"], 8, DIM, bg=PANEL2, wraplength=540, justify="left").pack(anchor="w", padx=12)
+        g = s.get("gunluk")
+        if g:
+            self._label(card, f"Kaynak anı {g['stamp']}  →  videoda {g['peak_out']:.1f}. saniye (orta {g['mid']:.1f})", 10, GOLD, True, bg=PANEL2).pack(anchor="w", padx=12)
+            if g.get("best_ref"):
+                r = g["best_ref"]
+                self._label(card, f"Daha güçlü referans kullanılamadı: {r['title'][:50]} {r['stamp']} ({r['why'][:60]})", 8, DIM, bg=PANEL2, wraplength=540,
+                            justify="left").pack(anchor="w", padx=12)
+        self._label(card, ("Açılış: " if g else "İlk 2 sn: ") + s["opening_2s"], 8, DIM, bg=PANEL2, wraplength=540, justify="left").pack(anchor="w", padx=12)
         src = s["sources"][0]
         self._label(card, f"Kaynak: {src['title'][:40]} ({src['license'][:30]}) {src['url']}", 8, "#5dddef", bg=PANEL2, wraplength=540,
                     justify="left").pack(anchor="w", padx=12)
@@ -218,6 +273,7 @@ class BesMixin:
             c["frame"].configure(highlightbackground=CYAN if i == n else LINE, highlightthickness=2 if i == n else 1)
         res = self.studio.bes_result
         s = next((x for x in (res["shorts"] if res else []) if x["n"] == n), None)
+        self._bes_source_panel(s)
         if s and Path(s["file"]).is_file():
             self.player.show(s["file"])
             self.player.toggle()                                   # önizleme hemen oynasın (sessiz); sesli açmak için "Sesli aç"

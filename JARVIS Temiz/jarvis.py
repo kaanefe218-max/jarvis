@@ -161,11 +161,11 @@ SOHBET_KURALI = (" SOHBET KURALI (kesin): Sohbet cumlelerinde ('bugun ne yapsak'
 SYSTEM_PROMPT += SOHBET_KURALI
 # En sona (en guclu etki): konu sorulursa kullanici tekrar "hazirla" diyor, model kafasi karisip reels_status cagiriyordu ve hicbir sey baslamiyordu.
 KANAL_KURALI = (" KANAL KURALI: Profil fotografi/banner/kapak sorulursa yt_gorsel; kanalda ne yuklu, hangi taslaklar duruyor, ne yuklenmedi sorulursa yt_envanter; "
-                "kanala gec / nerede kalmistik yt_proje; Studio'yu ac / Studio ekraninda ne var yt_studio; 'bu kanal icin' video/Shorts istenirse "
-                "make_reels DEGIL kanal_uret cagir. Kanal bilgisini hafizadan soyleme, her seferinde araci cagir. Yuklenmis ile herkese acik ayri seylerdir. "
+                "kanala gec / nerede kalmistik yt_proje; Studio'yu ac / Studio ekraninda ne var yt_studio; 'bu kanal icin' ya da 'bu kanala' video/Shorts istenirse "
+                "make_reels DEGIL, konu SORMADAN kanal_uret cagir (sayi soylenmediyse count verme). Kanal bilgisini hafizadan soyleme, her seferinde araci cagir. Yuklenmis ile herkese acik ayri seylerdir. "
                 "Arac 'dogrulanamadi' derse oyle soyle.")
 SYSTEM_PROMPT += KANAL_KURALI
-REELS_RULE = (" REELS KURALI (kesin; 'kanal icin' denmediyse): Kullanici reels, shorts ya da kisa video hazirlamani isterse ve konu soylemediyse KONU SORMA, "
+REELS_RULE = (" REELS KURALI (kesin; 'kanal icin' ya da 'kanala' denmediyse): Kullanici reels, shorts ya da kisa video hazirlamani isterse ve konu soylemediyse KONU SORMA, "
               "oneri de sunma: make_reels aracini topic bos birakarak HEMEN cagir; konuyu JARVIS secer. Arac sonucunda hangi "
               "konuyu sectigini kisaca soyle. Kullanici 'sen sec' ya da 'fark etmez' derse de yine HEMEN make_reels cagir. "
               "reels_status'u yalniz kullanici hazirlanan videonun durumunu soruyorsa cagir, yeni video isteginde asla.")
@@ -677,8 +677,9 @@ class Core:
             log.warning("oturum yok; bildirim sesli soylenemedi: %s", msg)
             return
         from google.genai import types
+        keep = " (video adlarını ve dakika:saniye zamanlarını AYNEN söyle, atlama)" if re.search(r"\b\d+:\d\d\b", msg) else ""
         content = types.Content(role="user", parts=[types.Part(
-            text=f"Kullanıcıya sesli olarak kısaca şunu söyle: {msg}")])
+            text=f"Kullanıcıya sesli olarak kısaca şunu söyle{keep}: {msg}")])
         asyncio.run_coroutine_threadsafe(
             sess.send_client_content(turns=content, turn_complete=True), loop)
 

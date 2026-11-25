@@ -271,6 +271,8 @@ class Studio:
         self.progress: Optional[common.Progress] = None
         self.notifier: Optional[Callable[[str], None]] = None   # JARVIS'e (ve sesle) haber verir
         self.version = 0     # arayuz degisiklik algilar
+        self.ui_mode = ""    # arayuzden istenen mod ("bes"): pencere bir kez uygular
+        self.opener: Optional[Callable[[], None]] = None        # Studio penceresini acar (voice baglar)
         # restorasyon / ASMR modu (konusmasiz kaynaklar; yerel analiz) -- bkz. restorasyon.py
         from .restorasyon import RestoreSettings
         self.rsettings = RestoreSettings()
@@ -586,6 +588,43 @@ class Studio:
         r = self._run(job, "Shorts üretimi", topic["label"])
         who = f"{proje.title(self.pid)} kanalı: " if self.pid else ""
         return r or f"{who}'{topic['label']}' için YouTube'da araştırıp en güçlü anlardan {count} Shorts hazırlıyorum; bitince haber veririm."
+
+    # -- gunun videosu (tek Shorts, zirve ortada)
+    def daily_async(self, topic_text: str) -> str:
+        """Aktif kanalin konusunu arastirir, videolarin icindeki anlari karsilastirir, en guclu kullanilabilir andan TEK Shorts uretir."""
+        import proje
+        from . import gunluk
+
+        def job(prog: common.Progress) -> str:
+            pid = proje.job_pid()
+
+            def tell(msg: str) -> None:
+                self.notify(f"{proje.title(pid)} kanalı için: {msg}" if proje.active() != pid else msg)
+            self.ui_mode = "bes"
+            old = self.bes_result
+            res = gunluk.run(pid, topic_text, prog, tell, out_root())
+            topic = res.get("topic") or {"label": topic_text, "query": topic_text, "topic_id": ""}
+            with self.lock:
+                self.byt = {"topic": topic, "refs": res["research"].get("refs") or [], "vocab": [], "count": 1, "need_source": False, "gunluk": res["research"]}
+            if not res["ok"]:
+                self._save_research()
+                self.bes_result = old
+                return res["message"]
+            out = {"v": 1, "topic": topic, "folder": res["folder"], "shorts": [res["short"]], "unavailable": [], "moments": [], "refs": [], "overlaps": [],
+                   "gunluk_date": res["research"]["date"], "created": time.strftime("%Y-%m-%d %H:%M")}
+            self._bind_result(out)
+            with self.lock:
+                self.bes_result, self.bes_sel = out, 1
+            self.ui_mode = "bes"
+            if self.opener and proje.active() == pid:
+                try:
+                    self.opener()
+                except Exception:  # noqa: BLE001
+                    log.exception("studio penceresi acilamadi")
+            return res["message"]
+        r = self._run(job, "Günün videosu", f"{topic_text} · {time.strftime('%Y-%m-%d')}")
+        return r or (f"{proje.title(self.pid)} kanalı için bugünkü video işini başlattım. Konu {topic_text}. YouTube'daki yayınları ve tepkileri tarayıp "
+                     "içlerindeki anları karşılaştırıyorum; seçtiğim anı kaynağı ve zamanıyla söyleyip kurguya geçeceğim.")
 
     def _save_research(self, res: Optional[dict] = None) -> None:
         """Arastirma (referanslar, izinli klip adaylari, guclu anlarin zaman damgalari) kanal projesine yazilir."""

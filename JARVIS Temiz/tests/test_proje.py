@@ -323,6 +323,7 @@ class Uretim(Temel):
         self.fail("is bitmedi")
 
     def test_konu_bilinmiyorsa_sorar(self):
+        proje.switch(B)                                                  # gta6quick adi konuyu soyler; bu kanal soylemez
         self.assertIn("konusu ne", voice.kanal_uret())
 
     def test_is_surerken_kanal_degisse_de_cikti_baslangic_projesine(self):

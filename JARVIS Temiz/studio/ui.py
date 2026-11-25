@@ -360,6 +360,8 @@ class StudioWindow(BesMixin, RestoreMixin):
         self.q = tk.StringVar(value="")
         self._label(p, "", textvariable=self.q, wraplength=296, justify="left", size=9, color=DIM).pack(
             anchor="w", padx=16, pady=(8, 2))
+        self.src_box = tk.Frame(p, bg=PANEL)                   # gunun videosu: kaynak linki + zaman damgasi + zirvenin ciktidaki yeri
+        self.src_box.pack(fill="x", padx=16)
         self.edit_box = tk.Frame(p, bg=PANEL)
         self._label(self.edit_box, "ALTYAZI METNİ (düzenle)", 9, DIM, True).pack(anchor="w", padx=16, pady=(4, 3))
         self.txt = tk.Text(self.edit_box, height=4, wrap="word", bg=PANEL2, fg=TEXT, insertbackground=TEXT, relief="flat",
@@ -651,6 +653,11 @@ class StudioWindow(BesMixin, RestoreMixin):
         except Exception:  # noqa: BLE001
             log.exception("kanal paneli acilamadi")
         self.channel_bar.refresh()
+        if self.studio.ui_mode:                               # sesli komut: ilgili mod bir kez acilir
+            m, self.studio.ui_mode = self.studio.ui_mode, ""
+            if self._mode() != m:
+                self.v_mode.set(next(k for k, v in MODES.items() if v == m))
+                self._apply_mode()
         try:
             st = self.studio
             busy = st.busy
@@ -667,12 +674,14 @@ class StudioWindow(BesMixin, RestoreMixin):
             if self._mode() == "bes":
                 from . import kaynak as _kay
                 aid = (id(st.bes_result), id(st.byt), len(_kay.usable()))
-                if st.bes_sel and st.bes_sel != getattr(self, "_bes_seen", 0) and self.cards:
-                    self._bes_seen = st.bes_sel
-                    self._bes_select(st.bes_sel)
             if aid != self.aid:
                 self.aid = aid
                 self._rebuild()
+            if self._mode() == "bes":
+                want = (id(st.bes_result), st.bes_sel)
+                if st.bes_sel and want != getattr(self, "_bes_seen", None) and st.bes_sel in self.cards:
+                    self._bes_seen = want
+                    self._bes_select(st.bes_sel)
             if st.version != self.ver and self._mode() == "restore":
                 self.ver = st.version
                 if self.cards and not busy and self.studio.rresults:

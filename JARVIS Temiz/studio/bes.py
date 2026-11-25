@@ -269,6 +269,10 @@ def relevant(entry: dict, topic_en: str) -> bool:
     kelimeleri (genel olmayanlar) baslikta (5 harflik kok esleşmesiyle) gecmeli. Ayirt edici kelime yoksa kabul."""
     if entry.get("kind") == "user":
         return True
+    from . import konu_uyum
+    sub = konu_uyum.subject(topic_en)
+    if sub["num"]:                                        # surumlu ad (GTA 6): "GTA 5" uymaz, cumledeki genel kelimeler (en populer anlar) aranmaz
+        return konu_uyum.match(sub, entry.get("title") or "")
     spec = [w for w in re.findall(r"[a-z0-9]{3,}", topic_en.lower()) if w not in GENERIC]   # 'gta', 'bmw' gibi 3 harflik adlar da ayirt edici (eskiden 'GTA 6' bos kalip her kaynagi kabul ediyordu)
     if not spec:
         return True
