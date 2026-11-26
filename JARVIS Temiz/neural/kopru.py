@@ -31,6 +31,8 @@ TOOL_AGENT = {
     "studio_captions": "a06", "studio_status": "a05", "studio_cancel": "a05", "studio_yt_open": "a05",
     "make_shorts": "a05", "shorts_status": "a05",
     "yt_analitik": "a04", "yt_yorumlar": "a04",
+    "dizi_olustur": "a05", "dizi_bolum": "a05", "dizi_durum": "a05", "dizi_devam": "a05", "dizi_iptal": "a05", "dizi_ac": "a05",
+    "dizi_yayinla": "a21", "dizi_ogren": "a04",
 }
 for _n in ("yt_yayin", "yt_yukle", "yt_yayinla", "yt_altyazi_yukle", "yt_kanal_durum", "yt_baglan", "yt_kanal_uygula", "yt_video_yonet",
            "yt_video_sil", "yt_liste", "yt_yorum_yonet", "yt_envanter", "yt_gorsel", "yt_studio", "yt_kanal_kur", "yt_kanal_olustur",
@@ -59,6 +61,11 @@ PHASE_API = {"araştırma": "YouTube (yt-dlp) + web", "an analizi": "Gemini API 
              "yayın paketi": "Gemini + yerel dosya (YÜKLEME YOK)", "başlangıç": "Studio", "diğer": "Studio"}
 REELS_API = {"a02": "Gemini + web (viral)", "a06": "Gemini API", "a08": "Gemini TTS / Edge TTS", "a09": "Pexels/Pixabay/Wikimedia",
              "a07": "FFmpeg", "a05": "Reels motoru"}
+
+
+DIZI_API = {"a02": "Web (Tavily/DuckDuckGo) + Gemini", "a06": "Gemini API (senaryo)", "a05": "Yapımcı (yerel)",
+            "a09": "Yerel kukla/mekân motoru", "a18": "Yerel ölçüm + Gemini (eleştiri)", "a08": "Kokoro TTS (yerel)",
+            "a07": "Yerel render + FFmpeg (NVENC)", "a17": "FFmpeg ölçüm (ebur128, kareler)", "a21": "Gemini (yayın metni) — YÜKLEME YOK"}
 
 
 def live_api(name: str) -> str:
@@ -158,9 +165,13 @@ class Bridge:
             if event == "start":
                 self._start(source, token, f.get("what") or source, f.get("detail") or "", f.get("cancel"))
             elif event == "phase":
-                aid, title = (STUDIO_PHASE.get(f.get("phase") or "diğer", STUDIO_PHASE["diğer"]) if source == "studio"
-                              else reels_agent(f.get("stage", "")))
-                api = PHASE_API.get(f.get("phase") or "diğer", "Studio") if source == "studio" else REELS_API.get(aid, "Reels")
+                if source == "dizi" and f.get("agent") in kayit.AGENTS:      # dizi işçisi uzmanı kendisi bildirir
+                    aid, title = f["agent"], str(f.get("role") or "Dizi yapımı")
+                    api = DIZI_API.get(aid, "Dizi stüdyosu (yerel)")
+                else:
+                    aid, title = (STUDIO_PHASE.get(f.get("phase") or "diğer", STUDIO_PHASE["diğer"]) if source == "studio"
+                                  else reels_agent(f.get("stage", "")))
+                    api = PHASE_API.get(f.get("phase") or "diğer", "Studio") if source == "studio" else REELS_API.get(aid, "Reels")
                 self._phase(token, aid, title, f.get("stage", ""), f.get("pct"), api)
             elif event == "progress":
                 self._progress(token, f.get("pct"), f.get("stage", ""))
@@ -313,9 +324,15 @@ class Bridge:
                 reels.OBSERVERS.append(self._reels)
         except Exception:  # noqa: BLE001
             log.debug("reels kancası kurulamadı", exc_info=True)
+        try:
+            from dizi import yapim
+            if self._dizi not in yapim.OBSERVERS:
+                yapim.OBSERVERS.append(self._dizi)
+        except Exception:  # noqa: BLE001
+            log.debug("dizi kancası kurulamadı", exc_info=True)
 
     def unhook(self) -> None:
-        for mod, fn in (("studio.pipeline", self._studio), ("reels", self._reels)):
+        for mod, fn in (("studio.pipeline", self._studio), ("reels", self._reels), ("dizi.yapim", self._dizi)):
             try:
                 import importlib
                 m = importlib.import_module(mod)
@@ -331,6 +348,9 @@ class Bridge:
                 return pipeline.STUDIO.cancel()
             f["cancel"] = cancel
         self.job("studio", token, event, **f)
+
+    def _dizi(self, token: str, event: str, **f) -> None:
+        self.job("dizi", token, event, **f)      # iptal işlevi start alanında yapim'dan gelir
 
     def _reels(self, token: str, event: str, **f) -> None:
         if event == "start":

@@ -59,7 +59,7 @@ class Derleme(unittest.TestCase):
 
     def test_ucuncu_taraf_bagimliliklar_bilinen_listede(self):
         """Yeni (onaysiz) bagimlilik sessizce eklenmesin: bilinen paketler disinda ust duzey import varsa uyar."""
-        local = {p.stem for p in ROOT.glob("*.py")} | {"studio", "panel", "tests", "neural"}
+        local = {p.stem for p in ROOT.glob("*.py")} | {"studio", "panel", "tests", "neural", "dizi"}
         std = set(sys.stdlib_module_names)
         known = {"google", "numpy", "PIL", "cv2", "pyaudio", "livekit", "psutil", "win32api", "win32con", "win32gui", "win32process",
                  "win32clipboard", "pythoncom", "pywintypes", "edge_tts", "imageio_ffmpeg", "webrtcvad", "faster_whisper", "ctranslate2",
@@ -196,7 +196,7 @@ class DugmeBaglantilari(PanelTestBase):
             self.assertTrue(r["title"].bind("<Button-1>"), mid)
         for key, r in self.panel.extra_rows.items():
             self.assertTrue(r["title"].bind("<Button-1>"), key)
-            self.assertTrue(callable(getattr(self.app, r["attr"], None)) or key in ("memory_win",), key)
+            self.assertTrue(callable(getattr(self.app, r["attr"], None)) or key in ("memory_win", "dizi_win"), key)
 
     def test_baslik_denetimleri_var(self):
         self.mod("home")

@@ -56,3 +56,11 @@ Durum: `[ ]` bekliyor · `[~]` sürüyor · `[x]` bitti · `[!]` engelli/onay be
 - [ ] OTLP dışa aktarım (olaylar zaten trace/span kimlikli): istenirse opentelemetry-exporter → onay
 - [ ] Ajan sistemi + Studio/kanal üretimi: `kanal_uret` gibi uzun akışları ajan adımlarına bağlamak (şimdilik Reels hattı bağlı)
 - [ ] Kendini onarma düzeltmesinin yalnız fonksiyon değiştirmesi: çok dosyalı hatalar kapsam dışı (elle)
+
+## AI Film Stüdyosu (2026-11-26) — açık işler
+- [x] Story Intelligence Engine, Series Bible, prompt kütüphanesi, yerel animasyon, Kokoro çok ses, dikkat analizi, yapım kuyruğu, Neural ajan eşlemesi, Dizi Stüdyosu penceresi, sesli araçlar. Pilot gerçek üretimde kalite kapısını geçti ("The Smiling Woods", B01)
+- [!] Görüntü kalitesini artırmak için SDXL (+IP-Adapter) / ComfyUI / Wan 2.2 indirmesi (≈10+ GB, disk ~19 GB boş). Kullanıcı onayı bekliyor
+- [ ] Pilotu kullanıcı izlesin; beğenirse B02-B09 (`dizi_bolum`). Sezon üretimi pilot onayından sonra
+- [ ] Gerçek YouTube'da yayın + `dizi_ogren` (yayın onayı + veri oluşması gerekir)
+- [ ] Fonem tabanlı dudak senkronu (yerel ASR hizalaması), karakter yürüme/el hareketi zenginliği, iç mekân dekorunu çeşitlendirmek
+- [ ] Uzun (16:9) bölüm denemesi; şu an yalnız Shorts denendi

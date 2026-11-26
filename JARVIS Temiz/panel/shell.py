@@ -101,6 +101,7 @@ class ControlPanel:
         tk.Frame(self.list_frame, bg=LINE, height=1).pack(fill="x", padx=6, pady=(6, 4))
         self.extra_rows: dict[str, dict] = {}
         for key, icon, text, attr in (("studio", "🎬", "Shorts Stüdyosu (pencere)", "open_studio"),
+                                      ("dizi_win", "🎞", "Dizi Stüdyosu (pencere)", "open_dizi"),
                                       ("memory_win", "🧠", "Hafıza penceresi", "open_memory"),
                                       ("api_key", "🔑", "API anahtarı", "change_key")):
             self._make_action_row(key, icon, text, attr)

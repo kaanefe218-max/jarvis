@@ -219,7 +219,7 @@ class Yapi(PanelTestBase):
         self.panel.set_sidebar_visible(True)
         self.root.update()
         self.assertTrue(self.panel.side.winfo_ismapped())
-        self.assertEqual(set(self.panel.extra_rows), {"studio", "memory_win", "api_key"})
+        self.assertEqual(set(self.panel.extra_rows), {"studio", "dizi_win", "memory_win", "api_key"})
         self.panel.extra_rows["api_key"]["title"].event_generate("<Button-1>", x=2, y=2)
         self.root.update()
         self.assertIn("key", self.app.calls)                     # API anahtari eylemi menuden calisir
@@ -1291,7 +1291,8 @@ class GercekApp(unittest.TestCase):
         for gone in ("STUDIO", "HAFIZA", "API ANAHTARI", "PANEL"):
             self.assertFalse(any(gone in t for t in up), (gone, texts))
         self.assertIs(self.app.panel.settings_btn, self.app.settings_btn)
-        self.assertEqual(set(self.app.panel.extra_rows), {"studio", "memory_win", "api_key"})
+        self.assertEqual(set(self.app.panel.extra_rows), {"studio", "dizi_win", "memory_win", "api_key"})
+        self.assertTrue(callable(getattr(self.app, "open_dizi", None)), "Dizi Stüdyosu menü satırı gerçek App'e bağlı")
 
     def test_cekirdek_canvas_korunur(self):
         self.assertTrue(self.app.canvas.winfo_exists())

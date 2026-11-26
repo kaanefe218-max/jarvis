@@ -173,7 +173,8 @@ SYSTEM_PROMPT += YAYIN_KURALI
 REELS_RULE = (" REELS KURALI (kesin; 'kanal icin' ya da 'kanala' denmediyse): Kullanici reels, shorts ya da kisa video hazirlamani isterse ve konu soylemediyse KONU SORMA, "
               "oneri de sunma: make_reels aracini topic bos birakarak HEMEN cagir; konuyu JARVIS secer. Arac sonucunda hangi "
               "konuyu sectigini kisaca soyle. Kullanici 'sen sec' ya da 'fark etmez' derse de yine HEMEN make_reels cagir. "
-              "reels_status'u yalniz kullanici hazirlanan videonun durumunu soruyorsa cagir, yeni video isteginde asla.")
+              "reels_status'u yalniz kullanici hazirlanan videonun durumunu soruyorsa cagir, yeni video isteginde asla. "
+              "ISTISNA: kullanici animasyon DIZISI / bolumluk dizi isterse bu kural gecmez: dizi_olustur cagir.")
 SYSTEM_PROMPT += REELS_RULE
 
 IN_RATE, OUT_RATE, CHUNK = 16000, 24000, 480  # 480 ornek = 30 ms (WebRTC'nin 10 ms karelerinin katı)
@@ -733,6 +734,8 @@ class Core:
                 self.emit("text", ("sys", "🎬 " + m))
                 self.say_text(m)
             STUDIO.notifier = studio_notify
+            from dizi import yapim as dizi_yapim        # AI film stüdyosu: bölüm bitince ekrana yaz + sesli söyle
+            dizi_yapim.NOTIFY = studio_notify
         except Exception:  # noqa: BLE001 - Studio eksikse JARVIS yine calissin
             log.exception("studio baglanamadi")
         asyncio.run(self._main())
@@ -1382,6 +1385,8 @@ class App:
             studio_voice.UI_OPEN = lambda: self.events.put(("studio_open", None))
             import panel_arac
             panel_arac.UI_OPEN = lambda mid: self.events.put(("panel_open", mid))
+            from dizi import voice as dizi_voice
+            dizi_voice.UI_OPEN = lambda: self.events.put(("dizi_open", None))
         except Exception:  # noqa: BLE001
             log.exception("studio sesli komut baglantisi")
         try:   # Neural System V9: sesli "sinir sistemini ac", Sistem ekranindan "Ana ekran"
@@ -1694,6 +1699,15 @@ class App:
             log.exception("studio acilamadi")
             self.events.put(("text", ("sys", f"Studio açılamadı: {exc}")))
 
+    def open_dizi(self):
+        """AI film stüdyosu (animasyon dizisi) penceresi."""
+        try:
+            from dizi import ui as dizi_ui
+            dizi_ui.open_window(self.root)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("dizi stüdyosu açılamadı")
+            self.events.put(("text", ("sys", f"Dizi stüdyosu açılamadı: {exc}")))
+
     def toggle_panel(self):
         """Kontrol panelini ac/kapa (F2)."""
         if self.panel is not None:
@@ -1797,6 +1811,8 @@ class App:
                     self._boot[val] = True
                 elif kind == "studio_open":
                     self.open_studio()
+                elif kind == "dizi_open":
+                    self.open_dizi()
                 elif kind == "neural_open":
                     self.open_neural(val or "")
                 elif kind == "neural_home":         # Sistem ekranindaki "Ana ekran": cekirdek ekranina don
