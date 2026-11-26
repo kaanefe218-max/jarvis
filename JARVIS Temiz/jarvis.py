@@ -1254,7 +1254,7 @@ class App:
         screen_h = self.root.winfo_screenheight()
         self.root.geometry(f"{screen_w}x{screen_h}+0+0")
         self.root.overrideredirect(True)
-        self.root.bind("<Escape>", lambda _event: self.quit())
+        self.root.bind("<Escape>", lambda _event: self._on_escape())
         self.settings = load_settings()
         self._atlas = None            # yeni arayuz cizicisi; None = klasik arayuz
         self._model_name = ""
@@ -1573,26 +1573,117 @@ class App:
             log.exception("neural motoru baslatilamadi")
             return None
 
+    def _on_escape(self):
+        """Esc: Sistem ekrani aciksa cekirdek ekranina doner; degilse (eskisi gibi) JARVIS'i kapatir."""
+        if getattr(self, "_neural_view", False):
+            self.close_neural()
+        else:
+            self.quit()
+
+    def _neural_host_frame(self):
+        """Sistem ekraninin JARVIS icindeki yeri: cekirdek tuvalinin ustune yerlesen cerceve (ust/alt cubuklar yerinde kalir)."""
+        if getattr(self, "_neural_host", None) is None:
+            try:   # JARVIS (sistem DPI) icinde Edge (monitor DPI) cocuk pencere barindirabilsin
+                ctypes.windll.user32.SetThreadDpiHostingBehavior(1)
+            except Exception:  # noqa: BLE001
+                pass
+            host = self.tk.Frame(self.root, bg=BG, highlightthickness=0, bd=0)
+            self.tk.Label(host, text="NEURAL SYSTEM V9 yükleniyor…", bg=BG, fg="#67DCFF",
+                          font=("Consolas", 11)).place(relx=0.5, rely=0.5, anchor="center")
+            host.bind("<Configure>", self._neural_resize)
+            self._neural_host = host
+        return self._neural_host
+
+    def _neural_resize(self, event):
+        if getattr(self, "_neural_view", False):
+            try:
+                from neural import pencere
+                pencere.place(event.width, event.height)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _neural_mark(self):
+        """Sistem dugmesi: ekran acikken 'Ana ekran' olur (ayni dugmeyle geri donulur)."""
+        on = getattr(self, "_neural_view", False)
+        if self._atlas is not None:
+            self.system_btn.configure(text="  Ana ekran" if on else "  Sistem")
+        else:
+            self.system_btn.configure(text="  ANA EKRAN" if on else "  SİSTEM")
+
     def open_neural(self, focus: str = ""):
-        """Sistem dugmesi: Neural System V9 kontrol merkezini ayri pencerede acar (ana ekran ve cekirdek degismez)."""
+        """Sistem dugmesi: Neural System V9 kontrol merkezini JARVIS'IN KENDI penceresinde (orta alan) acar; tekrar basinca
+        cekirdek ekranina doner. Ana ekran ve cekirdek kodu degismez; sayfa gomulu tarayici penceresinde cizilir."""
+        if getattr(self, "_neural_view", False) and not focus:
+            self.close_neural()
+            return
         sesler.play("open")
+        host = self._neural_host_frame()
+        host.place(in_=self.canvas, x=0, y=0, relwidth=1, relheight=1)
+        host.lift()
+        self._neural_view = True
+        self._neural_opened_at = time.monotonic()
+        self._neural_mark()
+        self.root.update_idletasks()
+        parent, w, h = host.winfo_id(), max(host.winfo_width(), 400), max(host.winfo_height(), 300)
 
         def go():
             eng = self._neural_engine()
             if eng is None:
+                self.events.put(("neural_home", None))
                 self.events.put(("text", ("sys", "Neural System açılamadı (ayrıntı: jarvis.log).")))
                 return
             try:
                 from urllib.parse import quote
                 from neural import pencere, sunucu
                 srv = sunucu.ensure(eng)
-                url = srv.url + (f"&odak={quote(focus)}" if focus else "")
-                if pencere.open_window(url) == "yok":
+                odak = f"&odak={quote(focus)}" if focus else ""
+                if pencere.is_embedded():
+                    pencere.place(w, h)
+                    pencere.show(True)
+                    if focus:
+                        srv.ui({"odak": focus})
+                    return
+                if pencere.embed(parent, srv.url + "&gomulu=1" + odak, w, h):
+                    return
+                log.warning("Neural ekrani JARVIS'e gomulemedi; ayri pencere deneniyor")
+                self.events.put(("neural_home", None))
+                if pencere.open_window(srv.url + odak) == "yok":
                     self.events.put(("neural_2d", eng))
             except Exception:  # noqa: BLE001
-                log.exception("neural penceresi")
+                log.exception("neural ekrani")
+                self.events.put(("neural_home", None))
                 self.events.put(("neural_2d", eng))
         threading.Thread(target=go, daemon=True, name="neural-ac").start()
+
+    def close_neural(self):
+        """Cekirdek ekranina don: gomulu sayfa gizlenir (gorunmez sayfa cizim yapmaz); ajanlar/gorevler arka planda surer."""
+        if not getattr(self, "_neural_view", False):
+            return
+        self._neural_view = False
+        try:
+            from neural import pencere
+            pencere.show(False)
+        except Exception:  # noqa: BLE001
+            pass
+        host = getattr(self, "_neural_host", None)
+        if host is not None:
+            host.place_forget()
+        self._neural_mark()
+        try:
+            self.root.focus_force()
+        except Exception:  # noqa: BLE001
+            pass
+        self._neural_hidden_at = time.monotonic()
+        self.root.after(180_000, self._neural_reap)
+
+    def _neural_reap(self):
+        """3 dk gizli kalan gomulu tarayiciyi kapat (bellek bosalsin; tekrar acilinca ~2 sn'de gelir)."""
+        if not getattr(self, "_neural_view", False) and time.monotonic() - getattr(self, "_neural_hidden_at", 0) >= 179:
+            try:
+                from neural import pencere
+                pencere.close()
+            except Exception:  # noqa: BLE001
+                pass
 
     def open_studio(self):
         """AI Shorts Studio penceresi (video secme, analiz, onizleme, altyazi duzenleme)."""
@@ -1708,11 +1799,11 @@ class App:
                     self.open_studio()
                 elif kind == "neural_open":
                     self.open_neural(val or "")
-                elif kind == "neural_home":         # Sistem ekranindaki "Ana ekran": JARVIS one gelir
+                elif kind == "neural_home":         # Sistem ekranindaki "Ana ekran": cekirdek ekranina don
+                    self.close_neural()
                     try:
                         self.root.deiconify()
                         self.root.lift()
-                        self.root.focus_force()
                     except Exception:  # noqa: BLE001
                         pass
                 elif kind == "neural_2d":           # tarayici yok: tkinter 2D yedek pencere
@@ -1808,7 +1899,15 @@ class App:
             minimized = self.root.state() == "iconic"
         except Exception:  # noqa: BLE001
             minimized = False
-        if not minimized:                       # simge durumundayken hic cizme (CPU harcama)
+        neural = getattr(self, "_neural_view", False)
+        if neural and time.monotonic() - getattr(self, "_neural_opened_at", 0) > 20:
+            try:                                 # gomulu sayfa kapandiysa (Alt+F4, cokme) cekirdek ekranina don
+                from neural import pencere
+                if not pencere.is_open() and not os.environ.get("JARVIS_NEURAL_NO_BROWSER"):
+                    self.close_neural()
+            except Exception:  # noqa: BLE001
+                pass
+        if not minimized and not neural:        # simge durumunda ya da Sistem ekrani acikken cekirdegi cizme (CPU harcama)
             try:
                 self.draw()
             except Exception as exc:  # noqa: BLE001 - cizim hatasi mikrofon/konusma dongusunu etkilemesin
@@ -1817,7 +1916,7 @@ class App:
                     self.canvas.delete("all")
                 except Exception:  # noqa: BLE001
                     pass
-        return 250 if minimized else self._frame_delay()
+        return 250 if minimized else 100 if neural else self._frame_delay()
 
     def _frame_delay(self) -> int:
         """Kare araligi (ms): JARVIS konusurken/dusunurken ~60 kare/sn, bostayken ~30 kare/sn.

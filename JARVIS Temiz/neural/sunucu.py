@@ -29,17 +29,28 @@ MAX_REPLAY = 3000
 HOME_HOOK = None          # jarvis.App: ana ekrana dön
 
 
+class _HTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):  # pencere kapanınca kopan bağlantılar hata değildir
+        import sys
+        if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError, OSError)):
+            return
+        log.debug("neural sunucu isteği hatası", exc_info=True)
+
+
 class Server:
     def __init__(self, engine, port: int = 0) -> None:
         self.engine = engine
         self.token = secrets.token_urlsafe(24)
         self.sim = None
         self._lock = threading.Lock()
+        self.ui_boxes: set = set()
         srv = self
 
         class H(Handler):
             server_ref = srv
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", port), H)
+        self.httpd = _HTTPServer(("127.0.0.1", port), H)
         self.httpd.daemon_threads = True
         self.port = self.httpd.server_address[1]
         self.thread = threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.5}, daemon=True,
@@ -49,6 +60,17 @@ class Server:
     @property
     def url(self) -> str:
         return f"http://127.0.0.1:{self.port}/?t={self.token}"
+
+    def ui(self, msg: dict) -> int:
+        """Açık Sistem ekranlarına arayüz komutu (ör. sesli 'stüdyo ekibini göster' → odak). Olay geçmişine YAZILMAZ."""
+        n = 0
+        for box in list(self.ui_boxes):
+            try:
+                box.put_nowait({"ui": dict(msg)})
+                n += 1
+            except queue.Full:
+                pass
+        return n
 
     def simulator(self):
         with self._lock:
@@ -229,6 +251,7 @@ class Handler(BaseHTTPRequestHandler):
         bus.subscribe(sub)
         if not sim:
             self.server_ref.engine.clients += 1
+            self.server_ref.ui_boxes.add(box)
         try:
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -256,6 +279,10 @@ class Handler(BaseHTTPRequestHandler):
                         self.wfile.flush()
                         beat = time.time()
                     continue
+                if "ui" in ev:
+                    self._event(ev["ui"], name="ui")
+                    self.wfile.flush()
+                    continue
                 if ev.get("seq", 0) <= last and not ev.get("sim_reset"):
                     continue
                 self._event(ev)
@@ -265,6 +292,7 @@ class Handler(BaseHTTPRequestHandler):
             pass
         finally:
             bus.unsubscribe(sub)
+            self.server_ref.ui_boxes.discard(box)
             if not sim:
                 self.server_ref.engine.clients = max(0, self.server_ref.engine.clients - 1)
 
@@ -318,11 +346,19 @@ def command(srv: Server, body: dict) -> str:
         r = eng.submit(str(body.get("goal") or "")[:500], origin="arayuz")
         return r.get("mesaj") or f"Görev oluşturuldu: {r.get('baslik')} ({r.get('mod')})"
     if a == "home":
+        from . import pencere
         if HOME_HOOK:
             HOME_HOOK()
-        from . import pencere
-        threading.Timer(1.2, pencere.close).start()
+        if not pencere.is_embedded():                      # ayrı pencere (yedek yol): kapat; gömülüyse JARVIS gizler
+            threading.Timer(1.2, pencere.close).start()
         return "Ana ekrana dönülüyor."
+    if a == "cerceve":                                     # gömülü sayfa: tarayıcının kendi başlık çubuğu yüksekliği
+        from . import pencere
+        try:
+            pencere.set_frame(int(body.get("ust") or 0), int(body.get("yan") or 0))
+        except (TypeError, ValueError):
+            return "geçersiz"
+        return "tamam"
     if a.startswith("sim_"):
         return srv.simulator().command(a[4:], body)
     return "Bilinmeyen komut."

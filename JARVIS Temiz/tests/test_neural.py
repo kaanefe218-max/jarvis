@@ -797,9 +797,11 @@ class SesliYonetim(Base):
 
 @unittest.skipIf(os.environ.get("JARVIS_TEST_GUI") == "0", "GUI testleri kapalı")
 class SistemDugmesi(unittest.TestCase):
-    """Gerçek jarvis.App (ekran dışında): tek 'Sistem' düğmesi alt çubukta, ana ekran tuvali değişmez, basınca pencere açılır."""
+    """Gerçek jarvis.App (ekran dışında): tek 'Sistem' düğmesi; Sistem ekranı JARVIS'İN KENDİ penceresinde (orta alana gömülü)
+    açılır, aynı düğme/Esc/'Ana ekran' ile çekirdek ekranına dönülür; açıkken çekirdek çizilmez; gömülemezse ayrı pencere."""
 
-    def test_dugme_ve_acilis(self):
+    @classmethod
+    def setUpClass(cls):
         import tkinter as tk
         import jarvis
         orig = tk.Wm.wm_geometry
@@ -810,11 +812,33 @@ class SistemDugmesi(unittest.TestCase):
             return orig(self_, newGeometry)
         tk.Wm.wm_geometry = tk.Wm.geometry = geo
         try:
-            app = jarvis.App()
+            cls.app = jarvis.App()
         finally:
             tk.Wm.wm_geometry = tk.Wm.geometry = orig
-        self.addCleanup(lambda: app.root.winfo_exists() and app.root.destroy())
-        app.root.update()
+        cls.app.root.update()
+        cls.eng = motor.Engine(Path(tempfile.mkdtemp(dir=_TD)) / "n.db", start=False)
+
+    @classmethod
+    def tearDownClass(cls):
+        sunucu.stop()
+        cls.eng.shutdown()
+        if cls.app.root.winfo_exists():
+            cls.app.root.destroy()
+
+    def setUp(self):
+        self.app.close_neural()
+        self.app.root.update()
+
+    def wait(self, cond, t=5.0):
+        t0 = time.time()
+        while not cond() and time.time() - t0 < t:
+            self.app.root.update()
+            time.sleep(0.03)
+        return cond()
+
+    def test_tek_dugme_ve_mevcut_dugmeler(self):
+        import tkinter as tk
+        app = self.app
         btns = [w for w in app.mute_btn.master.winfo_children() if isinstance(w, tk.Button)]
         sysb = [b for b in btns if "sistem" in b.cget("text").lower()]
         self.assertEqual(len(sysb), 1, "tam olarak bir Sistem düğmesi")
@@ -822,19 +846,113 @@ class SistemDugmesi(unittest.TestCase):
         for b in (app.mute_btn, app.cam_btn, app.settings_btn, app.quit_btn):
             self.assertIn(b, btns, "mevcut düğmeler korunur")
         self.assertIsNotNone(app._neural_icon)
-        eng = motor.Engine(Path(tempfile.mkdtemp(dir=_TD)) / "n.db", start=False)
+
+    def test_jarvis_penceresine_gomulur_ve_ayni_dugmeyle_doner(self):
+        app = self.app
+        calls, shown, placed = [], [], []
+        with mock.patch("neural.engine", return_value=self.eng), \
+                mock.patch("neural.pencere.is_embedded", return_value=False), \
+                mock.patch("neural.pencere.embed", side_effect=lambda par, url, w, h: calls.append((par, url, w, h)) or 4242), \
+                mock.patch("neural.pencere.show", side_effect=shown.append), \
+                mock.patch("neural.pencere.place", side_effect=lambda w, h: placed.append((w, h))), \
+                mock.patch("neural.pencere.open_window") as ow, \
+                mock.patch.object(app, "draw") as draw:
+            app.system_btn.invoke()
+            self.assertTrue(self.wait(lambda: bool(calls)), "gömme çağrılmadı")
+            par, url, w, h = calls[0]
+            self.assertEqual(par, app._neural_host.winfo_id(), "sayfa JARVIS'in kendi penceresindeki çerçeveye gömülür")
+            self.assertIn("gomulu=1", url)
+            self.assertIn("t=", url)
+            self.assertTrue(app._neural_view)
+            self.assertTrue(app._neural_host.winfo_ismapped())
+            self.assertIn("ana ekran", app.system_btn.cget("text").lower())
+            self.assertTrue(app.mute_btn.winfo_ismapped() and app.settings_btn.winfo_ismapped(), "JARVIS çubukları yerinde")
+            ow.assert_not_called()
+            draw.reset_mock()
+            app._tick_body()
+            draw.assert_not_called()                                    # Sistem ekranı açıkken çekirdek çizilmez
+            app.system_btn.invoke()                                     # aynı düğme: çekirdek ekranına dön
+            app.root.update()
+            self.assertFalse(app._neural_view)
+            self.assertFalse(app._neural_host.winfo_ismapped())
+            self.assertIn(False, shown)
+            self.assertIn("sistem", app.system_btn.cget("text").lower())
+            app._tick_body()
+            draw.assert_called()
+
+    def test_ana_ekran_olayi_ve_esc(self):
+        app = self.app
+        with mock.patch("neural.engine", return_value=self.eng), mock.patch("neural.pencere.is_embedded", return_value=False), \
+                mock.patch("neural.pencere.embed", return_value=4242), mock.patch("neural.pencere.show"), \
+                mock.patch("neural.pencere.place"), mock.patch.object(app, "quit") as q:
+            app.open_neural()
+            app.events.put(("neural_home", None))                      # Sistem ekranındaki "Ana ekran"
+            app._tick_body()
+            self.assertFalse(app._neural_view)
+            app.open_neural()
+            app._on_escape()                                            # Esc: JARVIS'i kapatmaz, çekirdeğe döner
+            self.assertFalse(app._neural_view)
+            q.assert_not_called()
+            app._on_escape()                                            # çekirdek ekranında Esc eskisi gibi kapatır
+            q.assert_called_once()
+
+    def test_gomulemezse_ayri_pencere_yedegi_ve_sesli_odak(self):
+        app = self.app
         opened = []
-        with mock.patch("neural.engine", return_value=eng), \
+        with mock.patch("neural.engine", return_value=self.eng), mock.patch("neural.pencere.is_embedded", return_value=False), \
+                mock.patch("neural.pencere.embed", return_value=None), \
                 mock.patch("neural.pencere.open_window", side_effect=lambda url: opened.append(url) or "acik"):
             app.open_neural("dept:studyo")
+            self.assertTrue(self.wait(lambda: bool(opened)))
+            app._tick_body()
+        self.assertIn("odak=dept%3Astudyo", opened[0])
+        self.assertNotIn("gomulu=1", opened[0])
+        self.assertFalse(app._neural_view, "gömülemeyince JARVIS çekirdek ekranında kalır")
+        sent = []
+        with mock.patch("neural.engine", return_value=self.eng), mock.patch("neural.pencere.is_embedded", return_value=True), \
+                mock.patch("neural.pencere.show"), mock.patch("neural.pencere.place"), \
+                mock.patch("neural.sunucu.Server.ui", side_effect=lambda self_, msg: sent.append(msg) or 1, autospec=True):
+            app.open_neural("dept:finans")                              # zaten gömülü: yeniden açmaz, odak komutu yollar
+            self.assertTrue(self.wait(lambda: bool(sent)))
+        self.assertEqual(sent, [{"odak": "dept:finans"}])
+        app.close_neural()
+
+
+class GomuluSayfa(Base):
+    def test_cerceve_olcumu_ve_ui_yayini(self):
+        from neural import pencere
+        old = pencere._frame
+        try:
+            pencere.set_frame(36, 8)
+            self.assertEqual(pencere._frame, (36, 8))
+            pencere.set_frame(500, 8)                                   # anlamsız ölçüm yok sayılır
+            self.assertEqual(pencere._frame, (36, 8))
+        finally:
+            pencere._frame = old
+        srv = sunucu.Server(self.e)
+        try:
+            with mock.patch("neural.pencere.set_frame") as sf:
+                self.assertEqual(sunucu.command(srv, {"action": "cerceve", "ust": 36, "yan": 8}), "tamam")
+                sf.assert_called_once_with(36, 8)
+            with mock.patch("neural.pencere.is_embedded", return_value=True), mock.patch("neural.pencere.close") as cl:
+                sunucu.command(srv, {"action": "home"})
+                time.sleep(1.4)
+                cl.assert_not_called()                                  # gömülüyse kapatılmaz, JARVIS gizler
+            c = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=5)
+            c.request("GET", f"/api/events?t={srv.token}", headers={"Host": f"127.0.0.1:{srv.port}"})
+            r = c.getresponse()
+            r.fp.readline()
             t0 = time.time()
-            while not opened and time.time() - t0 < 5:
-                time.sleep(0.05)
-        self.assertTrue(opened and "t=" in opened[0] and "odak=dept%3Astudyo" in opened[0], opened)
-        app.events.put(("neural_home", None))
-        app._tick_body()
-        sunucu.stop()
-        eng.shutdown()
+            while not srv.ui_boxes and time.time() - t0 < 3:
+                time.sleep(0.02)
+            self.assertEqual(srv.ui({"odak": "dept:studyo"}), 1)
+            lines = [r.fp.readline().decode("utf-8") for _ in range(3)]
+            self.assertIn("event: ui\n", lines)
+            self.assertTrue(any('"odak": "dept:studyo"' in x for x in lines))
+            self.assertEqual(self.e.bus.query(types=("system.mode",)), [], "arayüz komutu olay geçmişine yazılmaz")
+            c.close()
+        finally:
+            srv.stop()
 
 
 class Performans(Base):

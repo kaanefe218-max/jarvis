@@ -6,6 +6,7 @@ import { OrbitControls } from 'three/addons/OrbitControls.js';
 
 const TOKEN = new URLSearchParams(location.search).get('t') || '';
 const FOCUS = new URLSearchParams(location.search).get('odak') || '';
+const EMBED = new URLSearchParams(location.search).get('gomulu') === '1';   // JARVIS penceresine gömülü
 const HEX = { bg: 0x04080E, panel: 0x09131E, active: 0x67DCFF, idle: 0x5D7182, done: 0x69C7A5, err: 0xFF6879, appr: 0xE7BA68, text: 0xD9EBF5 };
 const CSS = { active: '#67DCFF', idle: '#5D7182', done: '#69C7A5', err: '#FF6879', appr: '#E7BA68' };
 const STATUS = { idle: 'idle', active: 'active', retrying: 'active', waiting: 'idle', approval: 'appr', done: 'done', error: 'err' };
@@ -59,6 +60,7 @@ function connect(kanal) {
   es.onopen = () => { if (kanal === 'gercek') { setConn('', 'canlı bağlantı · olay #' + st.lastSeq); scheduleState(); } };
   es.onerror = () => { if (kanal === 'gercek') setConn('warn', 'bağlantı koptu, yeniden bağlanılıyor (eksik olaylar telafi edilecek)…'); };
   es.addEventListener('resync', () => loadState());
+  es.addEventListener('ui', (m) => { try { const d = JSON.parse(m.data); if (d.odak) applyFocus(d.odak); } catch { /* yok say */ } });
   es.onmessage = (m) => { let ev; try { ev = JSON.parse(m.data); } catch { return; } onEvent(st, ev, kanal); };
 }
 function onEvent(st, ev, kanal) {
@@ -485,7 +487,7 @@ $('#c-anim').onclick = (e) => { S.animPaused = !S.animPaused; e.target.classList
 $('#c-dept').onchange = (e) => { S.dept = e.target.value; if (S.dept) { const d = S.yapi.departments.find((x) => x.id === S.dept); const pts = [d.yonetici, ...d.uzmanlar].map((id) => POS[id]); const b = new THREE.Box3().setFromPoints(pts); fit(b.getCenter(new THREE.Vector3()), 200); showTab('ajan'); } else fit(); refreshVisual(); };
 $('#c-q').value = S.quality; $('#c-q').onchange = (e) => { localStorage.setItem('nq', e.target.value); location.reload(); };
 $('#b-full').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); };
-$('#b-home').onclick = async () => { await cmd('home'); setTimeout(() => window.close(), 400); };
+$('#b-home').onclick = async () => { await cmd('home'); if (!EMBED) setTimeout(() => window.close(), 400); };
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('#detail').hidden = true; S.sel = null; refreshVisual(); } });
 
 // ------------------------------------------------------------------ paneller
@@ -668,14 +670,32 @@ async function replay(tid) {
 }
 $('#rp-stop').onclick = () => { rpTimers.forEach(clearTimeout); S.replay = null; $('#replaybar').hidden = true; $('#modebadge').className = 'badge ' + (S.mode === 'sim' ? 'sim' : 'real'); $('#modebadge').textContent = S.mode === 'sim' ? 'SİMÜLASYON' : 'GERÇEK'; packets.length = 0; for (const v of Object.values(veins)) v.packs.length = 0; refreshVisual(); panels(); };
 
+function applyFocus(f) {   // sesli/URL odak: dept:<id> | ajan:<id> | hatalar | gecmis
+  if (!f || !S.yapi) return;
+  if (f.startsWith('dept:')) { $('#c-dept').value = f.slice(5); $('#c-dept').onchange({ target: $('#c-dept') }); }
+  else if (f.startsWith('ajan:')) { S.sel = f.slice(5); showTab('ajan'); showDetail(S.sel); refreshVisual(); }
+  else if (f === 'hatalar') { S.dim = true; $('#c-dim').classList.add('on'); $('#c-focus').onclick(); }
+  else if (f === 'gecmis') showTab('gecmis');
+}
+
+// ------------------------------------------------------------------ JARVIS'e gömülü kip
+// Tarayıcının kendi çizdiği başlık çubuğu, JARVIS penceresinde görünmesin diye ölçülüp JARVIS'e bildirilir (pencere o kadar yukarı kayar).
+function reportFrame() {
+  const dpr = devicePixelRatio || 1, side = Math.max(0, (outerWidth - innerWidth) / 2), top = Math.max(0, outerHeight - innerHeight - side);
+  api('/api/cmd', { action: 'cerceve', ust: Math.round(top * dpr), yan: Math.round(side * dpr) }).catch(() => {});
+}
+if (EMBED) {
+  document.body.classList.add('gomulu'); $('#b-full').hidden = true;
+  $('#b-home').title = 'JARVIS çekirdek ekranına dön (ajanlar çalışmaya devam eder)';
+  setTimeout(reportFrame, 300); setTimeout(reportFrame, 1500);
+  let rf = 0; addEventListener('resize', () => { clearTimeout(rf); rf = setTimeout(reportFrame, 400); });
+}
+
 // ------------------------------------------------------------------ açılış
 if (S.quality === '2d') webgl = false;
 (async () => {
   await loadState(); connect('gercek'); showTab('ajan');
-  if (FOCUS.startsWith('dept:')) { $('#c-dept').value = FOCUS.slice(5); $('#c-dept').onchange({ target: $('#c-dept') }); }
-  else if (FOCUS.startsWith('ajan:')) { S.sel = FOCUS.slice(5); showDetail(S.sel); renderTab(); }
-  else if (FOCUS === 'hatalar') { S.dim = true; $('#c-dim').classList.add('on'); $('#c-focus').onclick(); }
-  else if (FOCUS === 'gecmis') showTab('gecmis');
+  applyFocus(FOCUS);
   refreshVisual();
 })();
 window.__neural = { S, packets, veins: () => Object.keys(veins).length, segs: () => segs.length, gl: () => !!renderer,

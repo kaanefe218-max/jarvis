@@ -161,7 +161,9 @@ Otomatik testler düğmelerin doğru fonksiyonu çağırdığını doğruladı; 
 
 ## 6. Neural System V9 (2026-11-26)
 - [ ] Alt çubukta ağ simgeli **Sistem** düğmesi (Ayarlar'ın solunda) var; diğer düğmeler ve ana ekran çekirdeği aynen duruyor.
-- [ ] Sistem'e bas → Edge uygulama penceresi açılır (≈2 sn); üstte NEURAL SYSTEM V9, ortada çekirdek + 6 departman + damarlar. Fareyle döndür/yakınlaştır, 2D, Sıfırla çalışıyor.
+- [ ] Sistem'e bas → Sistem ekranı JARVIS'in KENDİ penceresinde (orta alan) ≈2 sn'de açılır; tarayıcı sekmesi/başlık çubuğu YOK; JARVIS'in üst/alt çubukları yerinde, düğmenin adı "Ana ekran" olur. Fareyle döndür/yakınlaştır, 2D, Sıfırla çalışıyor.
+- [ ] Gömülü sayfada alttaki "Ajan ekibine görev ver" kutusuna TIKLAYIP YAZ: klavye girişi çalışıyor mu? (gerçek klavyeyle denenmedi; sentetik tuşa basma kullanıcının ekranına karışacağı için yapılmadı)
+- [ ] "Ana ekran" (alt çubuk ya da sayfadaki) ve Esc → çekirdek ekranı geri gelir; Esc JARVIS'i KAPATMAZ (yalnız çekirdek ekranındayken kapatır).
 - [ ] Alttaki kutuya "yapay zeka ajanları hakkında araştırma raporu hazırla" yaz → damarlarda ışık paketleri, ajanlar cyan → yeşil; bitince JARVIS ana ekranına "🧠 Neural ... tamamlandı" yazar.
 - [ ] Görev sürerken pencereyi kapat → görev bitmeye devam eder (ana ekrandaki bildirim gelir). "Ana ekran" düğmesi JARVIS'i öne getirir.
 - [ ] Sesle: "sinir sistemini aç", "stüdyo ekibini göster", "ajanlarla bitcoin piyasasını analiz et", "hangi ajanlar çalışıyor", "bu işi hangi ajanlara dağıttın", "bugünkü API kullanımını göster", "bütün görevleri durdur", "kaldığın yerden devam et", "geçmiş görevleri göster".
