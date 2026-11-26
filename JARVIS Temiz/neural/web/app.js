@@ -110,14 +110,15 @@ function reduce(st, ev, live) {
 
 // ------------------------------------------------------------------ yerleşim
 const DEPT_POS = { sol_ust: [-560, 250, 10], ust_orta: [0, 345, -40], sag_ust: [560, 250, 10], sag_alt: [560, -250, 10], alt_orta: [0, -345, -40], sol_alt: [-560, -250, 10] };
-const POS = {}; const DEPT_OF = {}; const ROLE = {};
+const POS = {}; const DEPT_OF = {}; const ROLE = {}; const MGR = {};   // MGR: ajan → bağlı olduğu üst birim (uzman→yönetici→core)
 const SEG_ORDER = [];
 function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 function layout() {
   POS.core = new THREE.Vector3(0, 0, 0);
   for (const d of S.yapi.departments) {
     const m = new THREE.Vector3(...DEPT_POS[d.konum]);
-    POS[d.yonetici] = m; DEPT_OF[d.yonetici] = d.id; ROLE[d.yonetici] = 'yonetici';
+    POS[d.yonetici] = m; DEPT_OF[d.yonetici] = d.id; ROLE[d.yonetici] = 'yonetici'; MGR[d.yonetici] = 'core';
+    for (const u of d.uzmanlar) MGR[u] = d.yonetici;
     const out = new THREE.Vector2(m.x, m.y * 1.6).normalize();
     const n = d.uzmanlar.length, spread = n > 3 ? 1.5 : 1.15;
     d.uzmanlar.forEach((id, i) => {
@@ -155,15 +156,15 @@ const stage = $('#stage'), glc = $('#gl'), c2d = $('#c2d');
 let renderer = null, scene, cam, camP, camO, controls, coreGroup, sphere, band, segs = [], mgrMeshes = {}, specMesh, specIdx = {}, halos = {}, veins = {}, pick = [], packetPts;
 const packets = []; const flashes = []; let coreFlashUntil = 0;
 let webgl = true;
-const veinVS = `uniform float uRad; uniform float uSeed; uniform float uTaper; varying vec2 vUv; varying vec3 vN; varying vec3 vV;
-void main(){ vUv=uv; float th=(1.0-uTaper*uv.x)*(0.82+0.18*sin(uv.x*23.0+uSeed)); vec3 p=position-normal*uRad*(1.0-th);
+const veinVS = `uniform float uRad; uniform float uSeed; uniform float uTaper; uniform float uPulse; varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+void main(){ vUv=uv; float th=(1.0-uTaper*uv.x)*(0.82+0.18*sin(uv.x*23.0+uSeed)); vec3 p=position-normal*uRad*(1.0-th)+normal*uRad*0.7*uPulse;
 vec4 mv=modelViewMatrix*vec4(p,1.0); vN=normalize(normalMatrix*normal); vV=normalize(-mv.xyz); gl_Position=projectionMatrix*mv; }`;
 const veinFS = `uniform vec3 uBase; uniform vec3 uCol; uniform float uPulse; uniform float uTime; uniform float uOp; uniform vec4 uPk[4]; uniform vec3 uPc[4];
 varying vec2 vUv; varying vec3 vN; varying vec3 vV;
 void main(){ float rim=pow(1.0-abs(dot(vN,vV)),1.5); vec3 c=uBase*(0.30+0.95*rim)+vec3(0.55,0.72,0.86)*pow(rim,7.0)*0.35;
-c+=0.035*sin(vUv.x*260.0)*uBase; c+=uCol*uPulse*(0.22+0.18*sin(uTime*2.4-vUv.x*9.0)); float g=0.0; vec3 gc=vec3(0.0);
+c+=0.035*sin(vUv.x*260.0)*uBase; float fl=0.5+0.5*sin(uTime*3.2-vUv.x*16.0); c+=uCol*uPulse*(0.55+0.75*fl*fl); float g=0.0; vec3 gc=vec3(0.0);
 for(int i=0;i<4;i++){ float d=vUv.x-uPk[i].x; float k=exp(-d*d*700.0)*uPk[i].y; gc+=uPc[i]*k; g+=k; }
-c+=gc*2.4; gl_FragColor=vec4(c, clamp(uOp*(0.40+0.55*rim+g*0.7),0.0,1.0));
+c+=gc*2.4; gl_FragColor=vec4(c, clamp(uOp*(0.40+0.55*rim+g*0.7)+uPulse*0.45,0.0,1.0));
 #include <colorspace_fragment>
 }`;
 const ptsVS = `attribute float aPhase; uniform float uTime; uniform float uLvl; uniform float uSize; uniform float uPR; varying float vA;
@@ -298,10 +299,22 @@ function fadedOf(id) {
   if (S.dept && DEPT_OF[id] !== S.dept && id !== 'core') return true;
   return S.dim && (s === 'idle' || s === 'waiting');
 }
-function chActive(ch) {
-  const st = vis(); const on = (id) => ['active', 'retrying', 'approval'].includes(st.agents[id]?.status);
-  return on(ch.a) && on(ch.b);
+// Çalışan ajana giden yol: Core → yönetici → uzman (görevin atandığı kanal). Ajan çalıştığı sürece yanık kalır.
+const LIT_COL = { active: HEX.active, retrying: HEX.active, approval: HEX.appr, error: HEX.err };
+const LIT_RANK = { [HEX.err]: 1, [HEX.appr]: 2, [HEX.active]: 3 };
+function litChannels() {
+  const st = vis(), out = new Map();
+  for (const [id, a] of Object.entries(st.agents)) {
+    const c = LIT_COL[a.status];
+    if (c == null || !MGR[id]) continue;
+    for (let cur = id; MGR[cur]; cur = MGR[cur]) {
+      const ch = [cur, MGR[cur]].sort().join('~');
+      if (!out.has(ch) || LIT_RANK[c] > LIT_RANK[out.get(ch)]) out.set(ch, c);
+    }
+  }
+  return out;
 }
+function chActive(ch) { return litChannels().has(ch.id); }
 function refreshVisual() {
   if (!S.yapi) return;
   const st = vis();
@@ -315,9 +328,11 @@ function refreshVisual() {
     for (const [id, i] of Object.entries(specIdx)) { const s = STATUS[st.agents[id]?.status] || 'idle'; const c = new THREE.Color(HEX[s]); if (fadedOf(id)) c.multiplyScalar(0.35); specMesh.setColorAt(i, c); }
     if (specMesh?.instanceColor) specMesh.instanceColor.needsUpdate = true;
     for (const [id, sp] of Object.entries(halos)) { const s = STATUS[st.agents[id]?.status] || 'idle'; sp.material.color.setHex(HEX[s]); sp.material.opacity = fadedOf(id) ? 0.08 : s === 'idle' ? 0.22 : 0.75; }
+    const lit = litChannels();
     for (const v of Object.values(veins)) {
-      const act = chActive(v.ch), faded = (S.dept && !(DEPT_OF[v.ch.a] === S.dept || DEPT_OF[v.ch.b] === S.dept)) || (S.dim && !act && !v.packs.length);
+      const lc = lit.get(v.ch.id), act = lc != null, faded = (S.dept && !(DEPT_OF[v.ch.a] === S.dept || DEPT_OF[v.ch.b] === S.dept)) || (S.dim && !act && !v.packs.length);
       v.mat.uniforms.uPulse.value = act ? 1 : 0; v.mat.uniforms.uOp.value = faded ? 0.25 : 0.85;
+      if (act) v.mat.uniforms.uCol.value.setHex(lc);
       const sel = S.selCh === v.ch.id; v.mat.uniforms.uBase.value.setHex(sel ? 0x3f8fb8 : 0x2a5a7a);
     }
   }
@@ -395,10 +410,11 @@ function draw2d(now) {
   const g = c2d.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = CSS.bg || '#04080E'; g.fillStyle = '#04080E'; g.fillRect(0, 0, w, h);
   const s = Math.min(w / 1650, h / 1150) * view2d.s, ox = w / 2 + view2d.x, oy = h / 2 + view2d.y, P = (p) => [ox + p.x * s, oy - p.y * s];
   if (!Object.keys(vein2d).length) for (const ch of S.yapi.channels) vein2d[ch.id] = { ch, curve: curveFor(ch), packs: [], pts: null };
+  const lit2 = litChannels();
   for (const v of Object.values(vein2d)) {
     v.pts = v.pts || v.curve.getPoints(32);
-    const act = chActive(v.ch); g.beginPath(); v.pts.forEach((p, i) => { const [x, y] = P(p); i ? g.lineTo(x, y) : g.moveTo(x, y); });
-    g.strokeStyle = act ? CSS.active : '#2a5a7a'; g.globalAlpha = (S.dim && !act) || (S.dept && DEPT_OF[v.ch.a] !== S.dept && DEPT_OF[v.ch.b] !== S.dept) ? 0.25 : 0.75;
+    const lc = lit2.get(v.ch.id), act = lc != null; g.beginPath(); v.pts.forEach((p, i) => { const [x, y] = P(p); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+    g.strokeStyle = act ? '#' + new THREE.Color(lc).getHexString() : '#2a5a7a'; g.globalAlpha = (S.dim && !act) || (S.dept && DEPT_OF[v.ch.a] !== S.dept && DEPT_OF[v.ch.b] !== S.dept) ? 0.25 : 0.75;
     g.lineWidth = (v.ch.tur === 'ana' ? 3 : v.ch.tur === 'capraz' ? 2 : 1.3) * Math.max(0.6, s); g.stroke(); g.globalAlpha = 1;
     for (const p of v.packs) { if (now < p.start) continue; const t = Math.min(1, (now - p.start) / p.dur), q = v.curve.getPointAt(p.fwd ? t : 1 - t), [x, y] = P(q);
       g.fillStyle = '#' + p.color.getHexString(); g.shadowColor = g.fillStyle; g.shadowBlur = 14; g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill(); g.shadowBlur = 0; }
@@ -708,4 +724,5 @@ if (S.quality === '2d') webgl = false;
 })();
 window.__neural = { S, packets, veins: () => Object.keys(veins).length, segs: () => segs.length, gl: () => !!renderer,
   draw: () => { const now = performance.now(); update(now, 0.016); if (renderer) { controls.update(); renderer.render(scene, cam); placeLabels(proj3); } else draw2d(now); },
+  lit: () => [...litChannels().keys()].sort(), pulsed: () => Object.entries(veins).filter(([, v]) => v.mat.uniforms.uPulse.value).map(([k]) => k).sort(),
   info: () => renderer ? { calls: renderer.info.render.calls, tri: renderer.info.render.triangles, geo: renderer.info.memory.geometries, tex: renderer.info.memory.textures } : null };
