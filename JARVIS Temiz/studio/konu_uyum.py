@@ -74,6 +74,18 @@ def other_version(sub: dict, text: str) -> bool:
     return bool(sub.get("num")) and any(h and h != sub["num"] for h in _hits(sub, text))
 
 
+def glued_version(sub: dict, tag: str) -> bool:
+    """Bitisik yazilmis BASKA surum: konu 'GTA 6' iken '#gtavii', '#gta5rp' (yazilmamis bosluk yuzunden other_version yakalamaz)."""
+    if not sub.get("num") or len(sub.get("words") or []) != 1:
+        return False
+    t = norm(tag).replace(" ", "")
+    w = sub["words"][0]
+    if not t.startswith(w):
+        return False
+    m = re.match(r"(\d+|viii|vii|vi|iv|v|iii|ii|ix)", t[len(w):])
+    return bool(m) and ROMAN.get(m[1], m[1]) != sub["num"]
+
+
 def same_series(sub: dict, text: str) -> bool:
     return bool(sub.get("words")) and bool(_hits(sub, text))
 

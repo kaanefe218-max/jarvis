@@ -105,7 +105,7 @@ def studio_yt(topic: str = "", count: int = 0, get: str = "", **_) -> str:
     return STUDIO.bes_run_async(topic, int(count) if count else konu.parse_count(topic))
 
 
-def kanal_uret(topic: str = "", count: int = 0, channel: str = "", **_) -> str:
+def kanal_uret(topic: str = "", count: int = 0, channel: str = "", amac: str = "yayin", **_) -> str:
     """Aktif (ya da söylenen) kanal projesi için: tek video (günün videosu, zirve ortada) ya da count>1 ise Shorts grubu. İş o kanalın kimliğine bağlanır."""
     import proje
     cid = proje.active()
@@ -132,7 +132,11 @@ def kanal_uret(topic: str = "", count: int = 0, channel: str = "", **_) -> str:
     _open_ui()
     if int(count or 0) <= 1 and not bul.restoration_topic(t):
         STUDIO.opener = _open_ui
-        return STUDIO.daily_async(t)
+        import onay
+        import yt_yayin
+        if yt_yayin._DRAFT.search(yt_yayin._n(onay.recent(0.5))):          # kullanici 'taslak/onizle' dediyse model ne derse desin yayin amacli sayilmaz
+            amac = "taslak"
+        return STUDIO.daily_async(t, "taslak" if amac != "yayin" else "yayin")
     return STUDIO.bes_run_async(t, int(count) if count else 5)
 
 
@@ -229,8 +233,10 @@ DECLARATIONS = [
                      "topic ile çağır: YouTube'da araştırıp 5 Shorts üretir. get='1,2': kullanıcı onayladıysa CC BY referansı indirir."),
      "parameters": {"type": "OBJECT", "properties": {"topic": {"type": "STRING"}, "count": {"type": "INTEGER"}, "get": {"type": "STRING"}}}},
     {"name": "kanal_uret", "description": "'Bu kanala bugün yeni bir video üret', 'kanal için video/Shorts hazırla', 'X kanalına beş Shorts' denince. count verme: konuyu araştırır, "
-     "en güçlü anı seçer, TEK video üretir; count yalnız kullanıcı sayı söylediyse. topic yalnız kullanıcı ayrıca konu söylediyse (konu kayıtlı, SORMA).",
-     "parameters": {"type": "OBJECT", "properties": {"topic": {"type": "STRING"}, "count": {"type": "INTEGER"}, "channel": {"type": "STRING"}}}},
+     "en güçlü anı seçer, TEK video üretir; count yalnız kullanıcı sayı söylediyse. topic yalnız kullanıcı ayrıca konu söylediyse (konu kayıtlı, SORMA). "
+     "amac=taslak yalnız 'taslak hazırla/önizlet' denince.",
+     "parameters": {"type": "OBJECT", "properties": {"topic": {"type": "STRING"}, "count": {"type": "INTEGER"}, "channel": {"type": "STRING"},
+                                                     "amac": {"type": "STRING", "enum": ["yayin", "taslak"]}}}},
     {"name": "studio_yt_open", "description": "Aktif kanalın hazır taslaklarından/Shorts'larından numaralı olanı (1-5) oynatır. Sıra sayısıyla istek BELİRSİZ DEĞİLDİR, sormadan çağır: 'üçüncüyü aç' -> number=3, 'beşinci', '3'ü göster'.",
      "parameters": {"type": "OBJECT", "properties": {"number": {"type": "INTEGER"}}}},
     {"name": "studio_render",

@@ -728,7 +728,7 @@ def build(m: dict, sub: dict, lang: str, folder: Path, prog: common.Progress, pr
     src_t = sec["a"] + peak
     return {"file": str(out), "title": title, "duration": ver["sure"], "peak_out": ver["olculen"], "src_t": round(src_t, 1), "src_stamp": an_ara.mmss(src_t),
             "link": an_ara.link(m["vid"], src_t) if not m.get("path") else "", "layout": rep["layout"], "hook": hook, "context": ctx_t, "verify": ver, "peak_how": how,
-            "secret": secret, "raw": {k: d.get(k) for k in ("zirve_sn", "baglam_sn", "son_sn", "kanca", "baglam", "baslik", "gorulen")}, "warn": warn, "issues": issues, "ranges": [[round(sec["a"] + a, 2), round(sec["a"] + b, 2)] for a, b in pl["keeps"]], "removed": pl["removed"], "jump": pl["jump"],
+            "text_end": c_end if ctx_t and c_end - h_end >= 1.2 else h_end, "secret": secret, "raw": {k: d.get(k) for k in ("zirve_sn", "baglam_sn", "son_sn", "kanca", "baglam", "baslik", "gorulen")}, "warn": warn, "issues": issues, "ranges": [[round(sec["a"] + a, 2), round(sec["a"] + b, 2)] for a, b in pl["keeps"]], "removed": pl["removed"], "jump": pl["jump"],
             "entry": sec["entry"], "speech": tr.get("language") or "", "music": d.get("muzik", ""), "words": len(words)}
 
 
@@ -745,13 +745,13 @@ def run(pid: str, topic: str, prog: common.Progress, tell: Callable[[str], None]
     prog.set(f"{sub['name']} için bugünün araştırması başlıyor", 2)
     hist = history(pid)
     led, gone = ledger_gate(pid, sub)
-    sc = an_ara.scan(sub, prog, lang)
     used_ = used(pid)
+    ck = checkpoint(pid, sub["name"])
+    if ck:                                                  # yarim kalan/yeniden istenen gunun isi: dogrulanmis arastirma yeniden kullanilir
+        prog.set(f"{sub['name']}: bugünkü araştırmayı yeniden kullanıyorum ({len(ck['moments'])} an)", 40)
+        sc = ck["scan"]
     blocks = [e for e in kaynak.load() if e.get("upload_block") and e.get("page")]
     blocked = {e["page"][-11:]: e["upload_block"] for e in blocks if not e.get("section")}
-    for v in sc["videos"]:
-        if v["id"] in blocked:
-            v["usable"], v["doubt"] = False, blocked[v["id"]]
 
     def bonus(m: dict) -> float:
         b = 0.0
@@ -760,12 +760,23 @@ def run(pid: str, topic: str, prog: common.Progress, tell: Callable[[str], None]
         if (m["lang"] and m["lang"][:2] not in ("en", "tr", lang)) or re.search(r"[\u0400-\u04ff\u0600-\u06ff\u0900-\u0dff\u3040-\u9fff\uac00-\ud7af]", m["title"]):      # izleyicinin anlamayacagi dil
             b -= 12
         return b
-    ms = an_ara.compare(sc["videos"], sub, prog, used_, bonus)
-    ms += own_moments([e for e in led if e.get("kind") == "user"], sub, prog, used_)
+    if ck:
+        ms = [m for m in ck["moments"] if not an_ara.taken(m, used_)]
+    else:
+        sc = an_ara.scan(sub, prog, lang)
+        for v in sc["videos"]:
+            if v["id"] in blocked:
+                v["usable"], v["doubt"] = False, blocked[v["id"]]
+        ms = an_ara.compare(sc["videos"], sub, prog, used_, bonus)
+        ms += own_moments([e for e in led if e.get("kind") == "user"], sub, prog, used_)
+        if ms:
+            save_checkpoint(pid, sub["name"], sc, ms)
     for m in ms:                                           # kesit engeli yalniz o kesit icindir (video butunu degil)
         b = next((e for e in blocks if e.get("section") and e["page"].endswith("=" + m["vid"]) and e["section"][0] <= m["t"] <= e["section"][1]), None)
         if b:
             m["usable"], m["doubt"] = False, b["upload_block"]
+        elif m["vid"] in blocked:
+            m["usable"], m["doubt"] = False, blocked[m["vid"]]
     ms.sort(key=lambda m: -m["score"])
     research = {"v": 1, "date": an_ara.today(), "channel_id": pid, "topic": sub["name"], "queries": sc["queries"], "found": sc["found"], "read": len(sc["videos"]),
                 "eliminated": sc["eliminated"][:60], "eliminated_files": gone, "history": hist["note"], "moments": ms[:20], "tried": []}
@@ -820,6 +831,33 @@ def run(pid: str, topic: str, prog: common.Progress, tell: Callable[[str], None]
     return {"ok": False, "message": f"En iyi referans: {say(best)} Kullanılabilir adaylar kurguya uymadı ({last}). {miss} Alakasız video üretmedim.", "short": None, "research": research}
 
 
+CK_TTL = 6 * 3600          # sn: ayni gunun arastirmasi bu sure icinde yeniden kullanilir
+
+
+def _ck_file(pid: str) -> Path:
+    import proje
+    return proje.sub(pid, "arastirma") / "gunluk_ara.json"
+
+
+def save_checkpoint(pid: str, topic: str, sc: dict, ms: list) -> None:
+    import proje
+    try:
+        keep = {k: sc[k] for k in ("eliminated", "queries", "found")}
+        keep["videos"] = [{k: v[k] for k in ("id", "title", "channel", "url", "views", "vpd", "is_short", "duration", "access", "access_note", "date", "doubt", "usable")
+                           if k in v} for v in sc["videos"]]
+        proje._wr(_ck_file(pid), {"v": 1, "t": time.time(), "date": an_ara.today(), "topic": topic, "scan": keep, "moments": ms})
+    except Exception:  # noqa: BLE001
+        log.exception("arastirma kaydi yazilamadi")
+
+
+def checkpoint(pid: str, topic: str) -> Optional[dict]:
+    import proje
+    d = proje._rd(_ck_file(pid), {})
+    if d.get("v") != 1 or d.get("topic") != topic or d.get("date") != an_ara.today() or time.time() - float(d.get("t") or 0) > CK_TTL or not d.get("moments"):
+        return None
+    return d
+
+
 def _ek(stamp: str) -> str:
     """12:34'ündeki / 1:05'indeki: okunan son sayiya gore ek."""
     last = stamp[-1] if stamp[-1] != "0" else stamp[-2:]
@@ -861,7 +899,7 @@ def card(m: dict, b: dict, sub: dict, best: dict) -> dict:
          "rights_note": "", "sources": [{"title": m["title"], "url": b["link"], "license": e.get("license", ""), "attribution": e.get("attribution", ""), "kind": e.get("kind", ""), "path": e["path"]}],
          "ranges": [{"clip": i, "role": "zirve" if x[0] <= b["src_t"] < x[1] else "oncesi" if x[1] <= b["src_t"] else "sonrasi", "s": x[0], "e": x[1], "layout": b["layout"]}
                     for i, x in enumerate(b["ranges"], 1)],
-         "gunluk": {"link": b["link"], "stamp": b["src_stamp"], "src_t": b["src_t"], "peak_out": b["peak_out"], "mid": b["verify"]["orta"], "verify": b["verify"], "channel": m["channel"],
+         "gunluk": {"link": b["link"], "stamp": b["src_stamp"], "src_t": b["src_t"], "peak_out": b["peak_out"], "mid": b["verify"]["orta"], "verify": b["verify"], "channel": m["channel"], "text_end": b.get("text_end", 0.0),
                     "best_ref": {"title": best["title"], "stamp": best["stamp"], "link": best["link"], "why": best["doubt"]} if best is not m else None},
          "qc": {"ok": True, "sorunlar": b["issues"], "uyarilar": b["warn"], "olcumler": b["verify"]}}
     kapak.enrich(s, ["".join(sub["name"].split())])

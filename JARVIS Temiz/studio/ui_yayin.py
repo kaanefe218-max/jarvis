@@ -1,7 +1,7 @@
 """Yayin onay ekrani (Studio'dan acilan pencere): hedef kanal, kapak, baslik, aciklama, hashtag, kredi, gorunurluk, beyanlar.
 
-Yayin iki AYRI dugmeyle onaylanir (secim -> son onay; aralarinda en az 1,5 sn, klavye tetiklemez, son onay baska yerde): pencere farenin altina
-acildiginda kazara tiklama yayin baslatmasin (2026-11-26 denemesinde sahte YouTube'da olan buydu). Onay EKRANDA GORUNEN paketin parmak izine baglidir (paket degistiyse islem yapilmaz, ekran yenilenir).
+Tek "Paylaş" dugmesi yetkidir (kullanici karari 2026-11-26: ikinci onay ekrani yok). Pencere acildiktan/degistikten sonraki 2 sn tiklama sayilmaz ve
+dugmeler klavyeyle tetiklenmez: pencere farenin altina acildiginda kazara tiklama yayin baslatmasin (sahte YouTube denemesinde yasandi). Onay EKRANDA GORUNEN paketin parmak izine baglidir (paket degistiyse islem yapilmaz, ekran yenilenir).
 Yukleme isi yt_yayin'dedir; bu pencere yalniz gosterir.
 """
 from __future__ import annotations
@@ -18,8 +18,8 @@ BG, PANEL, PANEL2, LINE = "#05090d", "#0a141b", "#0e1c25", "#16303b"
 CYAN, GOLD, TEXT, DIM, GOOD, BAD = "#5dddef", "#ffc400", "#e5eef5", "#7a97a3", "#4be3a0", "#ff6b7a"
 F = "Segoe UI"
 PRIV = {"Herkese açık": "public", "Liste dışı": "unlisted", "Özel": "private"}
-ARM_S = 1.5                 # sn
-STATE = {"onizleme": "Önizleme", "onay": "ONAY BEKLİYOR · yüklenmedi", "yukleniyor": "Yükleniyor…", "isleniyor": "YouTube'a yüklendi, işleniyor", "yayinda": "Yayında (doğrulandı)",
+ARM_S = 2.0                 # sn: pencere acildiktan/degistikten sonra tiklama sayilmayan sure
+STATE = {"onizleme": "Önizleme · yüklenmedi", "onay": "PAYLAŞIM CEVABI BEKLENİYOR · yüklenmedi", "otomatik": "Otomatik yayın sırasında", "planli": "Planlandı (doğrulandı)", "yukleniyor": "Yükleniyor…", "isleniyor": "YouTube'a yüklendi, işleniyor", "yayinda": "Yayında (doğrulandı)",
          "ozel": "Özel yüklendi (doğrulandı)", "sorun": "Dikkat"}
 
 
@@ -135,6 +135,8 @@ class YayinWindow:
             self.lbl(self.body, "Önce cevapla: " + q, 11, BAD, True)
         elif st == "onay":
             self.lbl(self.body, y.ask_text(p), 12, TEXT, True)
+        import proje
+        self.lbl(self.body, f"Otomatik yayın (bu kanal): {'AÇIK' if proje.get(p['channel_id']).get('auto_publish') else 'kapalı'} · sesle 'otomatik yayını aç/kapat'", 8, DIM)
         if p.get("note") and st not in ("onizleme", "onay"):
             self.lbl(self.body, p["note"], 10, GOOD if st in ("yayinda", "ozel", "isleniyor") else BAD)
         if p.get("url"):
@@ -142,21 +144,9 @@ class YayinWindow:
             l.bind("<Button-1>", lambda _e, u=p["url"]: webbrowser.open(u) if u.startswith("https://youtube.com/") else None)
         act = tk.Frame(self.body, bg=BG)
         act.pack(fill="x", pady=(8, 0))
-        if self.arm and st == "onay" and not q:
-            what = yk._priv("private" if self.arm == "private" else p["privacy"]).upper()
-            self.lbl(self.body, f"SON ONAY: '{p['title']}' → {p['channel']} kanalı → {what}", 12, GOLD, True)
-            self.btn(act, "back", "◀ Geri", self.disarm)
-            end = tk.Frame(self.body, bg=BG)
-            end.pack(fill="x", pady=(6, 0))
-            b = self.btn(end, "final", f"EVET, {what} YÜKLE" if self.arm == "private" or p["privacy"] != "public" else "EVET, HERKESE AÇIK YAYINLA", self.final, GOLD, "#001014")
-            b.pack_forget()
-            b.pack(side="right")                    # ilk dugmeden uzakta: cift tiklama son onayi vermez
-            return
         self.btn(act, "open", "▶ Videoyu aç", lambda: self.bg(lambda: y.open_video(p)))
-        if st == "onizleme" and live:
-            self.btn(act, "like", "Beğendim (onay ekranı)", lambda: self.bg(lambda: y.tool("like")))
-        if st == "onay" and not q and not p.get("block"):
-            name = {"public": "ONAYLIYORUM, YAYINLA", "unlisted": "ONAYLIYORUM, LİSTE DIŞI YÜKLE", "private": "ONAYLIYORUM, ÖZEL YÜKLE"}[p["privacy"]]
+        if st in ("onay", "onizleme") and live and not q and not p.get("block"):
+            name = {"public": "PAYLAŞ (herkese açık)", "unlisted": "PAYLAŞ (liste dışı)", "private": "ÖZEL YÜKLE"}[p["privacy"]]
             self.btn(act, "publish", name, lambda: self.go("publish"), CYAN, "#001014")
             if p["privacy"] != "private":
                 self.btn(act, "private", "Özel yükle", lambda: self.go("private"))
@@ -210,24 +200,17 @@ class YayinWindow:
         return time.monotonic() - self.t_shown < ARM_S
 
     def go(self, kind: str) -> None:
-        """1. adim: yalniz secim (YUKLEMEZ). Kaydedilmemis degisiklik varsa once o uygulanir ve ekran yeniden gosterilir."""
+        """Tek dugme = yayin yetkisi (ikinci onay ekrani yok). Ekran yeni acildiysa (pencere farenin altina acildi) tiklama sayilmaz;
+        kaydedilmemis degisiklik varsa once o uygulanir. Islem, ekranda GORUNEN paketin parmak izine baglidir."""
+        import yt_yayin as y
         if self.early():
             return
         if self.dirty():
             return self.save()
-        self.arm = kind
-        self.refresh()
-
-    def disarm(self) -> None:
-        self.arm = ""
-        self.refresh()
-
-    def final(self) -> None:
-        """2. adim: ekranda adi yazan kanal/baslik/gorunurluk icin son onay. Islem, GORUNEN paketin parmak izine baglidir."""
-        import yt_yayin as y
-        if self.early() or not self.arm:
-            return
-        kind, shown, self.arm = self.arm, self.shown, ""
+        if not self.shown:
+            self.shown = y.fp(self.pkg)
+            y._save({**self.pkg, "asked": self.shown})
+        shown = self.shown
         log.info("yayin onayi dugmeyle verildi: %s (%d,%d)", kind, self.win.winfo_pointerx(), self.win.winfo_pointery())
         for b in self.buttons.values():
             b.configure(state="disabled")

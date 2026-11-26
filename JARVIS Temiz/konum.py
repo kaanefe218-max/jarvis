@@ -11,6 +11,8 @@ import logging
 import math
 import os
 import subprocess
+import threading
+import time
 import urllib.request
 from pathlib import Path
 
@@ -22,6 +24,24 @@ UA = "JARVIS-Temiz/1.0 (kisisel masaustu asistan)"
 ZOOM = 12
 ZOOM_MIN, ZOOM_MAX = 0, 19   # OpenStreetMap karolarinin tam araligi (0 = tum dunya)
 LAST_ACCURACY = None   # son konumun tahmini hassasiyeti (metre)
+# Onbellek (gece taramasi 2026-11-26): dongu dakikada bir cagiriyordu -> her dakika ipapi.co istegi (gunluk ucretsiz sinir asilip 59 kez 429) ve
+# her dakika PowerShell ile Windows konum sorgusu (25 sn'ye kadar). Basari bir sure tutulur, hata/izin yok durumunda uzun sure yeniden denenmez.
+IP_OK_S, IP_FAIL_S = 6 * 3600, 30 * 60
+WIN_OK_S, WIN_NONE_S = 5 * 60, 6 * 3600
+_cache: dict = {"ip": (0.0, None), "win": (0.0, None)}           # kaynak -> (gecerlilik sonu, deger)
+_clock = threading.Lock()
+
+
+def _cached(kind: str, fetch, ok_s: float, fail_s: float):
+    now = time.monotonic()
+    with _clock:
+        until, val = _cache[kind]
+        if now < until:
+            return val
+    val = fetch()
+    with _clock:
+        _cache[kind] = (time.monotonic() + (ok_s if val else fail_s), val)
+    return val
 
 _WIN_PS = r"""
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
@@ -68,8 +88,8 @@ def _ip_location(timeout: float = 5.0):
 def get_location():
     """(lat, lon, sehir) ya da None. Windows konumu varsa onu kullanir; sehir IP'den gelir."""
     global LAST_ACCURACY
-    ip = _ip_location()
-    win = _windows_location()
+    ip = _cached("ip", _ip_location, IP_OK_S, IP_FAIL_S)
+    win = _cached("win", _windows_location, WIN_OK_S, WIN_NONE_S)
     if win:
         LAST_ACCURACY = win[2]
         return win[0], win[1], (ip[2] if ip else "")

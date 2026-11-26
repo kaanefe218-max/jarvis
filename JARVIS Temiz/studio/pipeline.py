@@ -338,20 +338,27 @@ class Studio:
                 return "Bu işi bir kanal projesine bağlayamadım; başlatmadım."
             self.busy, self.error, self.message = True, "", ""
             last = {"t": 0.0}
+            times = {"_t": time.monotonic(), "_p": "başlangıç"}         # asama sureleri (sn): olcum ve 'nerede kaldin' icin
 
             def on_progress(stage: str, pct: float) -> None:
                 self._on_progress(stage, pct)
-                if jid and time.monotonic() - last["t"] > 5:      # yarim kalirsa nerede kaldigi bilinsin
-                    last["t"] = time.monotonic()
-                    proje.job_set(pid, jid, stage=f"{stage} (%{pct:.0f})")
+                ph, now = phase(stage), time.monotonic()
+                if ph != times["_p"]:
+                    times[times["_p"]] = round(times.get(times["_p"], 0) + now - times["_t"], 1)
+                    times["_p"], times["_t"] = ph, now
+                if jid and (time.monotonic() - last["t"] > 5 or ph != times.get("_kayit")):      # yarim kalirsa nerede kaldigi bilinsin
+                    last["t"], times["_kayit"] = time.monotonic(), ph
+                    proje.job_set(pid, jid, stage=f"{stage} (%{pct:.0f})", phase=ph)
             self.progress = common.Progress(on_progress)
             prog = self.progress
         self._bump()
 
         def end(state: str) -> None:
+            times[times["_p"]] = round(times.get(times["_p"], 0) + time.monotonic() - times["_t"], 1)
             if jid:
                 try:
-                    proje.job_set(pid, jid, state=state, end=time.strftime("%Y-%m-%d %H:%M"), message=self.message[:300])
+                    proje.job_set(pid, jid, state=state, end=time.strftime("%Y-%m-%d %H:%M"), message=self.message[:300],
+                                  sureler={k: v for k, v in times.items() if not k.startswith("_")})
                 except Exception:  # noqa: BLE001
                     log.exception("is kaydi yazilamadi")
 
@@ -590,7 +597,7 @@ class Studio:
         return r or f"{who}'{topic['label']}' için YouTube'da araştırıp en güçlü anlardan {count} Shorts hazırlıyorum; bitince haber veririm."
 
     # -- gunun videosu (tek Shorts, zirve ortada)
-    def daily_async(self, topic_text: str) -> str:
+    def daily_async(self, topic_text: str, intent: str = "yayin") -> str:
         """Aktif kanalin konusunu arastirir, videolarin icindeki anlari karsilastirir, en guclu kullanilabilir andan TEK Shorts uretir."""
         import proje
         from . import gunluk
@@ -623,8 +630,9 @@ class Studio:
                     log.exception("studio penceresi acilamadi")
             try:                                          # yayin paketi (baslik/aciklama/kredi/kapak/beyan) hazirlanir; HICBIR SEY yuklenmez
                 import yt_yayin
-                yt_yayin.prepare(pid, out)
-                return res["message"] + " Önizlemeyi izle; 'videoyu aç' dersen sesli açarım. Sonra yayın bilgilerini gösterip soracağım."
+                prog.set("yayın paketi hazırlanıyor (başlık, açıklama, kapak)", 97)
+                yt_yayin.prepare(pid, out, intent=intent)
+                return res["message"] + yt_yayin.offer(pid, intent)
             except Exception:  # noqa: BLE001
                 log.exception("yayin paketi hazirlanamadi")
             return res["message"]
@@ -867,6 +875,22 @@ class Studio:
         if self.analysis:
             return f"Analiz hazır: {len(self.analysis['moments'])} önemli an var."
         return "Studio boşta; bir video bekliyor."
+
+
+PHASES = (("araştırma", ("taran", "okunuyor", "araştırma", "konu ", "yeniden kullan")), ("an analizi", ("izlen", "an ", "anlar")),
+          ("indirme", ("görüntüsü alın", "indiril")), ("yerel analiz", ("yazıya", "zirve anı", "konuşma", "sahne", "ses ve")),
+          ("render", ("kurgu", "oluşturul", "hazırlanıyor (")), ("doğrulama", ("ölçül", "kontrol")), ("yayın paketi", ("yayın paketi",)))
+
+
+def phase(stage: str) -> str:
+    """Asama metni -> olcum grubu."""
+    s = (stage or "").lower()
+    if "yayın paketi" in s:
+        return "yayın paketi"
+    for name, keys in PHASES:
+        if any(k in s for k in keys):
+            return name
+    return "diğer"
 
 
 def pipeline_safe(s: str) -> str:

@@ -408,6 +408,80 @@ class Render(tp.Temel):
         proje.switch(tp.A)
         self.assertEqual(pipeline.STUDIO.bes_result["shorts"][0]["gunluk"]["stamp"], g["stamp"])
 
+    def test_kabul1_normal_mod_tek_soru_kapak_hazir(self):
+        """Uretim -> tek Shorts, zirve ortada, kapak dosyasi projede, yayin paketi hazir ve normal modda paylasim BIR KEZ sorulur; hicbir sey yuklenmez."""
+        import onay
+        import yt_yayin
+        proje.update(tp.A, topic="GTA 6")
+        kaynak._upsert({"path": str(self.src), "title": "GTA 6 stream", "verified": True, "kind": "cc-by", "project": tp.A})     # fetch'in yaptigi gibi: hakki kayitli
+        self.go(self.moments(self.m))
+        said = []
+        onay._pending = None
+        with mock.patch.object(pipeline.STUDIO, "notifier", said.append), mock.patch.object(voice, "UI_OPEN", lambda: None), \
+                mock.patch("studio.llm.ask_json", lambda *a, **k: ({"basliklar": ["GTA 6: Kapının ardında ne var?"], "aciklama": "Kapı açılınca olanlar. Sen ne yapardın?",
+                                                                     "etiketler": ["GTA6"], "kapak_yazisi": "Bu kapı"}, "g")):
+            voice.kanal_uret()
+            self.wait()
+        asks = [s for s in said if "paylaşayım mı?" in s]
+        self.assertEqual(len(asks), 1, said)
+        self.assertIn("gta6quick kanalında herkese açık paylaşayım mı?", asks[0])
+        p = yt_yayin.load(tp.A)
+        self.assertEqual((p["state"], onay._pending["tool"], onay._pending["args"]["fp"]), ("onay", "yt_yayin", p["asked"]))
+        self.assertTrue(Path(p["cover"]).is_file())
+        self.assertTrue(Path(p["cover"]).is_relative_to(proje.folder(tp.A)))
+        self.assertEqual(p["title"], "GTA 6: Kapının ardında ne var?")
+        j = proje.jobs(tp.A)[-1]
+        self.assertTrue({"render", "doğrulama", "yayın paketi"} <= set(j["sureler"]), j["sureler"])       # asama sureleri kayitli
+        onay._pending = None
+
+    def test_kabul4_render_surerken_kanal_degisir_sohbet_ve_nerede_kaldin(self):
+        proje.update(tp.A, topic="GTA 6")
+        self.go(self.moments(self.m))
+        gate, real = threading.Event(), gunluk.edit.render_moment
+
+        def slow(*a, **k):
+            gate.wait(10)
+            return real(*a, **k)
+        with mock.patch.object(gunluk.edit, "render_moment", slow), mock.patch.object(pipeline.STUDIO, "notifier", lambda s: None):
+            voice.kanal_uret()
+            for _ in range(400):
+                if pipeline.STUDIO.stage.startswith("video oluşturuluyor") or "kurgu" in pipeline.STUDIO.stage:
+                    break
+                time.sleep(0.05)
+            r = proje.tool("status")                                              # "Nerede kaldın?"
+            self.assertIn("Şu an:", r)
+            self.assertIn("sürüyor", r)
+            proje.switch(tp.B)
+            self.assertIn("Garage Reset", proje.tool("status"))                   # sohbet/araclar calisiyor
+            gate.set()
+            self.wait()
+        self.assertEqual(len(list((proje.folder(tp.A) / "uretim").rglob("*.mp4"))), 1)
+        self.assertEqual(list((proje.folder(tp.B) / "uretim").rglob("*.mp4")), [])
+
+    def test_kabul5_yarim_kalan_is_arastirmayi_yeniden_kullanir(self):
+        proje.update(tp.A, topic="GTA 6")
+        self.go(self.moments(self.m))
+        with mock.patch.object(gunluk, "build", side_effect=RuntimeError("uygulama kapandi")), mock.patch.object(pipeline.STUDIO, "notifier", lambda s: None):
+            voice.kanal_uret()
+            self.wait()
+        self.assertTrue(gunluk.checkpoint(tp.A, "GTA 6"))
+        with mock.patch.object(an_ara, "scan", side_effect=AssertionError("tarama tekrarlanmamali")), \
+                mock.patch.object(an_ara, "compare", side_effect=AssertionError("anlar yeniden izlenmemeli")), mock.patch.object(pipeline.STUDIO, "notifier", lambda s: None):
+            voice.kanal_uret()
+            self.wait()
+        self.assertIn("hazır", pipeline.STUDIO.message)
+        self.assertEqual(len(list((proje.folder(tp.A) / "uretim").rglob("*.mp4"))), 1)
+        with mock.patch.object(an_ara, "scan", side_effect=AssertionError("tarama tekrarlanmamali")), mock.patch.object(pipeline.STUDIO, "notifier", lambda s: None):
+            voice.kanal_uret()                                                     # ayni an kullanildi: yeniden secilmez
+            self.wait()
+        self.assertIn("En iyi referans", pipeline.STUDIO.message)
+        self.assertEqual(len(list((proje.folder(tp.A) / "uretim").rglob("*.mp4"))), 1)
+
+    def test_asama_adlari(self):
+        self.assertEqual([pipeline.phase(s) for s in ("YouTube taranıyor (2/12): GTA 6", "videoların içindeki anlar izleniyor (3/9)", "seçilen anın görüntüsü alınıyor",
+                                                      "konuşma yazıya çevriliyor", "video oluşturuluyor", "zirvenin yeri son videoda ölçülüyor", "yayın paketi hazırlanıyor (başlık, açıklama, kapak)")],
+                         ["araştırma", "an analizi", "indirme", "yerel analiz", "render", "doğrulama", "yayın paketi"])
+
     def test_kullanilabilir_goruntu_yoksa_video_yok_eksik_soylenir(self):
         proje.update(tp.A, topic="GTA 6")
         self.go(self.moments())

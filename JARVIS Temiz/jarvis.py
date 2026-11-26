@@ -165,9 +165,10 @@ KANAL_KURALI = (" KANAL KURALI: Profil fotografi/banner/kapak sorulursa yt_gorse
                 "make_reels DEGIL, konu SORMADAN kanal_uret cagir (sayi soylenmediyse count verme). Kanal bilgisini hafizadan soyleme, her seferinde araci cagir. Yuklenmis ile herkese acik ayri seylerdir. "
                 "Arac 'dogrulanamadi' derse oyle soyle.")
 SYSTEM_PROMPT += KANAL_KURALI
-YAYIN_KURALI = (" YAYIN KURALI: Hazir gunun videosu icin yalniz yt_yayin kullan (yt_yukle/yt_yayinla DEGIL). 'Videoyu ac' -> yt_yayin open (hangisi diye sorma). 'Begendim', 'guzel olmus' -> yt_yayin like: "
-                "bu onay DEGILDIR, hicbir sey yuklenmez; aracin verdigi soruyu aynen sor ve bekle. YALNIZ kullanici 'onayliyorum, yayinla' derse publish, 'ozel yukle' derse private. "
-                "Baslik/aciklama/kapak degisikligi -> edit, sonra guncel bilgileri soyle ve yeniden sor. Yayinlandi demeyi yalniz arac dogruladiysa soyle; 'isleniyor' derse oyle soyle.")
+YAYIN_KURALI = (" YAYIN KURALI: Hazir video icin yalniz yt_yayin kullan (yt_yukle/yt_yayinla DEGIL). 'Videoyu ac/onizlet' -> open (hangisi diye sorma). 'Paylasayim mi?' sorusuna "
+                "'paylas', 'evet', 'yayinla', 'onayliyorum' -> publish; 'ozel yukle' -> private; 'begendim' -> like (YUKLEMEZ, soruyu tekrarlama). "
+                "'Al bu videoyu direkt/hemen paylas' -> direct (tekrar sorma). 'Otomatik yayini ac/kapat' -> auto_on/auto_off. Baslik/aciklama/kapak degisikligi -> edit. "
+                "Rutin tercihler (baslik, etiket, kapak) icin onay isteme. Yayinlandi demeyi yalniz arac dogruladiysa soyle; 'isleniyor' derse oyle soyle. 'Nerede kaldin?' -> yt_proje status.")
 SYSTEM_PROMPT += YAYIN_KURALI
 REELS_RULE = (" REELS KURALI (kesin; 'kanal icin' ya da 'kanala' denmediyse): Kullanici reels, shorts ya da kisa video hazirlamani isterse ve konu soylemediyse KONU SORMA, "
               "oneri de sunma: make_reels aracini topic bos birakarak HEMEN cagir; konuyu JARVIS secer. Arac sonucunda hangi "
@@ -2474,6 +2475,8 @@ def main():
         return
     saglamlik.kancalari_kur()
     log.info("JARVIS basliyor (python %s)", sys.version.split()[0])
+    # Canli ses istemcisi (google.genai, ~0,6 sn ice aktarma) pencere kurulurken arka planda yuklenir; cekirdek baglanmadan once beklemez.
+    threading.Thread(target=lambda: __import__("google.genai"), daemon=True, name="on-yukleme").start()
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(1)  # keskin yazi
     except Exception:  # noqa: BLE001

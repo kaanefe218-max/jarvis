@@ -13,6 +13,8 @@ import time
 _lock = threading.Lock()
 _pending: dict | None = None
 _heard = ""                    # bekleyen istekten SONRA kullanicinin soyledikleri (Core transkripti -> bellek.note)
+_segs: list = []               # bekleyen istekten sonraki kullanici sozleri, JARVIS'in her cevabiyla ayrilmis (olumsuzluk yalniz kendi sozunde gecerli)
+_recent: list = []             # son kullanici sozleri [(zaman, metin)] (yalniz bellekte, ~2 dk): komutun kendisi yetki olan islemler icin
 # Bu araclarda modelin "onaylandi" demesi yetmez: kullanicinin onay kelimesi gercekten duyulmus olmali.
 STRICT = {"yt_yukle", "yt_yayinla", "yt_altyazi_yukle", "yt_yorum_cevapla", "yt_kanal_uygula", "yt_video_yonet", "yt_video_sil", "yt_liste", "yt_yorum_yonet", "yt_studio", "yt_yayin"}
 # Kalici silmede siradan "evet" yetmez: bu kelime de duyulmus olmali.
@@ -28,6 +30,45 @@ def user_spoke(text: str) -> None:
     with _lock:
         if _pending is not None:
             _heard = (_heard + text)[-400:]
+            if not _segs or _segs[-1] is None:
+                _segs.append("")
+            if _segs[-1] is None:
+                _segs[-1] = ""
+            _segs[-1] = (_segs[-1] + text)[-300:]
+            del _segs[:-12]
+        now = time.monotonic()
+        _recent.append((now, text))
+        while _recent and (now - _recent[0][0] > 120 or len(_recent) > 200):
+            _recent.pop(0)
+
+
+def mark() -> None:
+    """JARVIS konustu: bundan sonra gelen kullanici sozu YENI bir soz sayilir."""
+    with _lock:
+        if _segs and _segs[-1] is not None:
+            _segs.append(None)
+
+
+def segments() -> list:
+    with _lock:
+        return [s for s in _segs if s]
+
+
+def recent(wait: float = WAIT_S, rx=None, seconds: float = 30.0) -> str:
+    """Son `seconds` icinde DUYULAN kullanici sozu (dokum arac cagrisindan sonra gelebilir: rx eslesene ya da `wait` dolana kadar bekler)."""
+    end = time.monotonic() + wait
+    while True:
+        with _lock:
+            t = "".join(x for at, x in _recent if time.monotonic() - at <= seconds)
+        if rx is None or time.monotonic() >= end:
+            return t
+        try:
+            from studio import konu_uyum
+            if rx.search(konu_uyum.norm(t)):
+                return t
+        except Exception:  # noqa: BLE001
+            return t
+        time.sleep(0.1)
 
 
 def _user_said_yes(need=None) -> bool:
@@ -49,9 +90,7 @@ def _decide() -> str:
     import yt_yayin
     end = time.monotonic() + WAIT_S
     while True:
-        with _lock:
-            t = _heard
-        d = yt_yayin.decision(t)
+        d = yt_yayin.decision_segments(segments())
         if d or time.monotonic() >= end:
             return d
         time.sleep(0.1)
@@ -69,6 +108,7 @@ def request(tool: str, args: dict, question: str) -> str:
     with _lock:
         _pending = pend
         _heard = ""
+        _segs.clear()
     return (f"ONAY GEREKİYOR. Kullanıcıya şunu sor: {question} "
             "Kullanıcı 'evet' derse confirm_action(yes=true), 'hayır' derse confirm_action(yes=false) çağır. "
             "Onay gelmeden işlemi tekrar çağırma.")

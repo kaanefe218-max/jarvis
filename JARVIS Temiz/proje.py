@@ -436,8 +436,22 @@ def status_text(cid: str) -> str:
     parts = [f"{title(cid)} projesi."]
     if js:
         j = js[-1]
-        parts.append(f"Son iş: {j['what']}{' (' + j['detail'] + ')' if j.get('detail') else ''}, {j['state']}, {j['start']}."
-                     + (f" Kaldığı yer: {j['stage']}. İstersen yeniden başlatayım." if j["state"] == "yarım kaldı" else ""))
+        live = ""
+        try:
+            from studio.pipeline import STUDIO
+            if j["state"] == "sürüyor" and STUDIO.busy:
+                live = f" Şu an: {STUDIO.stage} (yüzde {STUDIO.pct:.0f})."
+        except Exception:  # noqa: BLE001
+            pass
+        parts.append(f"Son iş: {j['what']}{' (' + j['detail'] + ')' if j.get('detail') else ''}, {j['state']}, {j['start']}." + live
+                     + (f" Kaldığı yer: {j['stage']}. Yeniden istersen bugünkü araştırmayı ve indirilen kesitleri yeniden kullanırım." if j["state"] == "yarım kaldı" else ""))
+    try:
+        import yt_yayin
+        y = yt_yayin.load(cid)
+        if y:
+            parts.append("Yayın: " + yt_yayin.status_text(y))
+    except Exception:  # noqa: BLE001
+        pass
     else:
         parts.append("Bu projede henüz üretim işi yok.")
     g = group(cid)
