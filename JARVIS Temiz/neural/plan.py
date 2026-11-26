@@ -18,7 +18,7 @@ MODES = {
     "hizli": "Hızlı yanıt", "derin": "Derin araştırma", "cok_adimli": "Çok adımlı plan", "uzman": "Uzman ajan",
     "paralel": "Paralel araştırma", "alternatif": "Alternatif çözüm", "dogrulama": "Çıktı doğrulama",
     "arac": "Araç kullanımı", "yeniden_plan": "Hata sonrası yeniden plan", "baglam": "Uzun görevde bağlam yönetimi",
-    "checkpoint": "Checkpoint ile devam",
+    "checkpoint": "Checkpoint ile devam", "izleme": "JARVIS işi (canlı izleme)",
 }
 
 

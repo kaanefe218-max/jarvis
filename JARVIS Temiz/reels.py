@@ -124,11 +124,27 @@ def _open_path(path: Path) -> None:
         pass
 
 
+# Gozlemciler (or. Neural System V9 ajan agi): fn(jeton, olay, **alanlar); olay: start | phase | progress | end. Hatasi isi bozmaz.
+OBSERVERS: list = []
+
+
+def _tell(event: str, **f) -> None:
+    token = JOB.get("_token") or ""
+    for fn in list(OBSERVERS):
+        try:
+            fn(token, event, **f)
+        except Exception:  # noqa: BLE001
+            log.debug("reels gozlemcisi hata verdi", exc_info=True)
+
+
 def _stage(stage: str, **kw: Any) -> None:
     if _cancel.is_set():
         raise Cancelled()
     with _lock:
+        changed = JOB.get("stage") != stage
         JOB.update(stage=stage, **kw)
+    if JOB.get("_token"):
+        _tell("phase" if changed else "progress", stage=stage, pct=kw.get("progress"))
 
 
 # ================================================================ language model
@@ -1371,18 +1387,21 @@ def _worker(topic: str, tone: str, seconds: int, video: bool, voice: str, pid: s
             msg += " " + " ".join(res["notes"])
         with _lock:
             JOB.update(stage="bitti", progress=100, done=True, message=msg, folder=str(res["folder"]))
+        _tell("end", state="bitti", message=msg)
         _open_path(Path(res["folder"]))
         _notify(msg)
     except Cancelled:
         _drop_empty_folder()
         with _lock:
             JOB.update(stage="iptal edildi", done=True, message="Reels işi iptal edildi.")
+        _tell("end", state="iptal", message="Reels işi iptal edildi.")
     except Exception as exc:  # noqa: BLE001
         log.exception("shorts job failed")
         _drop_empty_folder()
         msg = f"Reels hazırlanamadı: {exc}"
         with _lock:
             JOB.update(stage="hata", done=True, message=msg)
+        _tell("end", state="hata", message=msg)
         _notify(msg)
 
 
@@ -1461,7 +1480,8 @@ def start(topic: str, tone: str = "makara", seconds: int = DEFAULT_SEC, video: b
         _cancel.clear()
         JOB.clear()
         JOB.update(topic=topic, tone=tone, seconds=seconds, video=video, stage="başlıyor", progress=0,
-                   started=time.time(), done=False)
+                   started=time.time(), done=False, _token=f"reels-{time.time_ns()}")
+    _tell("start", what="Reels videosu", detail=topic)
     threading.Thread(target=_worker, args=(topic, tone, seconds, video, voice, _active_project()), daemon=True,
                      name="jarvis-shorts").start()
     kind = "Reels videosunu" if video else "Reels metnini ve sesini"

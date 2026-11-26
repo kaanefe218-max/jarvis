@@ -37,7 +37,7 @@ function applySnapshot(st, snap) {
   st.agents = {}; for (const [id, a] of Object.entries(snap.ajanlar || {})) st.agents[id] = { ...a };
   st.tasks = snap.gorevler || []; st.hist = snap.gecmis || []; st.approvals = snap.onaylar || [];
   st.counters = snap.sayaclar || {}; st.budget = snap.butce || {}; st.lastSeq = Math.max(st.lastSeq, snap.son_seq || 0);
-  st.incidents = snap.olaylar || []; st.paused = snap.duraklatildi; st.estop = snap.acil;
+  st.incidents = snap.olaylar || []; st.paused = snap.duraklatildi; st.estop = snap.acil; st.lastVoice = snap.son_sesli || st.lastVoice;
 }
 async function loadState(kanal = 'gercek') {
   try {
@@ -85,6 +85,10 @@ function onEvent(st, ev, kanal) {
 function reduce(st, ev, live) {
   const a = ev.agent_id && st.agents[ev.agent_id];
   const t = ev.event_type;
+  if (t === 'tool.started' && ev.resource_usage?.kaynak === 'gemini_live') {
+    st.lastVoice = ev;                                                   // JARVIS'in sesli isteğe yaptığı gerçek işlem
+    if (live && ev.resource_usage.ajan === 'core') { coreFlashUntil = performance.now() + 1400; want(); }   // ajansız: Core kendisi
+  }
   if (t === 'system.mode' && ev.status === 'sim_reset') { for (const x of Object.values(st.agents)) Object.assign(x, { status: 'idle', step: '' }); packets.length = 0; for (const v of [...Object.values(veins), ...Object.values(vein2d)]) v.packs.length = 0; st.events = [ev]; refreshVisual(); return; }
   if (a) {
     if (t === 'agent.activated') { a.status = 'active'; a.step = ev.payload_summary; a.task_id = ev.task_id; }
@@ -149,7 +153,7 @@ function curveFor(ch) {
 // ------------------------------------------------------------------ 3D sahne
 const stage = $('#stage'), glc = $('#gl'), c2d = $('#c2d');
 let renderer = null, scene, cam, camP, camO, controls, coreGroup, sphere, band, segs = [], mgrMeshes = {}, specMesh, specIdx = {}, halos = {}, veins = {}, pick = [], packetPts;
-const packets = []; const flashes = [];
+const packets = []; const flashes = []; let coreFlashUntil = 0;
 let webgl = true;
 const veinVS = `uniform float uRad; uniform float uSeed; uniform float uTaper; varying vec2 vUv; varying vec3 vN; varying vec3 vV;
 void main(){ vUv=uv; float th=(1.0-uTaper*uv.x)*(0.82+0.18*sin(uv.x*23.0+uSeed)); vec3 p=position-normal*uRad*(1.0-th);
@@ -337,7 +341,7 @@ function want() { if (!raf && !document.hidden) raf = requestAnimationFrame(fram
 function animating(now) {
   const st = vis();
   const live = !S.animPaused && (packets.length || flashes.length || Object.values(st.agents).some((a) => ['active', 'retrying'].includes(a.status)));
-  return live || now < interactUntil;
+  return live || now < interactUntil || (!S.animPaused && now < coreFlashUntil);
 }
 function frame(now) {
   raf = 0;
@@ -358,8 +362,9 @@ function update(now, dt) {
   for (let i = flashes.length - 1; i >= 0; i--) if (now - flashes[i].t0 > 650) flashes.splice(i, 1);
   if (!renderer) return;
   coreGroup.quaternion.copy(cam.quaternion);
-  if (!S.animPaused && nAct) { sphere.rotation.y += dt * 0.25; band.rotation.y += dt * 0.4; }
-  sphere.material.uniforms.uTime.value = animTime; sphere.material.uniforms.uLvl.value = Math.min(1, nAct / 4);
+  const coreBusy = !S.animPaused && now < coreFlashUntil;
+  if (!S.animPaused && (nAct || coreBusy)) { sphere.rotation.y += dt * (coreBusy ? 0.6 : 0.25); band.rotation.y += dt * 0.4; }
+  sphere.material.uniforms.uTime.value = animTime; sphere.material.uniforms.uLvl.value = Math.max(Math.min(1, nAct / 4), coreBusy ? 0.9 : 0);
   const parr = packetPts.geometry.attributes.position.array, carr = packetPts.geometry.attributes.color.array; let k = 0;
   for (const v of Object.values(veins)) {
     v.mat.uniforms.uTime.value = animTime;
@@ -512,14 +517,17 @@ function panels() {
   if (t) {
     $('#cur-title').textContent = t.title; $('#cur-mode').textContent = `${t.mode_ad} · ${t.state}` + (t.paused_reason ? ` (${t.paused_reason})` : '');
     const running = t.steps.filter((s) => ['calisiyor', 'onay', 'kota'].includes(s.state));
-    $('#cur-phase').textContent = running.length ? 'Aşama: ' + running.map((s) => `${s.title} — ${agentInfo(s.agent).ad}${s.state !== 'calisiyor' ? ' (' + ({ onay: 'onay bekliyor', kota: 'kota bekliyor' }[s.state]) + ')' : ''}`).join(' · ') : 'Sıradaki adım hazırlanıyor';
+    $('#cur-phase').textContent = running.length ? 'Aşama: ' + running.map((s) => `${s.title}${s.title.includes(agentInfo(s.agent).ad) ? '' : ' — ' + agentInfo(s.agent).ad}${s.state !== 'calisiyor' ? ' (' + ({ onay: 'onay bekliyor', kota: 'kota bekliyor' }[s.state]) + ')' : ''}`).join(' · ') : 'Sıradaki adım hazırlanıyor';
     $('#cur-bar').style.width = Math.round(t.progress * 100) + '%'; $('#cur-pct').textContent = Math.round(t.progress * 100) + '%';
     $('#cur-steps').innerHTML = t.steps.map((s) => `<span class="chip ${s.state}" title="${esc(agentInfo(s.agent).ad)}${s.error ? ' — ' + esc(s.error) : ''}${s.ozet ? '\n' + esc(s.ozet) : ''}" data-ag="${s.agent}">${esc(s.title)}</span>`).join('');
     $('#cur-steps').querySelectorAll('.chip').forEach((el) => { el.onclick = () => { S.sel = el.dataset.ag; showTab('ajan'); showDetail(el.dataset.ag); refreshVisual(); }; });
   } else {
     $('#cur-title').textContent = S.mode === 'sim' ? 'Simülasyon: ' + (S.simInfo?.senaryolar?.[$('#sim-s').value] || '') : S.replay ? 'Tekrar oynatma' : 'Çalışan görev yok';
     $('#cur-mode').textContent = ''; $('#cur-bar').style.width = '0'; $('#cur-pct').textContent = ''; $('#cur-steps').innerHTML = '';
-    $('#cur-phase').textContent = S.mode === 'sim' ? 'Bu ekrandaki hareketler SİMÜLASYONDUR; gerçek görev, araç ya da API çağrısı yoktur.' : 'Ağ boşta: tüm birimler görünür, veri akışı yok.';
+    const lv = st.lastVoice, ag = lv?.resource_usage?.ajan;
+    $('#cur-phase').textContent = S.mode === 'sim' ? 'Bu ekrandaki hareketler SİMÜLASYONDUR; gerçek görev, araç ya da API çağrısı yoktur.'
+      : lv ? `Son sesli işlem: ${lv.status} → ${ag && ag !== 'core' ? agentInfo(ag).ad : 'JARVIS Core doğrudan yaptı (ajan gerekmedi)'} · ${tm(lv.timestamp)}`
+      : 'Ağ boşta: tüm birimler görünür, veri akışı yok.';
   }
   const ap = S.mode === 'gercek' ? S.real.approvals : [];
   $('#approvals').innerHTML = ap.length ? ap.map((a) => `<div class="appr"><p><b>${esc(agentInfo(a.agent_id).ad)}</b>: ${esc(a.summary)}</p><button class="primary" data-ok="${a.id}">Onayla</button> <button data-no="${a.id}">Reddet</button> <span class="muted">${tm(a.created)}</span></div>`).join('') : '<div class="muted">Bekleyen onay yok.</div>';

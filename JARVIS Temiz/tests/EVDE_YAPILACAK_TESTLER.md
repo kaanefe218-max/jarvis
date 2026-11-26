@@ -163,6 +163,7 @@ Otomatik testler düğmelerin doğru fonksiyonu çağırdığını doğruladı; 
 - [ ] Alt çubukta ağ simgeli **Sistem** düğmesi (Ayarlar'ın solunda) var; diğer düğmeler ve ana ekran çekirdeği aynen duruyor.
 - [ ] Sistem'e bas → Sistem ekranı JARVIS'in KENDİ penceresinde (orta alan) ≈2 sn'de açılır; tarayıcı sekmesi/başlık çubuğu YOK; JARVIS'in üst/alt çubukları yerinde, düğmenin adı "Ana ekran" olur. Fareyle döndür/yakınlaştır, 2D, Sıfırla çalışıyor.
 - [ ] Gömülü sayfada alttaki "Ajan ekibine görev ver" kutusuna TIKLAYIP YAZ: klavye girişi çalışıyor mu? (gerçek klavyeyle denenmedi; sentetik tuşa basma kullanıcının ekranına karışacağı için yapılmadı)
+- [ ] Sistem ekranı açıkken JARVIS'e "bu kanala bugün yeni bir video üret" de: alt panelde "JARVIS işi: Günün videosu …" belirir, aşamalar sırayla Trend Analisti → Veri Analisti → Video Kurgu → Çıktı Denetçisi → Yayın Uzmanı olarak ilerler, ağda o ajanlar cyan yanar. "Hava nasıl" gibi ajansız isteklerde çekirdek küresi kısa canlanır, altta "Core doğrudan yaptı" yazar.
 - [ ] "Ana ekran" (alt çubuk ya da sayfadaki) ve Esc → çekirdek ekranı geri gelir; Esc JARVIS'i KAPATMAZ (yalnız çekirdek ekranındayken kapatır).
 - [ ] Alttaki kutuya "yapay zeka ajanları hakkında araştırma raporu hazırla" yaz → damarlarda ışık paketleri, ajanlar cyan → yeşil; bitince JARVIS ana ekranına "🧠 Neural ... tamamlandı" yazar.
 - [ ] Görev sürerken pencereyi kapat → görev bitmeye devam eder (ana ekrandaki bildirim gelir). "Ana ekran" düğmesi JARVIS'i öne getirir.

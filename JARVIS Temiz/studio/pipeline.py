@@ -339,6 +339,8 @@ class Studio:
             self.busy, self.error, self.message = True, "", ""
             last = {"t": 0.0}
             times = {"_t": time.monotonic(), "_p": "başlangıç"}         # asama sureleri (sn): olcum ve 'nerede kaldin' icin
+            token = f"studio-{time.time_ns()}"
+            _tell(token, "start", what=what, detail=detail)
 
             def on_progress(stage: str, pct: float) -> None:
                 self._on_progress(stage, pct)
@@ -346,6 +348,9 @@ class Studio:
                 if ph != times["_p"]:
                     times[times["_p"]] = round(times.get(times["_p"], 0) + now - times["_t"], 1)
                     times["_p"], times["_t"] = ph, now
+                    _tell(token, "phase", phase=ph, stage=stage, pct=pct)
+                else:
+                    _tell(token, "progress", stage=stage, pct=pct)
                 if jid and (time.monotonic() - last["t"] > 5 or ph != times.get("_kayit")):      # yarim kalirsa nerede kaldigi bilinsin
                     last["t"], times["_kayit"] = time.monotonic(), ph
                     proje.job_set(pid, jid, stage=f"{stage} (%{pct:.0f})", phase=ph)
@@ -355,6 +360,7 @@ class Studio:
 
         def end(state: str) -> None:
             times[times["_p"]] = round(times.get(times["_p"], 0) + time.monotonic() - times["_t"], 1)
+            _tell(token, "end", state=state, message=self.message)
             if jid:
                 try:
                     proje.job_set(pid, jid, state=state, end=time.strftime("%Y-%m-%d %H:%M"), message=self.message[:300],
@@ -880,6 +886,19 @@ class Studio:
 PHASES = (("araştırma", ("taran", "okunuyor", "araştırma", "konu ", "yeniden kullan")), ("an analizi", ("izlen", "an ", "anlar")),
           ("indirme", ("görüntüsü alın", "indiril")), ("yerel analiz", ("yazıya", "zirve anı", "konuşma", "sahne", "ses ve")),
           ("render", ("kurgu", "oluşturul", "hazırlanıyor (")), ("doğrulama", ("ölçül", "kontrol")), ("yayın paketi", ("yayın paketi",)))
+
+
+# Gozlemciler (or. Neural System V9 ajan agi): fn(jeton, olay, **alanlar); olay: start | phase | progress | end.
+# Gozlemci hatasi Studio isini ASLA bozmaz.
+OBSERVERS: list = []
+
+
+def _tell(token: str, event: str, **f) -> None:
+    for fn in list(OBSERVERS):
+        try:
+            fn(token, event, **f)
+        except Exception:  # noqa: BLE001
+            log.debug("studio gozlemcisi hata verdi", exc_info=True)
 
 
 def phase(stage: str) -> str:

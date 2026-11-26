@@ -180,8 +180,11 @@ class Engine:
         self._stop = threading.Event()
         self._pool = ThreadPoolExecutor(max_workers=max(1, min(6, butce.settings()["paralel"])),
                                         thread_name_prefix="neural-ajan", initializer=_low_priority)
+        from . import kopru
+        self.bridge = kopru.Bridge(self)                   # JARVIS'in sesli işleri (araçlar, Studio/Reels) → ajan ağı
         self._load()
         self._hook_router()
+        self.bridge.hook()
         self._thread = None
         self._health_thread = None
         if start:
@@ -205,6 +208,7 @@ class Engine:
         self._pool.shutdown(wait=False, cancel_futures=True)
         self.budget.unhook()
         self._unhook_router()
+        self.bridge.unhook()
         if self._thread is not None:
             self._thread.join(2)
         with self.lock:
@@ -228,6 +232,11 @@ class Engine:
             if t.id in seen:
                 continue
             seen.add(t.id)
+            if t.origin == "jarvis" and t.state not in TASK_DONE:   # izlenen JARVIS işi: JARVIS kapanınca o iş de bitti
+                t.state, t.error = "iptal", "JARVIS kapandığı için izleme kesildi"
+                for s in t.steps:
+                    if s.state not in TERMINAL:
+                        s.state = "iptal"
             if t.state not in TASK_DONE:                       # yarım kalan görev: checkpoint'ten devam beklesin
                 for s in t.steps:
                     if s.state in ("calisiyor", "hazir"):
@@ -351,7 +360,8 @@ class Engine:
                 return
             limit = max(1, butce.settings()["paralel"])
             busy = sum(1 for t in self.tasks.values() for s in t.steps if s.state == "calisiyor")
-            for t in sorted((t for t in self.tasks.values() if t.state in TASK_ACTIVE), key=lambda t: (t.priority, t.created)):
+            for t in sorted((t for t in self.tasks.values() if t.state in TASK_ACTIVE and t.origin != "jarvis"),
+                            key=lambda t: (t.priority, t.created)):
                 if t.state == "kuyrukta":
                     t.state, t.started = "calisiyor", now
                     self._emit("task.started", t, agent_id=kayit.CORE, status="calisiyor", payload_summary=t.title)
@@ -621,6 +631,8 @@ class Engine:
             t = self._find(task_id)
             if t is None or t.state not in TASK_ACTIVE:
                 return "Duraklatılacak çalışan görev yok."
+            if t.origin == "jarvis":
+                return "Bu JARVIS işi (Studio/Reels) duraklatılamaz; istersen iptal edebilirsin."
             t.state, t.paused_reason = "duraklatildi", "kullanıcı duraklattı"
             self._save(t)
         self._emit("task.paused", t, agent_id=kayit.CORE, status="duraklatildi", payload_summary=t.title)
@@ -668,6 +680,8 @@ class Engine:
             t = self._find(task_id)
             if t is None or t.state in TASK_DONE:
                 return "İptal edilecek görev yok."
+            if t.origin == "jarvis":                           # izlenen JARVIS işi: asıl işi iptal et (bitişi işin kendisi bildirir)
+                return self.bridge.cancel(t.id) or "Bu JARVIS işi buradan iptal edilemiyor."
             now = time.time()
             for s in t.steps:
                 if s.state not in TERMINAL:
@@ -683,7 +697,7 @@ class Engine:
 
     def pause_all(self) -> str:
         with self.lock:
-            ts = [t for t in self.tasks.values() if t.state in TASK_ACTIVE]
+            ts = [t for t in self.tasks.values() if t.state in TASK_ACTIVE and t.origin != "jarvis"]
         for t in ts:
             self.pause(t.id)
         with self.lock:
@@ -736,12 +750,7 @@ class Engine:
     def _router_obs(self, stage: str, name: str, ms: float, ok: bool) -> None:
         if getattr(self.budget.local, "task_id", ""):
             return
-        if stage == "start":
-            self.bus.emit("tool.started", agent_id=kayit.CORE, status=name, payload_summary=f"Gemini Live araç çağrısı: {name}",
-                          resource_usage={"kaynak": "gemini_live"})
-        else:
-            self.bus.emit("tool.completed" if ok else "tool.failed", agent_id=kayit.CORE, status=name, duration_ms=ms,
-                          payload_summary=f"Gemini Live: {name} ({'tamam' if ok else 'hata'})", resource_usage={"kaynak": "gemini_live"})
+        self.bridge.tool(stage, name, ms, ok)          # aracı işi yapan ajana atfeder (yoksa Core doğrudan)
 
     # ---------------------------------------------------------------- sağlık
     _gpu_cache: tuple = (0.0, None)
@@ -834,9 +843,12 @@ class Engine:
         errors = [a for a in agents.values() if a["status"] == "error"]
         state = ("ACİL DURDURMA" if self.estopped else "DURAKLATILDI" if self.paused_all else
                  "ÇALIŞIYOR" if active else "HAZIR")
+        recent_tools = self.bus.query(types=("tool.started",), limit=40)
+        son_sesli = next((e for e in reversed(recent_tools) if (e.get("resource_usage") or {}).get("kaynak") == "gemini_live"), None)
         return {
             "yapi": kayit.describe(),
             "ajanlar": agents,
+            "son_sesli": son_sesli,
             "gorevler": active,
             "gecmis": recent,
             "onaylar": self.approvals.pending(),

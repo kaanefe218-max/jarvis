@@ -955,6 +955,135 @@ class GomuluSayfa(Base):
             srv.stop()
 
 
+class JarvisIsleriKoprusu(Base):
+    """Sesli isteklerle yapılan GERÇEK JARVIS işleri ağda görünür: araç → yetenek sahibi ajan; Studio/Reels aşamaları → ajanlar."""
+
+    def setUp(self):
+        super().setUp()
+        self.idle = mock.patch("neural.kopru.IDLE_AFTER_S", 0.15)
+        self.idle.start()
+
+    def tearDown(self):
+        self.idle.stop()
+        super().tearDown()
+
+    def until(self, cond, t=10.0):
+        t0 = time.time()
+        while not cond() and time.time() - t0 < t:
+            time.sleep(0.03)
+        return cond()
+
+    def test_sesli_arac_yetenek_sahibi_ajana_atfedilir(self):
+        import router
+        res = router.dispatch("web_lookup", {"query": "x"}, {"web_lookup": lambda **k: "sonuç"})
+        self.assertEqual(res, "sonuç")
+        evs = self.events()
+        act = [e for e in evs if e["event_type"] == "agent.activated"]
+        self.assertEqual([e["agent_id"] for e in act], ["a02"], "web araması Trend Analisti'ne atfedilir")
+        msgs = [(e["source_agent_id"], e["target_agent_id"]) for e in evs if e["event_type"] == "message.sent"]
+        self.assertEqual(msgs[:2], [("core", "a01"), ("a01", "a02")])
+        self.assertTrue(all(kayit.has_channel(a, b) for a, b in msgs))
+        self.assertTrue([e for e in evs if e["event_type"] == "agent.completed" and e["agent_id"] == "a02"])
+        self.assertTrue(self.until(lambda: self.e.agents["a02"].status == "idle"), "kısa süre sonra boşta")
+        snap = self.e.snapshot()
+        self.assertEqual(snap["son_sesli"]["status"], "web_lookup")
+        self.assertEqual(snap["son_sesli"]["resource_usage"]["ajan"], "a02")
+        self.assertEqual(self.e.tasks, {}, "anlık araç çağrısı geçmişi görevle doldurmaz")
+
+    def test_ajansiz_arac_core_dogrudan(self):
+        import router
+        router.dispatch("get_weather", {}, {"get_weather": lambda **k: "güneşli"})
+        evs = self.events()
+        self.assertFalse([e for e in evs if e["event_type"] == "agent.activated"])
+        st = [e for e in evs if e["event_type"] == "tool.started"][0]
+        self.assertEqual((st["agent_id"], st["resource_usage"]["ajan"]), ("core", "core"))
+        self.assertIn("Core doğrudan", st["payload_summary"])
+
+    def test_studio_isinin_gercek_asamalari_ajanlara(self):
+        from studio import common, pipeline
+        stages = [("kanaldaki yayınlar taranıyor", 5), ("anlar izleniyor ve karşılaştırılıyor", 30), ("seçilen anın görüntüsü alınıyor", 45),
+                  ("kurgu oluşturuluyor", 70), ("son video ölçülüyor ve kontrol ediliyor", 90),
+                  ("yayın paketi hazırlanıyor (başlık, açıklama, kapak)", 97)]
+
+        def job(prog: common.Progress) -> str:
+            for st, pct in stages:
+                prog.set(st, pct)
+            return "Günün videosu hazır."
+        stu = pipeline.Studio()
+        stu._run(job, "Günün videosu", "GTA 6")
+        self.assertTrue(self.until(lambda: any(t.origin == "jarvis" and t.state == "tamamlandi" for t in self.e.tasks.values())))
+        t = next(t for t in self.e.tasks.values() if t.origin == "jarvis")
+        self.assertIn("Günün videosu", t.title)
+        self.assertEqual(t.mode, "izleme")
+        self.assertEqual([s.agent for s in t.steps], ["a05", "a02", "a04", "a07", "a07", "a18", "a21"])   # indirme + kurgu: ayni ajanin iki asamasi
+        self.assertTrue(all(s.state == "bitti" for s in t.steps))
+        self.assertEqual(t.progress, 1.0)
+        self.assertIn("hazır", t.report)
+        evs = self.events(t.id)
+        hops = [(e["source_agent_id"], e["target_agent_id"]) for e in evs if e["event_type"] == "message.sent"]
+        self.assertTrue(all(kayit.has_channel(a, b) for a, b in hops))
+        self.assertIn(("a01", "a02"), hops)
+        for want in ("task.created", "task.started", "task.progress", "task.completed", "agent.activated", "agent.completed"):
+            self.assertIn(want, {e["event_type"] for e in evs})
+        for _ in range(30):                                          # motor bu görevi ÇALIŞTIRMAZ (yalnız izler)
+            self.e._tick()
+        self.assertEqual(t.state, "tamamlandi")
+
+    def test_studio_hatasi_ve_iptal(self):
+        from studio import common, pipeline
+
+        def bad(prog: common.Progress) -> str:
+            prog.set("kanaldaki yayınlar taranıyor", 5)
+            raise RuntimeError("YouTube yanıt vermedi")
+        stu = pipeline.Studio()
+        stu._run(bad, "Günün videosu", "GTA 6")
+        self.assertTrue(self.until(lambda: any(t.origin == "jarvis" and t.state == "basarisiz" for t in self.e.tasks.values())))
+        t = next(t for t in self.e.tasks.values() if t.origin == "jarvis")
+        self.assertIn("YouTube yanıt vermedi", t.error)
+        self.assertEqual(t.steps[-1].state, "hata")
+        gate = threading.Event()
+
+        def slow(prog: common.Progress) -> str:
+            prog.set("kanaldaki yayınlar taranıyor", 5)
+            gate.wait(5)
+            raise common.Cancelled()
+        stu2 = pipeline.Studio()
+        with mock.patch.object(pipeline.STUDIO, "cancel", side_effect=lambda: gate.set() or "iptal ediliyor") as cm:
+            stu2._run(slow, "Günün videosu", "GTA 6")
+            self.assertTrue(self.until(lambda: sum(1 for x in self.e.tasks.values() if x.origin == "jarvis") == 2))
+            t2 = next(x for x in self.e.tasks.values() if x.origin == "jarvis" and x.id != t.id)
+            self.assertIn("duraklatılamaz", self.e.pause(t2.id))
+            self.assertEqual(self.e.cancel(t2.id), "iptal ediliyor")
+            cm.assert_called_once()
+        self.assertTrue(self.until(lambda: t2.state == "iptal"))
+
+    def test_reels_isinin_asamalari(self):
+        import reels
+
+        def fake_run(topic, tone, seconds, video, voice):
+            reels._stage("metin yazılıyor", progress=0)
+            reels._stage("seslendiriliyor", progress=50)
+            reels._stage("video işleniyor", progress=10)
+            return {"folder": self.dir, "title": "Kara delikler", "video": None, "notes": []}
+        with mock.patch("reels.run_job", side_effect=fake_run), mock.patch("reels._open_path"), mock.patch("reels._notify"):
+            reels.start("kara delikler", "bilgi", 30, True)
+            self.assertTrue(self.until(lambda: any(t.origin == "jarvis" and t.state == "tamamlandi" for t in self.e.tasks.values())))
+        t = next(t for t in self.e.tasks.values() if t.origin == "jarvis")
+        self.assertEqual([s.agent for s in t.steps], ["a05", "a06", "a08", "a07"])
+        self.assertIn("Reels", t.title)
+
+    def test_yeniden_baslatmada_izlenen_is_iptal_sayilir(self):
+        self.e.bridge._start("studio", "tok1", "Günün videosu", "GTA 6")
+        tid = self.e.bridge.jobs["tok1"]
+        self.e.shutdown()
+        e2 = motor.Engine(self.dir / "neural.db", start=False)
+        try:
+            self.assertEqual(e2.tasks[tid].state, "iptal")
+            self.assertIn("JARVIS kapandığı", e2.tasks[tid].error)
+        finally:
+            e2.shutdown()
+
+
 class Performans(Base):
     def test_olay_ve_anlik_durum_maliyeti(self):
         t0 = time.perf_counter()
