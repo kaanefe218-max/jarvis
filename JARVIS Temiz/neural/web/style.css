@@ -69,3 +69,18 @@ pre{white-space:pre-wrap;font:11.5px Consolas,monospace;color:#cfe3ee;margin:4px
 
 @media (max-width:1280px){.stats{gap:14px}.stat b{font-size:14px}.stat span{font-size:9.5px}.brand{min-width:0}.brand small{display:none}#app{grid-template-rows:58px 1fr 260px}#bottom{grid-template-columns:1fr .8fr 1.3fr}}
 @media (max-width:900px){.stat i{display:none}#b-full{display:none}.stats{gap:10px}}
+/* yazılar tıklanabilir (ajanı seçer), çakışma ayıklaması app.js'te */
+.lbl{pointer-events:auto;cursor:pointer;padding:1px 3px;border-radius:2px}
+.lbl:hover{color:#fff;background:rgba(9,19,30,.75)}
+.lbl.ag{background:rgba(4,8,14,.55)}
+.lbl.ag.sel{color:#fff;outline:1px solid var(--active)}
+.lbl.dept.core{font-size:11px;letter-spacing:.2em;color:#9fdcee}
+/* ajan kartı: ŞU AN */
+#detail .now{border:1px solid var(--line);border-left:3px solid var(--active);background:#07111b;padding:8px 10px;margin:10px 0 8px;border-radius:3px}
+#detail .now.idle{border-left-color:var(--idle);color:var(--dim)}
+#detail .now .h{margin:0 0 4px}
+#detail .now .note{margin:4px 0;color:#eaf6fc;font:12px Consolas,monospace}
+#detail .now .bar{height:5px;margin:6px 0 4px}
+#detail .err{color:var(--err);font-size:12px;margin-bottom:6px}
+#detail .ev{font-size:11.5px;color:#c6dae6;padding:2px 0;border-bottom:1px solid #0f1f2e}
+#detail .ev span{color:var(--dim);font-family:Consolas,monospace}

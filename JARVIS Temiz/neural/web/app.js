@@ -120,10 +120,10 @@ function layout() {
     POS[d.yonetici] = m; DEPT_OF[d.yonetici] = d.id; ROLE[d.yonetici] = 'yonetici'; MGR[d.yonetici] = 'core';
     for (const u of d.uzmanlar) MGR[u] = d.yonetici;
     const out = new THREE.Vector2(m.x, m.y * 1.6).normalize();
-    const n = d.uzmanlar.length, spread = n > 3 ? 1.5 : 1.15;
+    const n = d.uzmanlar.length, spread = n > 3 ? 1.75 : 1.35;
     d.uzmanlar.forEach((id, i) => {
       const ang = Math.atan2(out.y, out.x) + (n === 1 ? 0 : (i / (n - 1) - 0.5) * spread);
-      const r = 128 + (i % 2) * 22;
+      const r = 150 + (i % 2) * 28;
       POS[id] = new THREE.Vector3(m.x + Math.cos(ang) * r, m.y + Math.sin(ang) * r * 0.78, m.z + [-55, 40, -20, 60][i % 4]);
       DEPT_OF[id] = d.id; ROLE[id] = 'uzman';
     });
@@ -156,15 +156,25 @@ const stage = $('#stage'), glc = $('#gl'), c2d = $('#c2d');
 let renderer = null, scene, cam, camP, camO, controls, coreGroup, sphere, band, segs = [], mgrMeshes = {}, specMesh, specIdx = {}, halos = {}, veins = {}, pick = [], packetPts;
 const packets = []; const flashes = []; let coreFlashUntil = 0;
 let webgl = true;
-const veinVS = `uniform float uRad; uniform float uSeed; uniform float uTaper; uniform float uPulse; varying vec2 vUv; varying vec3 vN; varying vec3 vV;
-void main(){ vUv=uv; float th=(1.0-uTaper*uv.x)*(0.82+0.18*sin(uv.x*23.0+uSeed)); vec3 p=position-normal*uRad*(1.0-th)+normal*uRad*0.7*uPulse;
+// Canlı ışık süzülmesi (yalnız ajan gerçekten çalışırken, uPulse=1): ajana doğru kayan üç yumuşak ışık damlası; damla geçerken
+// damar hafifçe şişer; genel parlaklık yavaşça "nefes alır" (parlar, biraz söner, yeniden parlar).
+const FLOW_GLSL = `float flowAt(float x, float t, float seed){ float f=0.0; for(int k=0;k<3;k++){ float pos=fract(t*0.30+float(k)/3.0+seed*0.13);
+  float d=x-pos; f+=exp(-d*d*150.0)*smoothstep(0.0,0.12,pos)*smoothstep(1.0,0.80,pos); } return f; }`;
+const veinVS = `uniform float uRad; uniform float uSeed; uniform float uTaper; uniform float uPulse; uniform float uTime; varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+${FLOW_GLSL}
+void main(){ vUv=uv; float th=(1.0-uTaper*uv.x)*(0.82+0.18*sin(uv.x*23.0+uSeed)); float fl=uPulse*flowAt(uv.x,uTime,uSeed);
+vec3 p=position-normal*uRad*(1.0-th)+normal*uRad*(0.35*uPulse+0.9*fl);
 vec4 mv=modelViewMatrix*vec4(p,1.0); vN=normalize(normalMatrix*normal); vV=normalize(-mv.xyz); gl_Position=projectionMatrix*mv; }`;
-const veinFS = `uniform vec3 uBase; uniform vec3 uCol; uniform float uPulse; uniform float uTime; uniform float uOp; uniform vec4 uPk[4]; uniform vec3 uPc[4];
+const veinFS = `uniform vec3 uBase; uniform vec3 uCol; uniform float uPulse; uniform float uTime; uniform float uOp; uniform float uSeed; uniform vec4 uPk[4]; uniform vec3 uPc[4];
 varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+${FLOW_GLSL}
 void main(){ float rim=pow(1.0-abs(dot(vN,vV)),1.5); vec3 c=uBase*(0.30+0.95*rim)+vec3(0.55,0.72,0.86)*pow(rim,7.0)*0.35;
-c+=0.035*sin(vUv.x*260.0)*uBase; float fl=0.5+0.5*sin(uTime*3.2-vUv.x*16.0); c+=uCol*uPulse*(0.55+0.75*fl*fl); float g=0.0; vec3 gc=vec3(0.0);
+c+=0.035*sin(vUv.x*260.0)*uBase;
+float br=0.5+0.5*sin(uTime*1.55+uSeed); br=br*br*(3.0-2.0*br); float fl=flowAt(vUv.x,uTime,uSeed);
+float glow=uPulse*(0.22+0.38*br+1.35*fl); c+=uCol*glow+vec3(1.0)*uPulse*fl*(0.18+0.22*br);
+float g=0.0; vec3 gc=vec3(0.0);
 for(int i=0;i<4;i++){ float d=vUv.x-uPk[i].x; float k=exp(-d*d*700.0)*uPk[i].y; gc+=uPc[i]*k; g+=k; }
-c+=gc*2.4; gl_FragColor=vec4(c, clamp(uOp*(0.40+0.55*rim+g*0.7)+uPulse*0.45,0.0,1.0));
+c+=gc*2.4; gl_FragColor=vec4(c, clamp(uOp*(0.40+0.55*rim+g*0.7)+uPulse*(0.22+0.18*br+0.45*fl),0.0,1.0));
 #include <colorspace_fragment>
 }`;
 const ptsVS = `attribute float aPhase; uniform float uTime; uniform float uLvl; uniform float uSize; uniform float uPR; varying float vA;
@@ -235,6 +245,12 @@ function buildWorld() {
   const mtx = new THREE.Matrix4();
   specs.forEach((a, i) => { mtx.makeTranslation(POS[a.id].x, POS[a.id].y, POS[a.id].z); specMesh.setMatrixAt(i, mtx); specMesh.setColorAt(i, new THREE.Color(HEX.idle)); specIdx[a.id] = i; });
   specMesh.userData = { kind: 'spec', ids: specs.map((a) => a.id) }; scene.add(specMesh); pick.push(specMesh);
+  const hitGeoM = new THREE.SphereGeometry(32, 8, 6), hitGeoS = new THREE.SphereGeometry(22, 8, 6), hitMat = new THREE.MeshBasicMaterial({ visible: false });
+  for (const a of S.yapi.agents) {           // kolay tıklama: düğümden büyük, görünmez yakalama küresi
+    if (a.id === 'core') continue;
+    const hm = new THREE.Mesh(a.rol === 'yonetici' ? hitGeoM : hitGeoS, hitMat); hm.position.copy(POS[a.id]); hm.userData = { kind: 'ag', id: a.id };
+    scene.add(hm); pick.push(hm);
+  }
   for (const a of S.yapi.agents) {
     if (a.id === 'core') continue;
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: HT, color: HEX.idle, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -267,30 +283,66 @@ function buildLabels() {
   for (const d of S.yapi.departments) {
     const ag = S.yapi.agents.find((a) => a.id === d.yonetici);
     const el = document.createElement('div'); el.className = 'lbl dept'; el.innerHTML = `${esc(d.ad)}<small>${esc(ag.ad)}</small>`; box.appendChild(el); labels['d:' + d.id] = el;
+    el.title = `${d.ad} — ${ag.ad}`; el.onclick = () => selectAgent(d.yonetici);
     const o = document.createElement('option'); o.value = d.id; o.textContent = d.ad; $('#c-dept').appendChild(o);
   }
   for (const a of S.yapi.agents) {
     if (a.id === 'core') continue;
     const el = document.createElement('div'); el.className = 'lbl ag'; el.textContent = String(a.no).padStart(2, '0'); box.appendChild(el); labels[a.id] = el;
+    el.title = a.ad; el.onclick = () => selectAgent(a.id);
   }
-  const c = document.createElement('div'); c.className = 'lbl dept'; c.innerHTML = 'JARVIS CORE<small>merkezî zekâ · 23 birim</small>'; box.appendChild(c); labels.core = c;
+  const c = document.createElement('div'); c.className = 'lbl dept core'; c.textContent = 'JARVIS CORE'; box.appendChild(c); labels.core = c;
+  for (const el of Object.values(labels)) { el._w = el.offsetWidth; el._h = el.offsetHeight; }   // boyut bir kez ölçülür (yazı değişmez)
 }
 const v3 = new THREE.Vector3();
+// Yazı yerleşimi + çakışma ayıklama: önce çekirdek, sonra bölümler, sonra çalışan/seçili/üzerine gelinen ajanlar, en son boştakiler.
+// Bölüm/çekirdek yazısı çakışırsa boş yere kaydırılır; ajan numarası çakışırsa gizlenir (üzerine gelince/tıklayınca görünür).
+function labelPri(k, st) {
+  if (k === 'core') return 4;
+  if (k.startsWith('d:')) return 3;
+  return (['active', 'retrying', 'approval', 'error'].includes(st.agents[k]?.status) || S.sel === k || S.hover === k) ? 2 : 1;
+}
 function placeLabels(project) {
-  const w = stage.clientWidth, h = stage.clientHeight, st = vis();
+  const w = stage.clientWidth, h = stage.clientHeight, st = vis(), items = [];
   for (const [k, el] of Object.entries(labels)) {
     let p;
-    if (k === 'core') p = new THREE.Vector3(0, -205, 0);
-    else if (k.startsWith('d:')) { const d = S.yapi.departments.find((x) => x.id === k.slice(2)); p = POS[d.yonetici].clone().add(new THREE.Vector3(0, 48, 0)); }
-    else p = POS[k].clone().add(new THREE.Vector3(0, ROLE[k] === 'yonetici' ? -34 : -17, 0));
+    if (k === 'core') p = new THREE.Vector3(0, -192, 0);
+    else if (k.startsWith('d:')) {            // bölüm adı yöneticinin ÇEKİRDEĞE bakan tarafında (uzmanlar dış tarafta)
+      const m = POS[S.yapi.departments.find((x) => x.id === k.slice(2)).yonetici];
+      p = m.clone().add(new THREE.Vector3(-m.x, -m.y, 0).normalize().multiplyScalar(70));
+    } else p = POS[k].clone().add(new THREE.Vector3(0, ROLE[k] === 'yonetici' ? -32 : -20, 0));
     const [x, y, ok] = project(p, w, h);
-    el.style.display = ok ? '' : 'none'; el.style.left = x + 'px'; el.style.top = y + 'px';
     if (!k.startsWith('d:') && k !== 'core') {
       const s = STATUS[st.agents[k]?.status] || 'idle';
-      el.className = 'lbl ag' + ({ active: ' act', err: ' err', appr: ' apr', done: ' don' }[s] || '') + (fadedOf(k) ? ' faded' : '');
+      el.className = 'lbl ag' + ({ active: ' act', err: ' err', appr: ' apr', done: ' don' }[s] || '') + (fadedOf(k) ? ' faded' : '') + (S.sel === k ? ' sel' : '');
     } else if (k.startsWith('d:')) el.classList.toggle('faded', !!S.dept && S.dept !== k.slice(2));
+    if (!el._w) { el.style.display = ''; el._w = el.offsetWidth; el._h = el.offsetHeight; }
+    items.push({ k, el, x, y, ok, pri: labelPri(k, st) });
+  }
+  items.sort((a, b) => b.pri - a.pri);
+  const placed = [], over = (r) => placed.some((q) => r.x < q.x + q.w && r.x + r.w > q.x && r.y < q.y + q.h && r.y + r.h > q.y);
+  for (const it of items) {
+    if (!it.ok) { it.el.style.display = 'none'; continue; }
+    const W = it.el._w + 6, H = it.el._h + 2;
+    let r = { x: it.x - W / 2, y: it.y - H / 2, w: W, h: H }, y = it.y;
+    let x = it.x;
+    if (over(r)) {
+      if (it.pri < 2) { it.el.style.display = 'none'; continue; }
+      let moved = false;                    // bölüm/çekirdek: dikey kaydır; çalışan/seçili ajan numarası: yakına (her yöne) kaydır
+      const lim = it.pri >= 3 ? 96 : 40, dirs = it.pri >= 3 ? [[0, 1], [0, -1]] : [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+      for (let d = 6; d <= lim && !moved; d += 6) {
+        for (const [dx, dy] of dirs) {
+          const r2 = { ...r, x: r.x + dx * d, y: r.y + dy * d };
+          if (!over(r2)) { r = r2; x = it.x + dx * d; y = it.y + dy * d; moved = true; break; }
+        }
+      }
+      if (!moved && it.pri < 3) { it.el.style.display = 'none'; continue; }
+    }
+    placed.push(r);
+    it.el.style.display = ''; it.el.style.left = x + 'px'; it.el.style.top = y + 'px';
   }
 }
+function selectAgent(id) { S.sel = id; S.selCh = null; showTab('ajan'); showDetail(id); refreshVisual(); }
 const proj3 = (p, w, h) => { v3.copy(p); if (cam === camO) v3.z = 0; v3.project(cam); return [(v3.x * 0.5 + 0.5) * w, (-v3.y * 0.5 + 0.5) * h, v3.z < 1 && v3.z > -1]; };
 
 // ------------------------------------------------------------------ görsel durum ← olaylar
@@ -458,6 +510,8 @@ let hoverT = 0;
 stage.addEventListener('pointermove', (ev) => {
   if (performance.now() - hoverT < 40 || ev.buttons) return; hoverT = performance.now();
   const h = hitAt(ev), tip = $('#tip');
+  const hv = h?.kind === 'ag' ? h.id : null;
+  if (hv !== S.hover) { S.hover = hv; want(); }                        // üzerine gelinen ajanın numarası her zaman görünür
   if (!h) { tip.hidden = true; stage.style.cursor = ''; return; }
   stage.style.cursor = 'pointer'; tip.hidden = false;
   const r = stage.getBoundingClientRect(); tip.style.left = (ev.clientX - r.left + 14) + 'px'; tip.style.top = (ev.clientY - r.top + 10) + 'px';
@@ -469,8 +523,8 @@ stage.addEventListener('pointerdown', (ev) => { downAt = [ev.clientX, ev.clientY
 stage.addEventListener('pointerup', (ev) => {
   if (!downAt || Math.hypot(ev.clientX - downAt[0], ev.clientY - downAt[1]) > 5) return;
   const h = hitAt(ev); if (!h) { S.sel = null; S.selCh = null; $('#detail').hidden = true; refreshVisual(); return; }
-  if (h.kind === 'ag') { S.sel = h.id; S.selCh = null; showTab('ajan'); showDetail(h.id); }
-  else { S.selCh = h.id; S.sel = null; showTab('iletisim'); $('#detail').hidden = true; }
+  if (h.kind === 'ag') { selectAgent(h.id); return; }
+  S.selCh = h.id; S.sel = null; showTab('iletisim'); $('#detail').hidden = true;
   refreshVisual();
 });
 stage.addEventListener('wheel', (ev) => { if (!renderer) { view2d.s = Math.max(0.5, Math.min(3, view2d.s * (ev.deltaY < 0 ? 1.1 : 0.9))); want(); } }, { passive: true });
@@ -552,6 +606,7 @@ function panels() {
   const hist = S.mode === 'gercek' ? S.real.hist : [];
   $('#hist').innerHTML = hist.length ? hist.slice(0, 14).map((t) => `<div class="hrow" data-t="${t.id}"><span>${esc(t.title)}</span><span class="st-${t.state}">${t.state} · ${tm(t.ended || t.created)}</span></div>`).join('') : '<div class="muted">Henüz geçmiş görev yok.</div>';
   $('#hist').querySelectorAll('.hrow').forEach((r) => { r.onclick = () => { showTab('gecmis', r.dataset.t); }; });
+  if (S.sel && !$('#detail').hidden && $('#detail').dataset.id === S.sel) showDetail(S.sel);   // ajan kartı canlı
   renderTab();
 }
 const seen = {};
@@ -571,13 +626,48 @@ $('#t-retry').onclick = () => cmd('retry');
 $('#t-pauseall').onclick = () => cmd('pause_all');
 $('#t-estop').onclick = () => { if (confirm('Tüm görevler iptal edilecek ve bekleyen onaylar kapatılacak. Acil durdurma yapılsın mı?')) cmd('estop'); };
 $('#newtask').onsubmit = (e) => { e.preventDefault(); const g = $('#goal').value.trim(); if (g.length < 4) return; if (S.mode !== 'gercek') { toast('Görev yalnız gerçek modda verilebilir.', 'appr'); return; } cmd('submit', { goal: g }); $('#goal').value = ''; };
+// Ajan kartı: "ŞU AN ne yapıyor" canlı güncellenir (yeni olay geldikçe); görev, adım, ayrıntı, ilerleme, süre ve son hareketler.
+const EV_TR = { 'agent.activated': 'başladı', 'agent.completed': 'bitirdi', 'agent.failed': 'hata', 'agent.retrying': 'yeniden deniyor',
+  'agent.idle': 'boşa çıktı', 'tool.started': 'araç', 'tool.completed': 'araç tamam', 'tool.failed': 'araç hatası', 'message.sent': 'gönderdi',
+  'message.received': 'aldı', 'approval.requested': 'onay istedi', 'approval.granted': 'onaylandı', 'approval.denied': 'reddedildi', 'memory.write': 'hafızaya yazdı',
+  'memory.read': 'hafızadan okudu' };
+function agentNow(id) {
+  const st = vis();
+  for (const t of st.tasks || []) {
+    const s = t.steps.find((x) => x.agent === id && ['calisiyor', 'onay', 'kota'].includes(x.state));
+    if (s) return { t, s };
+  }
+  return null;
+}
+function since(ts) { if (!ts) return ''; const s = Math.max(0, Math.round(Date.now() / 1000 - ts)); return s < 90 ? `${s} sn` : `${Math.round(s / 60)} dk`; }
+function detailHTML(id) {
+  const a = agentInfo(id), st = vis().agents[id] || {}, col = CSS[STATUS[st.status] || 'idle'], now = agentNow(id);
+  const busy = ['active', 'retrying', 'approval', 'waiting'].includes(st.status);
+  let block;
+  if (now) {
+    const { t, s } = now, pct = Math.round((t.progress || 0) * 100);
+    block = `<div class="now" style="border-color:${col}"><div class="h">ŞU AN</div>
+      <b style="color:${col}">${esc(STATUS_TR[st.status] || s.state)}</b> · ${esc(s.title)}
+      ${s.note ? `<div class="note">${esc(s.note)}</div>` : ''}
+      <div class="muted">Görev: ${esc(t.title)}</div>
+      <div class="bar"><div style="width:${pct}%;background:${col};height:100%;border-radius:3px"></div></div>
+      <div class="muted">Görev ilerlemesi %${pct}${s.started ? ' · bu adımda ' + since(s.started) : ''}</div></div>`;
+  } else if (busy) {
+    block = `<div class="now" style="border-color:${col}"><div class="h">ŞU AN</div><b style="color:${col}">${esc(STATUS_TR[st.status])}</b> · ${esc(st.step || '')}</div>`;
+  } else {
+    block = `<div class="now idle"><div class="h">ŞU AN</div>Boşta — şu an bir iş yapmıyor.${st.last_result ? `<div class="muted">Son işi: ${esc(st.last_result)}${st.last_at ? ' · ' + since(st.last_at) + ' önce' : ''}</div>` : ''}</div>`;
+  }
+  const evs = vis().events.filter((e) => (e.agent_id === id || e.source_agent_id === id || e.target_agent_id === id) && EV_TR[e.event_type]).slice(-7).reverse();
+  return `<button class="x" id="dx">✕</button><h3>${esc(a.ad)}</h3><div class="muted">#${a.no} · ${esc(a.rol)} · ${esc(S.yapi.departments.find((x) => x.id === a.dept)?.ad || 'Merkez')}</div>
+  ${block}
+  ${st.last_error ? `<div class="err">Son hata: ${esc(st.last_error)}</div>` : ''}
+  <div class="h">Son hareketler</div>${evs.length ? evs.map((e) => `<div class="ev"><span>${tm(e.timestamp)}</span> ${esc(EV_TR[e.event_type])}${e.event_type.startsWith('message.') ? ` (${esc(agentInfo(e.source_agent_id).ad)} → ${esc(agentInfo(e.target_agent_id).ad)})` : ''}: ${esc((e.payload_summary || '').slice(0, 110))}</div>`).join('') : '<div class="muted">Bu oturumda hareket yok.</div>'}
+  <div class="h">Uzmanlık</div><div class="muted">${esc(a.uzmanlik)}</div>`;
+}
 function showDetail(id) {
-  const a = agentInfo(id), st = vis().agents[id] || {}, d = $('#detail');
-  d.hidden = false;
-  d.innerHTML = `<button class="x" id="dx">✕</button><h3>${esc(a.ad)}</h3><div class="muted">#${a.no} · ${esc(a.rol)} · ${esc(S.yapi.departments.find((x) => x.id === a.dept)?.ad || 'Merkez')}</div>
-  <div class="kv" style="margin-top:8px"><span>Durum</span><span style="color:${CSS[STATUS[st.status] || 'idle']}">${esc(STATUS_TR[st.status] || 'bekliyor')}</span>
-  <span>Uzmanlık</span><span>${esc(a.uzmanlik)}</span><span>Mevcut iş</span><span>${esc(st.step || '–')}</span>
-  <span>Son sonuç</span><span>${esc(st.last_result || '–')}</span><span>Son hata</span><span style="color:${st.last_error ? CSS.err : ''}">${esc(st.last_error || '–')}</span></div>`;
+  const d = $('#detail');
+  d.hidden = false; d.dataset.id = id;
+  d.innerHTML = detailHTML(id);
   $('#dx').onclick = () => { d.hidden = true; S.sel = null; refreshVisual(); };
 }
 
