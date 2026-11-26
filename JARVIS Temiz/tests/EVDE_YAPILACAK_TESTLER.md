@@ -158,3 +158,14 @@ Otomatik testler düğmelerin doğru fonksiyonu çağırdığını doğruladı; 
 - Sadece hafızayı kapatmak için: `bellek.py` dosyasının adını değiştir → JARVIS hafızasız açılır (eski hafiza.json çalışır).
 - Sadece PC kontrolünü kapatmak için: `ayarlar.json` → `"pc_control": false` ya da `pc.py` adını değiştir.
 - Eylem günlüğü: `%APPDATA%\JARVIS Temiz\pc_log.jsonl` (ne zaman neyi yaptığı; yazılan metin kaydedilmez).
+
+## 6. Neural System V9 (2026-11-26)
+- [ ] Alt çubukta ağ simgeli **Sistem** düğmesi (Ayarlar'ın solunda) var; diğer düğmeler ve ana ekran çekirdeği aynen duruyor.
+- [ ] Sistem'e bas → Edge uygulama penceresi açılır (≈2 sn); üstte NEURAL SYSTEM V9, ortada çekirdek + 6 departman + damarlar. Fareyle döndür/yakınlaştır, 2D, Sıfırla çalışıyor.
+- [ ] Alttaki kutuya "yapay zeka ajanları hakkında araştırma raporu hazırla" yaz → damarlarda ışık paketleri, ajanlar cyan → yeşil; bitince JARVIS ana ekranına "🧠 Neural ... tamamlandı" yazar.
+- [ ] Görev sürerken pencereyi kapat → görev bitmeye devam eder (ana ekrandaki bildirim gelir). "Ana ekran" düğmesi JARVIS'i öne getirir.
+- [ ] Sesle: "sinir sistemini aç", "stüdyo ekibini göster", "ajanlarla bitcoin piyasasını analiz et", "hangi ajanlar çalışıyor", "bu işi hangi ajanlara dağıttın", "bugünkü API kullanımını göster", "bütün görevleri durdur", "kaldığın yerden devam et", "geçmiş görevleri göster".
+- [ ] "reels videosu hazırla" HÂLÂ eski Reels aracıyla çalışmalı (ajan sistemine gitmemeli).
+- [ ] Simülasyon düğmesi: kehribar SİMÜLASYON rozeti; Gerçek moda dönünce sahte hareket kalmaz.
+- [ ] Kalite "düşük" ve "2D çizim" seçeneklerinde akıcılık; Görev Yöneticisi'nde Edge GPU kullanımı boştayken ≈0 olmalı.
+- Geri dönüş: `git checkout geri-donus-neural-v9-oncesi` ya da `ayarlar.json`'a dokunmadan yalnız `neural` klasörünün adını değiştir (Sistem düğmesi "açılamadı" der, JARVIS çalışır).

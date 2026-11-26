@@ -49,3 +49,10 @@ Durum: `[ ]` bekliyor · `[~]` sürüyor · `[x]` bitti · `[!]` engelli/onay be
 - [ ] Canlı Gemini ile sesli akış denemesi ("Shorts hazırlayalım" → konu seç → "beşinci" demek) — gerçek mikrofonlu oturum gerekir
 - [ ] Referans videoların görüntü/ses analizi: yalnız hakkı doğrulanmış kaynaklarda yapılıyor; lisanssız videoyu indirip analiz etmek bilinçli olarak YAPILMIYOR (kullanıcı kararı gerekir)
 
+## Neural System V9 (2026-11-26) — açık işler
+- [!] Canlı sesli deneme: "sinir sistemini aç", "stüdyo ekibini göster", "ajanlarla yapay zeka hakkında araştır", "bugünkü API kullanımını söyle", "bütün görevleri durdur", "kaldığın yerden devam et" (gerçek mikrofon; `tests/EVDE_YAPILACAK_TESTLER.md` §6)
+- [ ] Ajanlarla gerçek Shorts üretimi baştan sona (Edge TTS + Reels kodlayıcı; ≈3-5 dk) ve onay sonrası `yt_yayin` devri — YouTube yükleme yine ayrı "paylaş" onayı ister
+- [ ] MCP istemcisi (harici MCP sunucularındaki araçları ajanlara bağlama): şu an yok; eklenirse yeni bağımlılık (mcp SDK) → kullanıcı onayı
+- [ ] OTLP dışa aktarım (olaylar zaten trace/span kimlikli): istenirse opentelemetry-exporter → onay
+- [ ] Ajan sistemi + Studio/kanal üretimi: `kanal_uret` gibi uzun akışları ajan adımlarına bağlamak (şimdilik Reels hattı bağlı)
+- [ ] Kendini onarma düzeltmesinin yalnız fonksiyon değiştirmesi: çok dosyalı hatalar kapsam dışı (elle)

@@ -41,7 +41,9 @@ def _opts(types, timeout_ms: int):
         return types.HttpOptions(timeout=timeout_ms)
 
 
-def gemini(prompt: str, temperature: float = 0.5, timeout_ms: int = 60_000, models: Optional[list] = None) -> str:
+def gemini(prompt: str, temperature: float = 0.5, timeout_ms: int = 60_000, models: Optional[list] = None,
+           meta: Optional[dict] = None) -> str:
+    """meta verilirse (isteğe bağlı) kullanılan model ve Gemini'nin bildirdiği jeton sayıları içine yazılır."""
     key = _KEY or os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
         raise RuntimeError("Gemini anahtarı yok.")
@@ -61,6 +63,11 @@ def gemini(prompt: str, temperature: float = 0.5, timeout_ms: int = 60_000, mode
                     automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True)))
             text = _strip_think(str(getattr(resp, "text", "") or ""))
             if text:
+                if meta is not None:
+                    um = getattr(resp, "usage_metadata", None)
+                    meta.update(model=model, prompt_tokens=getattr(um, "prompt_token_count", None),
+                                output_tokens=getattr(um, "candidates_token_count", None),
+                                total_tokens=getattr(um, "total_token_count", None))
                 modeller.mark_ok(model)
                 log.info("gemini: %s (%.1f sn)", model, time.time() - t0)
                 return text

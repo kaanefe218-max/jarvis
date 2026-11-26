@@ -23,4 +23,7 @@
 | 19 | `test_panel.Esdeger.test_arka_planda_cok_gorev` zamanlama testi kırmızı (değişikliklerden önce de) | Açık | Studio ile ilgisiz |
 | 20 | gemini-2.5-flash-native-audio-latest (seçili model): 1011 internal error (özellikle araç çağrısında), dolgu sözcüğüne erken cevap, bazı cümleler algılanmıyor; gemini-3.8-live aynı senaryoları geçti | Açık (model seçimi kullanıcıda) | `ayarlar.json`'dan `model` silinirse 3.8-live |
 | 21 | AEC + söz kesme (`detector`) gerçek laptop hoparlör/mikrofonunda doğrulanmadı (yalnız simülasyon) | Doğrulanmadı | `tests/EVDE_YAPILACAK_TESTLER.md` §1b; sorun olursa `local_barge:false` |
-
+| 22 | Neural V9 sesli araçları canlı Gemini Live ile denenmedi (sahte oturum + doğrudan çağrı testleri var) | Doğrulanmadı | EVDE §6 |
+| 23 | Neural günlük Gemini sınırı (varsayılan 40) Reels/Studio gibi diğer JARVIS işlerinin çağrılarını SAYAR ama SINIRLAMAZ; yalnız ajan sistemini sınırlar | Tasarım | `ayarlar.json → "neural"` |
+| 24 | Neural Sistem ekranı Edge/Chrome gerektirir; yoksa tkinter 2D yedek (onay orada verilmez) | Karar | WebGL yoksa sayfa kendi 2D tuvaline düşer |
+| 25 | Kendini onarma yalnız proje içi tek fonksiyonu düzeltir; korunan dosyalar (güvenlik/bütçe/onay/ses/testler) asla otomatik değişmez; onaydan sonra commit yapılmaz | Tasarım (güvenlik) | `git diff` ile gözden geçir |

@@ -26,6 +26,17 @@ GOOD_TTL_S = 2700           # son 45 dk icinde basarili cevap veren model yenide
 _bad: dict[str, float] = {}
 _good: dict[str, float] = {}
 _lock = threading.Lock()
+# Gozlemciler (ör. Neural System V9 butce sayaci): her sonuclanan Gemini metin/gorsel cagrisinda fn(model, ok, exc) cagrilir.
+# Gozlemci hatasi cagriyi ASLA bozmaz.
+OBSERVERS: list = []
+
+
+def _tell(model: str, ok: bool, exc: object = None) -> None:
+    for fn in list(OBSERVERS):
+        try:
+            fn(model, ok, exc)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _override() -> str:
@@ -117,6 +128,7 @@ def warm(key: str) -> None:
 
 
 def mark_failed(model: str, exc: object) -> None:
+    _tell(model, False, exc)
     msg = (type(exc).__name__ + " " + str(exc)).lower()          # bazi zaman asimi istisnalarinin metni bos olur
     if "404" in msg or "not_found" in msg or "not found" in msg:
         secs = COOLDOWN_404_S
@@ -131,6 +143,7 @@ def mark_failed(model: str, exc: object) -> None:
 
 
 def mark_ok(model: str) -> None:
+    _tell(model, True)
     with _lock:
         _bad.pop(model, None)
         _good[model] = time.monotonic() + GOOD_TTL_S

@@ -58,6 +58,7 @@ proje = _optional("proje")                 # her YouTube kanali ayri yerel proje
 yt_envanter = _optional("yt_envanter")     # gercek envanter + yerel taslak karsilastirma + kanal gorselleri
 yt_ekran = _optional("yt_ekran")           # YouTube Studio sayfalari: ac, pencereye bak, guvenli tikla
 finans = _optional("finans")               # hisse (Finnhub) + altin/gumus (Alpha Vantage); API sekmesi anahtarlari, salt okunur
+neural_ses = _optional("neural.ses")       # Neural System V9: ajan ekibine gorev, durum, kontrol (onaylar STRICT)
 IS_WIN = sys.platform == "win32"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -383,7 +384,8 @@ DECLARATIONS += shorts.DECLARATIONS
 HANDLERS = {"open_app": open_app, "open_website": open_website, "open_map": open_map,
             **hafiza.HANDLERS, **reels.HANDLERS, **hava.HANDLERS, **notlar.HANDLERS,
             **sistem.HANDLERS, **shorts.HANDLERS, "confirm_action": onay.confirm}
-for _m in (studio_voice, bellek, pc, panel_arac, haber, ozet, finans, viral, yt_kanal, yt_yonet, yt_yayin, proje, yt_envanter, yt_ekran):      # opsiyonel moduller yuklenebildiyse eklenir
+for _m in (studio_voice, bellek, pc, panel_arac, haber, ozet, finans, viral, yt_kanal, yt_yonet, yt_yayin, proje, yt_envanter, yt_ekran,
+           neural_ses):      # opsiyonel moduller yuklenebildiyse eklenir
     if _m is not None:
         DECLARATIONS += _m.DECLARATIONS
         HANDLERS.update(_m.HANDLERS)

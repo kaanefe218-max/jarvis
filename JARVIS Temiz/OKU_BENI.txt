@@ -34,6 +34,9 @@ EK ÖZELLİKLER (⚙ AYARLAR menüsünde)
               Ayarlar panelinde "Şimdi yedek al". API anahtarı yedeklenmez. Geri yüklemek için dosyaları bir üst klasöre kopyala.
   Kararlılık: JARVIS beklenmedik kapanırsa kendini yeniden başlatır (JARVIS.bat → baslat.py); ikinci kopya açılmaz; mikrofon çıkarsa
               bekleyip takılınca devam eder; bozuk ayar/not/hafıza dosyası silinmeden kenara alınır, son yedekten geri yüklenir.
+  Sistem   : Alt çubuktaki "Sistem" düğmesi Neural System V9'u (23 birimlik ajan ekibi, 3D ağ) ayrı pencerede açar.
+              Görev ver: "ajanlarla ... araştır", "ekiple piyasa analizi". Yayın/kod aktarımı gibi işler onayın olmadan yapılmaz;
+              ücretli API kullanılmaz (0 TL). Pencereyi kapatsan da görevler sürer. Acil durdurma Sistem ekranında ya da sesle.
   Testler: TEST_CALISTIR.bat. Evde elle denenecekler: tests\EVDE_YAPILACAK_TESTLER.md
 
 Ayarlar: %APPDATA%\JARVIS Temiz\ayarlar.json

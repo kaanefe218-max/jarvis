@@ -29,7 +29,10 @@ for k, v in (("JARVIS_BELLEK_DB", "b.db"), ("JARVIS_PERF_FILE", "p.jsonl"), ("JA
 os.environ["JARVIS_BELLEK_NO_WORKER"] = "1"
 os.environ.setdefault("JARVIS_BELLEK_PENDING", os.path.join(_TD, "bekleyen.json"))      # konusma kuyrugu gercek AppData'ya yazilmasin
 os.environ.setdefault("JARVIS_SHORTS_NO_OPEN", "1")
-os.environ["JARVIS_NO_SCHEDULER"] = "1"          # testlerde arka plan zamanlayicisi baslamaz
+os.environ["JARVIS_NO_SCHEDULER"] = "1"
+os.environ.setdefault("JARVIS_NEURAL_DIR", os.path.join(_TD, "neural"))   # Neural V9 verisi gercek AppData'ya yazilmasin
+os.environ["JARVIS_NEURAL_NO_BROWSER"] = "1"
+os.environ["JARVIS_NO_NEURAL"] = "1"          # testlerde arka plan zamanlayicisi baslamaz
 os.environ["JARVIS_NO_VIRAL_WEB"] = "1"          # testlerde viral analiz internete cikmaz
 os.environ["JARVIS_NO_WEATHER"] = "1"            # testlerde ana ekran hava durumu aga cikmaz
 os.environ["JARVIS_NO_SOUND"] = "1"          # testlerde gercek ses cikmaz (ses testleri sahte oynatici kullanir)

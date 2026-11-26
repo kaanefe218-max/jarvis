@@ -1347,6 +1347,12 @@ class App:
         # Tum paneller, Studio, Hafiza penceresi ve API anahtari bu tek dugmenin acilir menusunde (yer kaplamaz)
         self.settings_btn = tk.Button(bar, text="⚙  AYARLAR  (F2)", command=self.toggle_panel, width=18, **button)
         self.settings_btn.pack(side="right", padx=(0, 10), pady=9, ipady=8)
+        # Neural System V9: ajan/sinir sistemi kontrol merkezi (ayri pencere; kapaninca ajanlar arka planda surer)
+        self._neural_icon = self._network_icon()
+        self.system_btn = tk.Button(bar, text="  SİSTEM", command=self.open_neural, width=0, padx=14, **button)
+        if self._neural_icon is not None:
+            self.system_btn.configure(image=self._neural_icon, compound="left")
+        self.system_btn.pack(side="right", padx=(0, 10), pady=9, ipady=8)
         self.canvas.bind("<Motion>", self._on_canvas_motion)
         if self._atlas is not None:
             self._style_atlas_bars(top, bar)
@@ -1378,6 +1384,15 @@ class App:
             panel_arac.UI_OPEN = lambda mid: self.events.put(("panel_open", mid))
         except Exception:  # noqa: BLE001
             log.exception("studio sesli komut baglantisi")
+        try:   # Neural System V9: sesli "sinir sistemini ac", Sistem ekranindan "Ana ekran"
+            from neural import ses as neural_ses, sunucu as neural_sunucu
+            neural_ses.UI_OPEN = lambda odak: self.events.put(("neural_open", odak or ""))
+            neural_sunucu.HOME_HOOK = lambda: self.events.put(("neural_home", None))
+            if not os.environ.get("JARVIS_NO_NEURAL"):
+                self.root.after(3000, lambda: threading.Thread(target=self._neural_engine, daemon=True,
+                                                               name="neural-baslat").start())
+        except Exception:  # noqa: BLE001
+            log.exception("neural system baglantisi")
         key = load_key()
         if not key:
             self.root.after(200, self._first_key)
@@ -1528,6 +1543,57 @@ class App:
         self.core.stop_flag.set()
         self.root.after(800, lambda: self._store_and_launch(key))
 
+    def _network_icon(self):
+        """Alt cubuk icin kucuk ag/sinir sistemi simgesi (kodla cizilir; dosya yok)."""
+        try:
+            from PIL import Image, ImageDraw, ImageTk
+            k, n = 4, 18
+            im = Image.new("RGBA", (n * k, n * k), (0, 0, 0, 0))
+            d = ImageDraw.Draw(im)
+            c = (n * k // 2, n * k // 2)
+            pts = [(3, 4), (15, 4), (3, 14), (15, 14), (9, 1.5)]
+            for x, y in pts:
+                d.line([c, (x * k, y * k)], fill=(103, 220, 255, 255), width=k)
+            for x, y in pts:
+                d.ellipse([x * k - 1.6 * k, y * k - 1.6 * k, x * k + 1.6 * k, y * k + 1.6 * k], fill=(103, 220, 255, 255))
+            d.ellipse([c[0] - 3 * k, c[1] - 3 * k, c[0] + 3 * k, c[1] + 3 * k], fill=(11, 34, 50, 255),
+                      outline=(103, 220, 255, 255), width=k)
+            return ImageTk.PhotoImage(im.resize((n, n), Image.LANCZOS), master=self.root)
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _neural_engine(self):
+        """Neural V9 motoru (arka plan; Gemini Live ses is parcacigindan bagimsiz). Bitince sonuc arayuze yazilir."""
+        try:
+            import neural
+            eng = neural.engine()
+            eng.notify = lambda text: (self.events.put(("text", ("sys", text))), sesler.play("ok"))
+            return eng
+        except Exception:  # noqa: BLE001
+            log.exception("neural motoru baslatilamadi")
+            return None
+
+    def open_neural(self, focus: str = ""):
+        """Sistem dugmesi: Neural System V9 kontrol merkezini ayri pencerede acar (ana ekran ve cekirdek degismez)."""
+        sesler.play("open")
+
+        def go():
+            eng = self._neural_engine()
+            if eng is None:
+                self.events.put(("text", ("sys", "Neural System açılamadı (ayrıntı: jarvis.log).")))
+                return
+            try:
+                from urllib.parse import quote
+                from neural import pencere, sunucu
+                srv = sunucu.ensure(eng)
+                url = srv.url + (f"&odak={quote(focus)}" if focus else "")
+                if pencere.open_window(url) == "yok":
+                    self.events.put(("neural_2d", eng))
+            except Exception:  # noqa: BLE001
+                log.exception("neural penceresi")
+                self.events.put(("neural_2d", eng))
+        threading.Thread(target=go, daemon=True, name="neural-ac").start()
+
     def open_studio(self):
         """AI Shorts Studio penceresi (video secme, analiz, onizleme, altyazi duzenleme)."""
         try:
@@ -1593,6 +1659,11 @@ class App:
 
     def quit(self):
         played = sesler.play("shutdown")                       # kapanis sesi (reaktor kapanma); pencere sesin bitmesini bekler
+        try:                                                   # JARVIS kapaninca Neural Sistem penceresi acik kalmasin
+            from neural import pencere as neural_pencere
+            neural_pencere.close()
+        except Exception:  # noqa: BLE001
+            pass
         self.core.camera.stop()
         self.core.stop_flag.set()
         try:
@@ -1635,6 +1706,21 @@ class App:
                     self._boot[val] = True
                 elif kind == "studio_open":
                     self.open_studio()
+                elif kind == "neural_open":
+                    self.open_neural(val or "")
+                elif kind == "neural_home":         # Sistem ekranindaki "Ana ekran": JARVIS one gelir
+                    try:
+                        self.root.deiconify()
+                        self.root.lift()
+                        self.root.focus_force()
+                    except Exception:  # noqa: BLE001
+                        pass
+                elif kind == "neural_2d":           # tarayici yok: tkinter 2D yedek pencere
+                    try:
+                        from neural import ui2d
+                        ui2d.open_window(self.root, val)
+                    except Exception:  # noqa: BLE001
+                        log.exception("neural 2D yedek pencere")
                 elif kind == "panel_open":        # sesli komut: paneli ac/kapat
                     if self.panel is not None:
                         if val:
@@ -2305,6 +2391,7 @@ class App:
         self.mute_btn.configure(text=self.mic_text(), **flat)
         self.cam_btn.configure(text=self.cam_text(), **flat)
         self.settings_btn.configure(text="Ayarlar   F2", **flat)
+        self.system_btn.configure(text="  Sistem", **flat)
         self.quit_btn.configure(text="Kapat", **flat)
         kids = top.winfo_children()
         if kids:

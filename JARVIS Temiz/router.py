@@ -26,6 +26,16 @@ SAFE, CONFIRM, BLOCK = "safe", "confirm", "block"
 _lock = threading.Lock()
 _stats: dict[str, dict] = {}
 _recent = deque(maxlen=200)
+# Gozlemciler (ör. Neural System V9 olay veriyolu): fn(asama, arac, sure_ms, ok) asama: "start" | "end". Hatasi araci ASLA bozmaz.
+OBSERVERS: list = []
+
+
+def _tell(stage: str, name: str, ms: float, ok: bool) -> None:
+    for fn in list(OBSERVERS):
+        try:
+            fn(stage, name, ms, ok)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 # ---------------------------------------------------------------- politika
@@ -137,6 +147,7 @@ def dispatch(name: str, args: dict, handlers: dict) -> str:
         return "Böyle bir araç yok. İşlem yapılmadı."
     t0 = time.perf_counter()
     ok = True
+    _tell("start", name, 0.0, True)
     try:
         res = fn(**(args or {}))
         return res if isinstance(res, str) else str(res)
@@ -149,4 +160,6 @@ def dispatch(name: str, args: dict, handlers: dict) -> str:
         log.exception("arac hatasi %s", name)
         return f"İşlem sırasında hata oldu: {exc}"
     finally:
-        record(name, (time.perf_counter() - t0) * 1000, ok)
+        ms = (time.perf_counter() - t0) * 1000
+        record(name, ms, ok)
+        _tell("end", name, ms, ok)

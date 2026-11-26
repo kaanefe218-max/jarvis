@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NEURAL SYSTEM V9 — JARVIS</title>
+<link rel="stylesheet" href="/static/style.css">
+<script type="importmap">{"imports":{"three":"/static/vendor/three/three.module.js","three/addons/":"/static/vendor/three/addons/"}}</script>
+<script type="module" src="/static/app.js"></script>
+</head>
+<body>
+<div id="app">
+  <header id="top">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" class="logo" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="4" cy="6" r="1.6"/><circle cx="20" cy="6" r="1.6"/><circle cx="4" cy="18" r="1.6"/><circle cx="20" cy="18" r="1.6"/><circle cx="12" cy="2.5" r="1.4"/><path d="M12 9V4M9.6 10.4 5.3 7M14.4 10.4 18.7 7M9.6 13.6 5.3 17M14.4 13.6 18.7 17"/></svg>
+      <div><b>NEURAL SYSTEM V9</b><small>Advanced Intelligence Engine</small></div>
+    </div>
+    <div class="stats">
+      <div class="stat"><span>Toplam birim</span><b id="s-units">–</b></div>
+      <div class="stat"><span>Aktif ajan</span><b id="s-active">–</b></div>
+      <div class="stat"><span>Veri aktarımı</span><b id="s-flow">–</b><i id="s-flow2"></i></div>
+      <div class="stat"><span>Tamamlanan görev</span><b id="s-done">–</b><i>bugün</i></div>
+      <div class="stat"><span>Genel durum</span><b id="s-state">–</b></div>
+    </div>
+    <div class="right">
+      <span id="modebadge" class="badge real">GERÇEK</span>
+      <button id="b-mode" title="Gerçek mod / simülasyon modu">Simülasyon</button>
+      <button id="b-full" title="Tam ekran">⛶</button>
+      <button id="b-home" class="primary" title="JARVIS ana ekranına dön (ajanlar çalışmaya devam eder)">Ana ekran</button>
+    </div>
+  </header>
+
+  <main id="stage">
+    <canvas id="gl"></canvas>
+    <canvas id="c2d" hidden></canvas>
+    <div id="labels"></div>
+    <div id="camctl">
+      <button id="c-view" title="2D / 3D">2D</button>
+      <button id="c-reset" title="Kamerayı sıfırla">Sıfırla</button>
+      <button id="c-focus" title="Aktif ajanlara odaklan">Aktiflere odaklan</button>
+      <button id="c-dim" title="Pasifleri soluklaştır (gizlemez)">Pasifleri soluklaştır</button>
+      <button id="c-anim" title="Animasyonu duraklat (görevler sürer)">Animasyonu duraklat</button>
+      <select id="c-dept" title="Departman incele"><option value="">Tüm departmanlar</option></select>
+      <select id="c-q" title="Görsel kalite"><option value="yuksek">Kalite: yüksek</option><option value="orta">Kalite: orta</option><option value="dusuk">Kalite: düşük</option><option value="2d">2D çizim (WebGL yok)</option></select>
+    </div>
+    <div id="simbar" hidden>
+      <b>SİMÜLASYON</b>
+      <select id="sim-s"></select>
+      <button id="sim-play">Başlat</button>
+      <button id="sim-prev" title="Önceki aşama">◀</button>
+      <button id="sim-next" title="Sonraki aşama">▶</button>
+      <select id="sim-speed"><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option></select>
+      <button id="sim-err">Hata enjekte</button>
+      <button id="sim-appr">Onay senaryosu</button>
+      <span id="sim-info"></span>
+    </div>
+    <div id="replaybar" hidden><b>TEKRAR OYNATMA</b> <span id="rp-info"></span> <button id="rp-stop">Canlıya dön</button></div>
+    <div id="tip" hidden></div>
+    <aside id="detail" hidden></aside>
+    <div id="conn" class="warn">bağlanıyor…</div>
+    <div id="toasts"></div>
+    <div id="legend">
+      <span><i style="background:#67DCFF"></i>aktif</span><span><i style="background:#5D7182"></i>bekleyen</span>
+      <span><i style="background:#69C7A5"></i>tamamlanan</span><span><i style="background:#E7BA68"></i>onay bekleyen</span>
+      <span><i style="background:#FF6879"></i>hata</span>
+    </div>
+  </main>
+
+  <footer id="bottom">
+    <section id="current">
+      <div class="row"><b id="cur-title">Çalışan görev yok</b><span id="cur-mode"></span></div>
+      <div class="row small"><span id="cur-phase">Ağ boşta: tüm birimler görünür, veri akışı yok.</span></div>
+      <div class="bar"><div id="cur-bar"></div><span id="cur-pct"></span></div>
+      <div id="cur-steps"></div>
+      <div class="row ctl">
+        <button id="t-pause">Duraklat</button><button id="t-resume">Devam</button><button id="t-cancel">İptal</button>
+        <button id="t-retry">Başarısızları yeniden dene</button><button id="t-pauseall">Hepsini durdur</button>
+        <button id="t-estop" class="danger">ACİL DURDUR</button>
+      </div>
+      <form id="newtask"><input id="goal" maxlength="400" placeholder="Ajan ekibine görev ver (ör. yapay zeka ajanları hakkında araştırma raporu hazırla)"><button>Gönder</button></form>
+    </section>
+    <section id="side">
+      <div class="h">Bekleyen onaylar</div>
+      <div id="approvals"><div class="muted">Bekleyen onay yok.</div></div>
+      <div class="h">Görev geçmişi</div>
+      <div id="hist"></div>
+    </section>
+    <section id="tabsec">
+      <nav id="tabs">
+        <button data-tab="ajan" class="on">Ajan</button><button data-tab="iletisim">İletişim</button>
+        <button data-tab="hafiza">Hafıza</button><button data-tab="gecmis">Geçmiş</button>
+        <button data-tab="araclar">Araçlar</button><button data-tab="saglik">Sağlık</button>
+      </nav>
+      <div id="tabbody"></div>
+    </section>
+  </footer>
+</div>
+</body>
+</html>
