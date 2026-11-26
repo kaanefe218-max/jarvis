@@ -3,6 +3,10 @@
 // Boştayken çizim döngüsü tamamen durur (GPU harcamaz); yalnız olay, etkileşim ya da gerçek aktif ajan çizim üretir.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const TOKEN = new URLSearchParams(location.search).get('t') || '';
 const FOCUS = new URLSearchParams(location.search).get('odak') || '';
@@ -19,7 +23,7 @@ const tm = (ts) => ts ? new Date(ts * 1000).toLocaleTimeString('tr-TR', { hour12
 const dur = (ms) => ms == null ? '–' : ms < 1000 ? `${Math.round(ms)} ms` : ms < 60000 ? `${(ms / 1000).toFixed(1)} sn` : `${Math.round(ms / 60000)} dk`;
 
 // ------------------------------------------------------------------ durum
-function blankState() { return { agents: {}, tasks: [], hist: [], approvals: [], counters: {}, budget: {}, events: [], lastSeq: 0 }; }
+function blankState() { return { agents: {}, tasks: [], hist: [], approvals: [], counters: {}, budget: {}, events: [], lastSeq: 0, taskCh: new Map() }; }
 const S = { real: blankState(), sim: blankState(), replay: null, mode: 'gercek', yapi: null, sel: null, selCh: null, dim: false,
   animPaused: false, view: '3d', quality: localStorage.getItem('nq') || 'yuksek', dept: '', tab: 'ajan', fps: 0, health: null };
 const vis = () => S.replay || (S.mode === 'sim' ? S.sim : S.real);
@@ -37,6 +41,7 @@ function applySnapshot(st, snap) {
   st.agents = {}; for (const [id, a] of Object.entries(snap.ajanlar || {})) st.agents[id] = { ...a };
   st.tasks = snap.gorevler || []; st.hist = snap.gecmis || []; st.approvals = snap.onaylar || [];
   st.counters = snap.sayaclar || {}; st.budget = snap.butce || {}; st.lastSeq = Math.max(st.lastSeq, snap.son_seq || 0);
+  if (snap.kanal_aktif) st.taskCh = new Map(Object.entries(snap.kanal_aktif).map(([k, v]) => [k, new Set(v)]));   // görev-kanal sayımı (arka uç)
   st.incidents = snap.olaylar || []; st.paused = snap.duraklatildi; st.estop = snap.acil; st.lastVoice = snap.son_sesli || st.lastVoice;
 }
 async function loadState(kanal = 'gercek') {
@@ -89,11 +94,19 @@ function reduce(st, ev, live) {
     st.lastVoice = ev;                                                   // JARVIS'in sesli isteğe yaptığı gerçek işlem
     if (live && ev.resource_usage.ajan === 'core') { coreFlashUntil = performance.now() + 1400; want(); }   // ajansız: Core kendisi
   }
-  if (t === 'system.mode' && ev.status === 'sim_reset') { for (const x of Object.values(st.agents)) Object.assign(x, { status: 'idle', step: '' }); packets.length = 0; for (const v of [...Object.values(veins), ...Object.values(vein2d)]) v.packs.length = 0; st.events = [ev]; refreshVisual(); return; }
+  if (t === 'system.mode' && ev.status === 'sim_reset') { for (const x of Object.values(st.agents)) Object.assign(x, { status: 'idle', step: '' }); packets.length = 0; for (const v of [...Object.values(veins), ...Object.values(vein2d)]) v.packs.length = 0; st.events = [ev]; st.taskCh = new Map(); refreshVisual(); return; }
+  const ru = ev.resource_usage || {};
   if (a) {
-    if (t === 'agent.activated') { a.status = 'active'; a.step = ev.payload_summary; a.task_id = ev.task_id; }
-    else if (t === 'agent.completed') { a.status = 'done'; a.last_result = ev.payload_summary; }
-    else if (t === 'agent.failed') { a.status = 'error'; a.last_error = ev.payload_summary; }
+    if (ru.arac !== undefined && t !== 'tool.completed' && t !== 'tool.failed') a.tool = ru.arac;
+    if (ru.api) a.api = ru.api;
+    if (ru.model) a.model = ru.model;
+    if (ru.veri) a.data = ru.veri;
+    if (ru.peer) a.peer = ru.peer;
+    if (t === 'tool.completed' || t === 'tool.failed') { a.ok = t === 'tool.completed'; a.tool = ''; }
+    if (t === 'task.progress' && ev.progress != null) a.progress = ev.progress;
+    if (t === 'agent.activated') { a.status = 'active'; a.step = ev.payload_summary; a.task_id = ev.task_id; a.started_at = ev.timestamp; a.ok = null; }
+    else if (t === 'agent.completed') { a.status = 'done'; a.last_result = ev.payload_summary; a.ok = true; a.tool = ''; }
+    else if (t === 'agent.failed') { a.status = 'error'; a.last_error = ev.payload_summary; a.ok = false; a.tool = ''; }
     else if (t === 'agent.retrying') { a.status = 'retrying'; if (live) flash(ev.agent_id, HEX.appr); }
     else if (t === 'agent.idle') { a.status = 'idle'; }
     else if (t === 'approval.requested') { a.status = 'approval'; }
@@ -101,7 +114,14 @@ function reduce(st, ev, live) {
     else if (t === 'tool.completed' || t === 'tool.started') { if (live) flash(ev.agent_id, HEX.active, 0.45); }
     else if (t === 'tool.failed') { if (live) flash(ev.agent_id, HEX.err, 0.6); }
   }
+  if (t === 'message.sent' && ev.task_id && ev.source_agent_id && ev.target_agent_id) {
+    const ch = [ev.source_agent_id, ev.target_agent_id].sort().join('~');
+    if (!st.taskCh.has(ch)) st.taskCh.set(ch, new Set());
+    st.taskCh.get(ch).add(ev.task_id);
+    for (const [x, y] of [[ev.source_agent_id, ev.target_agent_id], [ev.target_agent_id, ev.source_agent_id]]) if (st.agents[x]) st.agents[x].peer = y;
+  }
   if ((t === 'task.completed' || t === 'task.failed' || t === 'task.cancelled') && ev.task_id) {
+    for (const set of st.taskCh.values()) set.delete(ev.task_id);          // görev bitti: yalnız bu göreve ait ışık söner
     setTimeout(() => { for (const x of Object.values(st.agents)) if (x.task_id === ev.task_id && x.status !== 'error') x.status = 'idle'; refreshVisual(); }, 5000);
   }
   if (t === 'message.sent' && live) sendPacket(ev.source_agent_id, ev.target_agent_id, KIND_COL[ev.status] ?? HEX.active);
@@ -155,26 +175,34 @@ function curveFor(ch) {
 const stage = $('#stage'), glc = $('#gl'), c2d = $('#c2d');
 let renderer = null, scene, cam, camP, camO, controls, coreGroup, sphere, band, segs = [], mgrMeshes = {}, specMesh, specIdx = {}, halos = {}, veins = {}, pick = [], packetPts;
 const packets = []; const flashes = []; let coreFlashUntil = 0;
-let webgl = true;
-// Canlı ışık süzülmesi (yalnız ajan gerçekten çalışırken, uPulse=1): ajana doğru kayan üç yumuşak ışık damlası; damla geçerken
-// damar hafifçe şişer; genel parlaklık yavaşça "nefes alır" (parlar, biraz söner, yeniden parlar).
-const FLOW_GLSL = `float flowAt(float x, float t, float seed){ float f=0.0; for(int k=0;k<3;k++){ float pos=fract(t*0.30+float(k)/3.0+seed*0.13);
-  float d=x-pos; f+=exp(-d*d*150.0)*smoothstep(0.0,0.12,pos)*smoothstep(1.0,0.80,pos); } return f; }`;
-const veinVS = `uniform float uRad; uniform float uSeed; uniform float uTaper; uniform float uPulse; uniform float uTime; varying vec2 vUv; varying vec3 vN; varying vec3 vV;
-${FLOW_GLSL}
-void main(){ vUv=uv; float th=(1.0-uTaper*uv.x)*(0.82+0.18*sin(uv.x*23.0+uSeed)); float fl=uPulse*flowAt(uv.x,uTime,uSeed);
-vec3 p=position-normal*uRad*(1.0-th)+normal*uRad*(0.35*uPulse+0.9*fl);
+let webgl = true, composer = null, renderPass = null, bloom = null;
+function renderScene() { if (composer) composer.render(); else renderer.render(scene, cam); }
+// Damar = 3 katman: (1) koyu metalik mavi DIŞ doku (her zaman görünür, hareketsiz), (2) yarı saydam ışık taşıyan İÇ damar
+// (aktif görev bağlantısında KESİNTİSİZ cyan yanar; uOn 0..1 yumuşak geçiş), (3) gerçek veri aktarımında kaynaktan hedefe
+// giden parlak, kuyruklu ELEKTRİK PAKETLERİ (uPk: konum, şiddet, yön).
+const TAPER_GLSL = `float taper(float x, float tp, float seed){ return (1.0-tp*x)*(0.82+0.18*sin(x*23.0+seed)); }`;
+const veinVS = `uniform float uRad; uniform float uSeed; uniform float uTaper; varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+${TAPER_GLSL}
+void main(){ vUv=uv; vec3 p=position-normal*uRad*(1.0-taper(uv.x,uTaper,uSeed));
 vec4 mv=modelViewMatrix*vec4(p,1.0); vN=normalize(normalMatrix*normal); vV=normalize(-mv.xyz); gl_Position=projectionMatrix*mv; }`;
-const veinFS = `uniform vec3 uBase; uniform vec3 uCol; uniform float uPulse; uniform float uTime; uniform float uOp; uniform float uSeed; uniform vec4 uPk[4]; uniform vec3 uPc[4];
+const veinFS = `uniform vec3 uBase; uniform vec3 uCol; uniform float uOn; uniform float uOp; uniform float uSel; uniform float uSeed;
 varying vec2 vUv; varying vec3 vN; varying vec3 vV;
-${FLOW_GLSL}
-void main(){ float rim=pow(1.0-abs(dot(vN,vV)),1.5); vec3 c=uBase*(0.30+0.95*rim)+vec3(0.55,0.72,0.86)*pow(rim,7.0)*0.35;
-c+=0.035*sin(vUv.x*260.0)*uBase;
-float br=0.5+0.5*sin(uTime*1.55+uSeed); br=br*br*(3.0-2.0*br); float fl=flowAt(vUv.x,uTime,uSeed);
-float glow=uPulse*(0.22+0.38*br+1.35*fl); c+=uCol*glow+vec3(1.0)*uPulse*fl*(0.18+0.22*br);
-float g=0.0; vec3 gc=vec3(0.0);
-for(int i=0;i<4;i++){ float d=vUv.x-uPk[i].x; float k=exp(-d*d*700.0)*uPk[i].y; gc+=uPc[i]*k; g+=k; }
-c+=gc*2.4; gl_FragColor=vec4(c, clamp(uOp*(0.40+0.55*rim+g*0.7)+uPulse*(0.22+0.18*br+0.45*fl),0.0,1.0));
+void main(){ float rim=pow(1.0-abs(dot(vN,vV)),1.6);
+vec3 c=uBase*(0.20+0.60*rim)+vec3(0.62,0.78,0.92)*pow(rim,6.0)*0.32;      // metalik gövde + kenar parlaması
+c*=0.90+0.10*sin(vUv.x*320.0+uSeed*5.0);                                   // ince boyuna doku
+c+=uCol*uOn*(0.08+0.30*rim)+vec3(0.25,0.55,0.75)*uSel*0.22;
+gl_FragColor=vec4(c, clamp(uOp*(0.42+0.48*rim)+uOn*0.12,0.0,1.0));
+#include <colorspace_fragment>
+}`;
+const coreFS = `uniform vec3 uCol; uniform float uOn; uniform float uOp; uniform float uTime; uniform float uSeed; uniform vec4 uPk[4]; uniform vec3 uPc[4];
+varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+void main(){ float face=1.0-pow(1.0-abs(dot(vN,vV)),2.0);
+float steady=0.96+0.04*sin(vUv.x*36.0-uTime*0.9+uSeed);                    // kesintisiz ışık; çok hafif canlılık (nefes YOK)
+vec3 c=uCol*uOn*(0.30+0.70*face)*steady; float a=uOn*(0.30+0.50*face);
+for(int i=0;i<4;i++){ float d=(vUv.x-uPk[i].x)*uPk[i].z;                  // d<0: başın arkası (kuyruk)
+  float head=exp(-d*d*2600.0); float tail=d<0.0?exp(d*16.0)*0.6:0.0; float k=(1.9*head+tail)*uPk[i].y;
+  c+=mix(uPc[i],vec3(1.0),head*0.55)*k*1.5; a+=k*0.9; }
+gl_FragColor=vec4(c, clamp(a,0.0,1.0)*uOp);
 #include <colorspace_fragment>
 }`;
 const ptsVS = `attribute float aPhase; uniform float uTime; uniform float uLvl; uniform float uSize; uniform float uPR; varying float vA;
@@ -204,6 +232,17 @@ function initGL() {
   controls.addEventListener('change', () => { interactUntil = performance.now() + 1200; want(); });
   scene.add(new THREE.AmbientLight(0x5f7f96, 1.25)); const dl = new THREE.DirectionalLight(0xcfe8ff, 1.6); dl.position.set(-300, 500, 900); scene.add(dl);
   const pl = new THREE.PointLight(0x67dcff, 1.2, 900); pl.position.set(0, 0, 160); scene.add(pl);
+  if (S.quality === 'yuksek' || S.quality === 'orta') {              // kontrollü bloom: yalnız gerçekten parlak kısımlar (eşik yüksek)
+    try {
+      composer = new EffectComposer(renderer); renderPass = new RenderPass(scene, cam); composer.addPass(renderPass);
+      // dar ve kontrollü: yüksek eşik, sıfır yarıçap, alt (geniş) katmanlar neredeyse kapalı → ekrana pus/bulanıklık yayılmaz
+      bloom = new UnrealBloomPass(new THREE.Vector2(800, 450), S.quality === 'yuksek' ? 0.55 : 0.35, 0.0, 0.72); composer.addPass(bloom);
+      bloom.compositeMaterial.uniforms.bloomFactors.value = [1.0, 0.55, 0.18, 0.0, 0.0];
+      // efekt hattında temizleme rengi doğrusal hedefe sRGB bileşenleriyle yazılıyor (ölçüldü: #04080E → #223242); dengele
+      renderer.setClearColor(new THREE.Color(HEX.bg).convertSRGBToLinear(), 1);
+      composer.addPass(new OutputPass());
+    } catch (e) { composer = null; }
+  }
   return true;
 }
 function buildWorld() {
@@ -260,18 +299,25 @@ function buildWorld() {
   for (const ch of S.yapi.channels) {
     const curve = curveFor(ch), rad = ch.tur === 'ana' ? 3.4 : ch.tur === 'capraz' ? 2.0 : 1.5;
     const geo = new THREE.TubeGeometry(curve, ch.tur === 'dal' ? 48 : 96, rad, q.parts > 2000 ? 8 : 5, false);
+    const seed = Math.random() * 6, taperV = ch.tur === 'ana' ? 0.45 : 0.55;
     const mat = new THREE.ShaderMaterial({ vertexShader: veinVS, fragmentShader: veinFS, transparent: true, depthWrite: false,
-      uniforms: { uRad: { value: rad }, uSeed: { value: Math.random() * 6 }, uTaper: { value: ch.tur === 'ana' ? 0.45 : 0.55 }, uBase: { value: new THREE.Color(0x2a5a7a) },
-        uCol: { value: new THREE.Color(HEX.active) }, uPulse: { value: 0 }, uTime: { value: 0 }, uOp: { value: 0.85 },
-        uPk: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(-9, 0, 0, 0)) }, uPc: { value: [0, 1, 2, 3].map(() => new THREE.Color(HEX.active)) } } });
-    const mesh = new THREE.Mesh(geo, mat); scene.add(mesh);
+      uniforms: { uRad: { value: rad }, uSeed: { value: seed }, uTaper: { value: taperV }, uBase: { value: new THREE.Color(0x1d4562) },
+        uCol: { value: new THREE.Color(HEX.active) }, uOn: { value: 0 }, uOp: { value: 0.85 }, uSel: { value: 0 } } });
+    const mesh = new THREE.Mesh(geo, mat); mesh.renderOrder = 1; scene.add(mesh);
+    const crad = rad * 0.46;                                         // iç, ışık taşıyan damar
+    const cgeo = new THREE.TubeGeometry(curve, ch.tur === 'dal' ? 64 : 128, crad, q.parts > 2000 ? 6 : 4, false);
+    const cmat = new THREE.ShaderMaterial({ vertexShader: veinVS, fragmentShader: coreFS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: { uRad: { value: crad }, uSeed: { value: seed }, uTaper: { value: taperV }, uCol: { value: new THREE.Color(HEX.active) }, uOn: { value: 0 },
+        uOp: { value: 1 }, uTime: { value: 0 }, uPk: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(-9, 0, 1, 0)) },
+        uPc: { value: [0, 1, 2, 3].map(() => new THREE.Color(HEX.active)) } } });
+    const cmesh = new THREE.Mesh(cgeo, cmat); cmesh.renderOrder = 2; scene.add(cmesh);
     const hit = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, rad * 4 + 4, 4, false), new THREE.MeshBasicMaterial({ visible: false }));
     hit.userData = { kind: 'ch', id: ch.id }; scene.add(hit); pick.push(hit);
-    veins[ch.id] = { ch, curve, mesh, mat, packs: [] };
+    veins[ch.id] = { ch, curve, mesh, mat, cmat, packs: [], on: 0, onT: 0, col: new THREE.Color(HEX.active), colT: new THREE.Color(HEX.active) };
   }
   const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(64 * 3), 3));
   pg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(64 * 3), 3)); pg.setDrawRange(0, 0);
-  packetPts = new THREE.Points(pg, new THREE.PointsMaterial({ size: 46, map: HT, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true }));
+  packetPts = new THREE.Points(pg, new THREE.PointsMaterial({ size: 34, map: HT, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true }));
   scene.add(packetPts);
   buildLabels(); resize(); fit(); refreshVisual(); want();
 }
@@ -366,29 +412,67 @@ function litChannels() {
   }
   return out;
 }
-function chActive(ch) { return litChannels().has(ch.id); }
+// Aktif görev bağlantıları: (a) çalışan/onay bekleyen/hatalı ajanın atama yolu (durum renginde) + (b) çalışan her görevin GERÇEKTEN
+// kullandığı kanallar (st.taskCh: kanal → görev kümesi). Bir kanal onu kullanan bütün görevler bitene kadar yanık kalır.
+function activeChannels() {
+  const st = vis(), out = litChannels();
+  for (const [ch, set] of st.taskCh || []) if (set.size && !out.has(ch)) out.set(ch, HEX.active);
+  return out;
+}
+function chActive(ch) { return activeChannels().has(ch.id); }
+const AV = {};                                   // ajan görsel durumu: mevcut → hedef renk (yumuşak geçiş)
+let transUntil = 0;
+function agentTarget(id) {
+  const st = vis(), s = STATUS[st.agents[id]?.status] || 'idle', faded = fadedOf(id);
+  const c = new THREE.Color(HEX[s]); if (faded) c.multiplyScalar(0.35);
+  return { c, emi: s === 'idle' ? 0.10 : s === 'active' ? 0.75 : 0.5, halo: faded ? 0.08 : s === 'idle' ? 0.16 : s === 'active' ? 0.85 : 0.6, s };
+}
 function refreshVisual() {
   if (!S.yapi) return;
-  const st = vis();
   if (renderer) {
-    segs.forEach((m) => { const s = STATUS[st.agents[m.userData.id]?.status] || 'idle'; m.material.color.setHex(HEX[s === 'err' ? 'err' : s]); m.material.opacity = fadedOf(m.userData.id) ? 0.3 : 0.92; });
-    for (const [id, mesh] of Object.entries(mgrMeshes)) {
-      const s = STATUS[st.agents[id]?.status] || 'idle', c = HEX[s];
-      mesh.material.color.setHex(c); mesh.material.emissive.setHex(c); mesh.material.emissiveIntensity = s === 'idle' ? 0.12 : 0.55;
-      mesh.material.transparent = true; mesh.material.opacity = fadedOf(id) ? 0.3 : 1; mesh.userData.ring.material.color.setHex(c); mesh.userData.ring.material.opacity = fadedOf(id) ? 0.2 : 0.6;
+    for (const id of Object.keys(halos)) {
+      const t = agentTarget(id);
+      AV[id] ??= { c: t.c.clone(), emi: t.emi, halo: t.halo };
+      Object.assign(AV[id], { tc: t.c, temi: t.emi, thalo: t.halo, s: t.s });
     }
-    for (const [id, i] of Object.entries(specIdx)) { const s = STATUS[st.agents[id]?.status] || 'idle'; const c = new THREE.Color(HEX[s]); if (fadedOf(id)) c.multiplyScalar(0.35); specMesh.setColorAt(i, c); }
-    if (specMesh?.instanceColor) specMesh.instanceColor.needsUpdate = true;
-    for (const [id, sp] of Object.entries(halos)) { const s = STATUS[st.agents[id]?.status] || 'idle'; sp.material.color.setHex(HEX[s]); sp.material.opacity = fadedOf(id) ? 0.08 : s === 'idle' ? 0.22 : 0.75; }
-    const lit = litChannels();
+    const lit = activeChannels();
     for (const v of Object.values(veins)) {
-      const lc = lit.get(v.ch.id), act = lc != null, faded = (S.dept && !(DEPT_OF[v.ch.a] === S.dept || DEPT_OF[v.ch.b] === S.dept)) || (S.dim && !act && !v.packs.length);
-      v.mat.uniforms.uPulse.value = act ? 1 : 0; v.mat.uniforms.uOp.value = faded ? 0.25 : 0.85;
-      if (act) v.mat.uniforms.uCol.value.setHex(lc);
-      const sel = S.selCh === v.ch.id; v.mat.uniforms.uBase.value.setHex(sel ? 0x3f8fb8 : 0x2a5a7a);
+      const lc = lit.get(v.ch.id), act = lc != null;
+      v.onT = act ? 1 : 0;
+      if (act) v.colT.setHex(lc);
+      v.faded = (S.dept && !(DEPT_OF[v.ch.a] === S.dept || DEPT_OF[v.ch.b] === S.dept)) || (S.dim && !act && !v.packs.length);
+      v.mat.uniforms.uSel.value = S.selCh === v.ch.id ? 1 : 0;
     }
+    transUntil = performance.now() + 900;
   }
   want();
+}
+// her karede: renk/ışık hedefe yumuşakça yaklaşır; çalışan ajan düzenli nabız atar
+function applyVisual(now, dt) {
+  const k = Math.min(1, dt * 5), pulse = S.animPaused ? 0 : Math.sin(animTime * 3.4);
+  for (const m of segs) {
+    const a = AV[m.userData.id]; if (!a) continue;
+    m.material.color.copy(a.c); m.material.opacity = fadedOf(m.userData.id) ? 0.3 : 0.92;
+  }
+  for (const [id, a] of Object.entries(AV)) {
+    a.c.lerp(a.tc, k); a.emi += (a.temi - a.emi) * k; a.halo += (a.thalo - a.halo) * k;
+    const beat = a.s === 'active' ? 0.5 + 0.5 * pulse : 0;
+    const mesh = mgrMeshes[id];
+    if (mesh) {
+      mesh.material.color.copy(a.c); mesh.material.emissive.copy(a.c); mesh.material.emissiveIntensity = a.emi + 0.35 * beat;
+      mesh.material.transparent = true; mesh.material.opacity = fadedOf(id) ? 0.3 : 1;
+      mesh.userData.ring.material.color.copy(a.c); mesh.userData.ring.material.opacity = (fadedOf(id) ? 0.2 : 0.6) + 0.25 * beat;
+    }
+    if (specIdx[id] != null) { const c = a.c.clone().multiplyScalar(1 + 0.45 * beat); specMesh.setColorAt(specIdx[id], c); }
+    const sp = halos[id]; sp.material.color.copy(a.c); sp.material.opacity = a.halo * (1 + 0.25 * beat);
+  }
+  if (specMesh?.instanceColor) specMesh.instanceColor.needsUpdate = true;
+  for (const v of Object.values(veins)) {
+    v.on += (v.onT - v.on) * Math.min(1, dt * 4); v.col.lerp(v.colT, k);
+    v.mat.uniforms.uOn.value = v.on; v.mat.uniforms.uCol.value.copy(v.col); v.mat.uniforms.uOp.value = v.faded ? 0.25 : 0.85;
+    v.cmat.uniforms.uOn.value = v.on; v.cmat.uniforms.uCol.value.copy(v.col); v.cmat.uniforms.uOp.value = v.faded ? 0.35 : 1;
+    v.cmat.uniforms.uTime.value = animTime;
+  }
 }
 function flash(id, color, amp = 1) { if (!S.animPaused) { flashes.push({ id, color, t0: performance.now(), amp }); want(); } }
 let lastPacketAt = 0;
@@ -396,8 +480,8 @@ function sendPacket(a, b, color) {
   const id = [a, b].sort().join('~'); const v = veins[id] || vein2d[id];
   if (!v) return;
   const now = performance.now(), start = Math.max(now, lastPacketAt + 260); lastPacketAt = start;
-  const fwd = v.ch.a === a;
-  const p = { v, start, dur: 850, fwd, color: new THREE.Color(color) };
+  const fwd = v.ch.a === a, len = v.curve.getLength ? v.curve.getLength() : 500;
+  const p = { v, start, dur: Math.max(650, Math.min(1500, len * 1.9)), fwd, color: new THREE.Color(color) };   // sabit hızda akar
   packets.push(p); v.packs.push(p); if (packets.length > 60) { const old = packets.shift(); old.v.packs.splice(old.v.packs.indexOf(old), 1); }
   want();
 }
@@ -408,7 +492,7 @@ function want() { if (!raf && !document.hidden) raf = requestAnimationFrame(fram
 function animating(now) {
   const st = vis();
   const live = !S.animPaused && (packets.length || flashes.length || Object.values(st.agents).some((a) => ['active', 'retrying'].includes(a.status)));
-  return live || now < interactUntil || (!S.animPaused && now < coreFlashUntil);
+  return live || now < interactUntil || now < transUntil || (!S.animPaused && now < coreFlashUntil);
 }
 function frame(now) {
   raf = 0;
@@ -418,7 +502,7 @@ function frame(now) {
   if (!S.animPaused) animTime += dt;
   frames++; if (now - fpsT > 1000) { S.fps = Math.round(frames * 1000 / (now - fpsT)); frames = 0; fpsT = now; }
   update(now, dt);
-  if (renderer) { controls.update(); renderer.render(scene, cam); placeLabels(proj3); } else draw2d(now);
+  if (renderer) { controls.update(); renderScene(); placeLabels(proj3); } else draw2d(now);
   if (animating(now)) want();
 }
 function update(now, dt) {
@@ -432,21 +516,23 @@ function update(now, dt) {
   const coreBusy = !S.animPaused && now < coreFlashUntil;
   if (!S.animPaused && (nAct || coreBusy)) { sphere.rotation.y += dt * (coreBusy ? 0.6 : 0.25); band.rotation.y += dt * 0.4; }
   sphere.material.uniforms.uTime.value = animTime; sphere.material.uniforms.uLvl.value = Math.max(Math.min(1, nAct / 4), coreBusy ? 0.9 : 0);
+  applyVisual(now, dt);
   const parr = packetPts.geometry.attributes.position.array, carr = packetPts.geometry.attributes.color.array; let k = 0;
   for (const v of Object.values(veins)) {
-    v.mat.uniforms.uTime.value = animTime;
     for (let j = 0; j < 4; j++) {
       const p = v.packs[j];
-      if (!p || now < p.start) { v.mat.uniforms.uPk.value[j].set(-9, 0, 0, 0); continue; }
+      if (!p || now < p.start) { v.cmat.uniforms.uPk.value[j].set(-9, 0, 1, 0); continue; }
       const t = Math.min(1, (now - p.start) / p.dur), u = p.fwd ? t : 1 - t;
-      v.mat.uniforms.uPk.value[j].set(u, Math.sin(t * Math.PI) * 1.0 + 0.2, 0, 0); v.mat.uniforms.uPc.value[j].copy(p.color);
-      if (k < 64) { const q = v.curve.getPointAt(u); parr.set([q.x, q.y, cam === camO ? 0 : q.z], k * 3); carr.set([p.color.r, p.color.g, p.color.b], k * 3); k++; }
+      const fade = Math.min(1, t * 8) * Math.min(1, (1 - t) * 6);          // baş/son yumuşak; yön: fwd → uv artar
+      v.cmat.uniforms.uPk.value[j].set(u, 1.15 * fade, p.fwd ? 1 : -1, 0); v.cmat.uniforms.uPc.value[j].copy(p.color);
+      if (k < 64) { const q = v.curve.getPointAt(u); parr.set([q.x, q.y, cam === camO ? 0 : q.z], k * 3);
+        const w = 0.55 * fade; carr.set([p.color.r * (1 - w) + w, p.color.g * (1 - w) + w, p.color.b * (1 - w) + w], k * 3); k++; }
     }
   }
   packetPts.geometry.setDrawRange(0, k); packetPts.geometry.attributes.position.needsUpdate = true; packetPts.geometry.attributes.color.needsUpdate = true;
   for (const [id, sp] of Object.entries(halos)) {
     const s = st.agents[id]?.status; let sc = sp.userData.base;
-    if (!S.animPaused && (s === 'active' || s === 'retrying')) sc *= 1 + 0.12 * Math.sin(animTime * 4 + id.length);
+    if (!S.animPaused && (s === 'active' || s === 'retrying')) sc *= 1 + 0.14 * Math.sin(animTime * 3.4);
     const f = flashes.find((x) => x.id === id); if (f) { const t = (now - f.t0) / 650; sc *= 1 + f.amp * 0.6 * Math.sin(t * Math.PI); }
     sp.scale.set(sc, sc, 1);
   }
@@ -462,7 +548,7 @@ function draw2d(now) {
   const g = c2d.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = CSS.bg || '#04080E'; g.fillStyle = '#04080E'; g.fillRect(0, 0, w, h);
   const s = Math.min(w / 1650, h / 1150) * view2d.s, ox = w / 2 + view2d.x, oy = h / 2 + view2d.y, P = (p) => [ox + p.x * s, oy - p.y * s];
   if (!Object.keys(vein2d).length) for (const ch of S.yapi.channels) vein2d[ch.id] = { ch, curve: curveFor(ch), packs: [], pts: null };
-  const lit2 = litChannels();
+  const lit2 = activeChannels();
   for (const v of Object.values(vein2d)) {
     v.pts = v.pts || v.curve.getPoints(32);
     const lc = lit2.get(v.ch.id), act = lc != null; g.beginPath(); v.pts.forEach((p, i) => { const [x, y] = P(p); i ? g.lineTo(x, y) : g.moveTo(x, y); });
@@ -524,7 +610,7 @@ stage.addEventListener('pointerup', (ev) => {
   if (!downAt || Math.hypot(ev.clientX - downAt[0], ev.clientY - downAt[1]) > 5) return;
   const h = hitAt(ev); if (!h) { S.sel = null; S.selCh = null; $('#detail').hidden = true; refreshVisual(); return; }
   if (h.kind === 'ag') { selectAgent(h.id); return; }
-  S.selCh = h.id; S.sel = null; showTab('iletisim'); $('#detail').hidden = true;
+  S.selCh = h.id; S.sel = null; showTab('iletisim'); showVein(h.id);
   refreshVisual();
 });
 stage.addEventListener('wheel', (ev) => { if (!renderer) { view2d.s = Math.max(0.5, Math.min(3, view2d.s * (ev.deltaY < 0 ? 1.1 : 0.9))); want(); } }, { passive: true });
@@ -541,7 +627,7 @@ function fit(target = null, radius = null) {
 }
 function resize() {
   const w = stage.clientWidth, h = stage.clientHeight;
-  if (renderer) { renderer.setSize(w, h, false); camP.aspect = w / Math.max(1, h); camP.updateProjectionMatrix(); }
+  if (renderer) { renderer.setSize(w, h, false); camP.aspect = w / Math.max(1, h); camP.updateProjectionMatrix(); if (composer) { composer.setSize(w, h); bloom.resolution.set(w, h); } }
   want();
 }
 new ResizeObserver(resize).observe(stage);
@@ -549,7 +635,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) want
 $('#c-reset').onclick = () => { S.dept = ''; $('#c-dept').value = ''; fit(); refreshVisual(); };
 $('#c-view').onclick = () => {
   if (!renderer) return;
-  const to2 = cam === camP; cam = to2 ? camO : camP; controls.object = cam; controls.enableRotate = !to2;
+  const to2 = cam === camP; cam = to2 ? camO : camP; controls.object = cam; controls.enableRotate = !to2; if (renderPass) renderPass.camera = cam;
   $('#c-view').textContent = to2 ? '3D' : '2D'; S.view = to2 ? '2d' : '3d'; fit(); refreshVisual();
 };
 $('#c-focus').onclick = () => {
@@ -607,6 +693,7 @@ function panels() {
   $('#hist').innerHTML = hist.length ? hist.slice(0, 14).map((t) => `<div class="hrow" data-t="${t.id}"><span>${esc(t.title)}</span><span class="st-${t.state}">${t.state} · ${tm(t.ended || t.created)}</span></div>`).join('') : '<div class="muted">Henüz geçmiş görev yok.</div>';
   $('#hist').querySelectorAll('.hrow').forEach((r) => { r.onclick = () => { showTab('gecmis', r.dataset.t); }; });
   if (S.sel && !$('#detail').hidden && $('#detail').dataset.id === S.sel) showDetail(S.sel);   // ajan kartı canlı
+  else if (S.selCh && !$('#detail').hidden && $('#detail').dataset.ch === S.selCh) showVein(S.selCh);   // damar kartı canlı
   renderTab();
 }
 const seen = {};
@@ -658,17 +745,54 @@ function detailHTML(id) {
     block = `<div class="now idle"><div class="h">ŞU AN</div>Boşta — şu an bir iş yapmıyor.${st.last_result ? `<div class="muted">Son işi: ${esc(st.last_result)}${st.last_at ? ' · ' + since(st.last_at) + ' önce' : ''}</div>` : ''}</div>`;
   }
   const evs = vis().events.filter((e) => (e.agent_id === id || e.source_agent_id === id || e.target_agent_id === id) && EV_TR[e.event_type]).slice(-7).reverse();
+  const conn = connOf(st.api), none = '<span class="none">veri yok</span>';
+  const prog = st.progress != null ? `%${Math.round(st.progress * 100)}` : (now && now.t.progress ? `görev %${Math.round(now.t.progress * 100)}` : '<span class="none">gerçek ilerleme bildirilmiyor</span>');
+  const trace = `<div class="kv tr">
+    <span>Görev</span><span>${now ? esc(now.t.title) : none}</span>
+    <span>Araç</span><span>${st.tool ? `<b style="color:${CSS.active}">${esc(st.tool)}</b> (çalışıyor)` : none}</span>
+    <span>API / servis</span><span>${st.api ? esc(st.api) + (conn ? ` <i class="cd ${conn.bagli === true ? 'on' : conn.bagli === false ? 'off' : 'na'}">${conn.bagli === true ? 'bağlı' : conn.bagli === false ? 'bağlı değil' : 'internet servisi'}</i>` : '') : none}</span>
+    <span>Model</span><span>${st.model ? esc(st.model) : none}</span>
+    <span>İletişim</span><span>${st.peer ? esc(agentInfo(st.peer).ad) : none}</span>
+    <span>Veri / dosya</span><span>${st.data ? esc(st.data) : none}</span>
+    <span>Başladı</span><span>${st.started_at ? tm(st.started_at) + ' · ' + since(st.started_at) + ' önce' : none}</span>
+    <span>Sonuç</span><span>${st.ok === true ? `<b style="color:${CSS.done}">başarılı</b>` : st.ok === false ? `<b style="color:${CSS.err}">başarısız</b>` : busy ? 'sürüyor' : none}</span>
+    <span>İlerleme</span><span>${prog}</span></div>`;
   return `<button class="x" id="dx">✕</button><h3>${esc(a.ad)}</h3><div class="muted">#${a.no} · ${esc(a.rol)} · ${esc(S.yapi.departments.find((x) => x.id === a.dept)?.ad || 'Merkez')}</div>
-  ${block}
+  ${block}${trace}
   ${st.last_error ? `<div class="err">Son hata: ${esc(st.last_error)}</div>` : ''}
   <div class="h">Son hareketler</div>${evs.length ? evs.map((e) => `<div class="ev"><span>${tm(e.timestamp)}</span> ${esc(EV_TR[e.event_type])}${e.event_type.startsWith('message.') ? ` (${esc(agentInfo(e.source_agent_id).ad)} → ${esc(agentInfo(e.target_agent_id).ad)})` : ''}: ${esc((e.payload_summary || '').slice(0, 110))}</div>`).join('') : '<div class="muted">Bu oturumda hareket yok.</div>'}
   <div class="h">Uzmanlık</div><div class="muted">${esc(a.uzmanlik)}</div>`;
 }
 function showDetail(id) {
   const d = $('#detail');
-  d.hidden = false; d.dataset.id = id;
+  d.hidden = false; d.dataset.id = id; d.dataset.ch = '';
   d.innerHTML = detailHTML(id);
   $('#dx').onclick = () => { d.hidden = true; S.sel = null; refreshVisual(); };
+}
+// Bağlı servisler (arka uçtan; ağ isteği yapılmadan yerel tespit)
+S.conn = [];
+function connOf(api) { if (!api) return null; const l = api.toLowerCase(); return S.conn.find((c) => l.includes(c.ad.toLowerCase().split(' (')[0])) || null; }
+async function refreshConn() { try { if (S.mode === 'gercek') S.conn = (await api('/api/tools')).baglantilar || []; } catch { /* sonra */ } }
+// Damar kartı: kaynak, hedef, durum, onu kullanan görevler, aktarılan verinin güvenli özeti
+function veinHTML(chId) {
+  const st = vis(), ch = S.yapi.channels.find((c) => c.id === chId); if (!ch) return '';
+  const tids = [...(st.taskCh?.get(chId) || [])], all = [...(st.tasks || []), ...(st.hist || [])];
+  const msgs = st.events.filter((e) => e.event_type === 'message.sent' && [e.source_agent_id, e.target_agent_id].sort().join('~') === chId);
+  const lc = activeChannels().get(chId), moving = veins[chId]?.packs.length || vein2d[chId]?.packs.length;
+  const state = moving ? 'veri aktarımı (ışık paketleri akıyor)' : lc != null ? 'aktif görev bağlantısı (kesintisiz yanık)' : 'bekleyen bağlantı';
+  const col = moving || lc != null ? CSS.active : CSS.idle, last = msgs[msgs.length - 1];
+  return `<button class="x" id="dx">✕</button><h3>Kanal</h3><div class="muted">${{ ana: 'ana damar (Core ↔ yönetici)', dal: 'ince damar (yönetici ↔ uzman)', capraz: 'departmanlar arası doğrudan kanal' }[ch.tur]}</div>
+  <div class="now" style="border-color:${col}"><div class="h">DURUM</div><b style="color:${col}">${state}</b></div>
+  <div class="kv tr"><span>Kaynak</span><span>${esc(agentInfo(ch.a).ad)}</span><span>Hedef</span><span>${esc(agentInfo(ch.b).ad)}</span>
+  <span>Görev(ler)</span><span>${tids.length ? tids.map((t) => esc(all.find((x) => x.id === t)?.title || t)).join('<br>') : '<span class="none">yok</span>'}</span>
+  <span>Son aktarım</span><span>${last ? `${tm(last.timestamp)} · ${esc(agentInfo(last.source_agent_id).ad)} → ${esc(agentInfo(last.target_agent_id).ad)} (${esc(last.status)})<br><span class="muted">${esc(last.payload_summary)}</span>` : '<span class="none">bu oturumda aktarım yok</span>'}</span></div>
+  <div class="h">Son mesajlar (hassas bilgiden arındırılmış)</div>${msgs.slice(-6).reverse().map((e) => `<div class="ev"><span>${tm(e.timestamp)}</span> ${esc(agentInfo(e.source_agent_id).ad)} → ${esc(agentInfo(e.target_agent_id).ad)}: ${esc((e.payload_summary || '').slice(0, 110))}</div>`).join('') || '<div class="muted">Mesaj yok.</div>'}`;
+}
+function showVein(chId) {
+  const d = $('#detail');
+  d.hidden = false; d.dataset.id = ''; d.dataset.ch = chId;
+  d.innerHTML = veinHTML(chId);
+  $('#dx').onclick = () => { d.hidden = true; S.selCh = null; refreshVisual(); };
 }
 
 // ------------------------------------------------------------------ sekmeler
@@ -732,6 +856,8 @@ async function renderTab(force = false) {
     const r = S.mode === 'gercek' ? await api('/api/tools') : { araclar: [], butce: {} }, u = r.butce || {};
     tbody.innerHTML = `<div class="muted">Bugün ölçülen Gemini metin çağrısı: tüm JARVIS ${u.gemini_tum ?? 0} · Neural ${u.gemini_neural ?? 0}/${u.gunluk_sinir ?? '–'} (görev başına ≤${u.gorev_sinir ?? '–'}) · ücretli bütçe ${u.ucretli_tl ?? 0} TL, harcanan 0 TL${u.kota_bekleme_s ? ' · KOTA BEKLEMESİ ' + u.kota_bekleme_s + ' sn' : ''}. ${esc(u.olculmeyen || '')}</div>
       <table><tr><th>Araç / API</th><th>İzin</th><th>Kullanan ajanlar</th><th>Son kullanım</th><th>Başarılı / hatalı (7 gün)</th><th>Ort. süre</th><th>Sağlık</th></tr>${r.araclar.map((t) => `<tr><td>${esc(t.ad)}</td><td>${esc(t.izin)}</td><td>${t.ajanlar.map((x) => esc(agentInfo(x).no || x)).join(', ') || '–'}</td><td>${tm(t.son)}</td><td>${t.basari} / ${t.hata}</td><td>${t.ort_ms == null ? '–' : dur(t.ort_ms)}</td><td>${t.saglik || '<span class="none">veri yok</span>'}</td></tr>`).join('')}</table>
+      <div class="h">Bağlı araçlar ve servisler (yerel tespit; yalnız gerçekten bağlı/kullanılan aktif sayılır)</div>
+      <table><tr><th>Servis</th><th>Durum</th><th>Ayrıntı</th><th>Son gerçek kullanım</th></tr>${(r.baglantilar || []).map((c) => `<tr><td>${esc(c.ad)}</td><td><i class="cd ${c.bagli === true ? 'on' : c.bagli === false ? 'off' : 'na'}">${c.bagli === true ? 'bağlı' : c.bagli === false ? 'bağlı değil' : 'internet servisi'}</i></td><td>${esc(c.ayrinti)}</td><td>${c.son_kullanim ? tm(c.son_kullanim) + (c.son_basarili ? ' · başarılı' : ' · hata') : '<span class="none">kullanılmadı</span>'}</td></tr>`).join('')}</table>
       <div class="h">Model bazında (bugün)</div><div class="muted">${Object.entries(u.modeller || {}).map(([k, v]) => `${esc(k)}: ${v.ok} başarılı, ${v.hata} hatalı`).join(' · ') || 'Bugün Gemini çağrısı yok.'}</div>`;
   } else if (tab === 'saglik') {
     if (!force && tbody.dataset.tab === 'saglik') return;
@@ -808,11 +934,13 @@ if (EMBED) {
 // ------------------------------------------------------------------ açılış
 if (S.quality === '2d') webgl = false;
 (async () => {
-  await loadState(); connect('gercek'); showTab('ajan');
+  await loadState(); connect('gercek'); showTab('ajan'); refreshConn(); setInterval(refreshConn, 60000);
   applyFocus(FOCUS);
   refreshVisual();
 })();
 window.__neural = { S, packets, veins: () => Object.keys(veins).length, segs: () => segs.length, gl: () => !!renderer,
-  draw: () => { const now = performance.now(); update(now, 0.016); if (renderer) { controls.update(); renderer.render(scene, cam); placeLabels(proj3); } else draw2d(now); },
-  lit: () => [...litChannels().keys()].sort(), pulsed: () => Object.entries(veins).filter(([, v]) => v.mat.uniforms.uPulse.value).map(([k]) => k).sort(),
+  draw: () => { const now = performance.now(); update(now, 0.016); if (renderer) { controls.update(); renderScene(); placeLabels(proj3); } else draw2d(now); },
+  lit: () => [...activeChannels().keys()].sort(), pulsed: () => Object.entries(veins).filter(([, v]) => v.onT > 0).map(([k]) => k).sort(),
+  glow: () => Object.fromEntries(Object.entries(veins).filter(([, v]) => v.on > 0.01).map(([k, v]) => [k, +v.on.toFixed(2)])),
+  bloom: () => !!composer, taskCh: () => Object.fromEntries([...vis().taskCh].map(([k, v]) => [k, [...v]])),
   info: () => renderer ? { calls: renderer.info.render.calls, tri: renderer.info.render.triangles, geo: renderer.info.memory.geometries, tex: renderer.info.memory.textures } : null };

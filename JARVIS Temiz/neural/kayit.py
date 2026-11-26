@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
+from typing import Optional
 
 CORE = "core"
 
@@ -165,6 +166,18 @@ for _a, _b, _k in CHANNELS:
     _ADJ.setdefault(_b, set()).add(_a)
 
 
+# Araç → kullandığı gerçek servis/API (ajan kartında ve olaylarda gösterilir)
+TOOL_API = {
+    "web_ara": "Web araması (Tavily/DuckDuckGo)", "haber": "Google Haberler RSS", "viral_analiz": "Gemini API + web araması",
+    "yt_referans": "YouTube (yt-dlp)", "kur": "Frankfurter (ECB kurları)", "kripto_veri": "CoinGecko API", "hisse": "Finnhub API",
+    "altin": "Alpha Vantage / gold-api", "seslendir": "Microsoft Edge TTS", "foto_bul": "Pexels/Pixabay/Wikimedia + Gemini",
+    "gemini": "Gemini API", "senaryo_yaz": "Gemini API", "video_kodla": "FFmpeg", "cikti_dogrula": "FFmpeg (ffprobe)",
+    "git_calisma_kopyasi": "Git", "kod_aktar": "Git", "test_calistir": "Python unittest", "log_oku": "jarvis.log",
+    "kod_oku": "Yerel kaynak kod", "ortak_hafiza": "Neural ortak hafıza (SQLite)", "hafiza_ara": "JARVIS hafızası (bellek.db)",
+    "rapor_yaz": "Yerel dosya", "yayin_paketi": "Yerel dosya", "yayin_baslat": "YouTube Data API", "reels_durum": "Reels motoru",
+}
+
+
 def channel_id(a: str, b: str) -> str:
     x, y = sorted((a, b))
     return f"{x}~{y}"
@@ -228,3 +241,12 @@ class AgentState:
     failed: int = 0
     running: int = 0
     links: list = field(default_factory=list)
+    # canlı iş izi (gerçek çağrılardan; boşsa "veri yok")
+    tool: str = ""                # şu an çalışan araç ("" = yok)
+    api: str = ""                 # o aracın dış servisi/API'si
+    model: str = ""               # son kullanılan Gemini modeli (yalnız gerçekten çağrıldıysa)
+    peer: str = ""                # son iletişim kurduğu ajan
+    data: str = ""                # işlenen veri/dosya (güvenli özet)
+    started_at: float = 0.0       # şu anki işin başlangıcı
+    ok: Optional[bool] = None     # son işlemin sonucu
+    progress: Optional[float] = None   # gerçek ilerleme (yalnız hat bildiriyorsa)

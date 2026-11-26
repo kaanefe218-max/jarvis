@@ -17,6 +17,7 @@ from . import kayit, olay, plan as planlib
 SCENARIOS = {
     "studyo": ("AI Stüdyo (Shorts)", "uzay hakkında shorts videosu hazırla"),
     "arastirma": ("Araştırma", "yapay zeka ajanları hakkında araştırma raporu hazırla"),
+    "yazilim": ("Yazılım geliştirme / test", "testleri çalıştır ve sistem sağlığını kontrol et"),
     "onarim": ("Kendini onarma", None),
     "coklu": ("Çoklu görev", None),
     "bosta": ("Boşta", None),

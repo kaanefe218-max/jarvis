@@ -49,6 +49,20 @@ REELS_STAGE = (("viral", "a02", "Viral/trend analizi"), ("metin", "a06", "Senary
                ("tekrar deniyorum", "a06", "Senaryo (Gemini yoğun, yeniden)"), ("seslendir", "a08", "Seslendirme"),
                ("fotoğraf", "a09", "Görsel bulma"), ("video", "a07", "Video kodlama"), ("başlıyor", "a05", "Üretim planı"))
 IDLE_AFTER_S = 4.0
+LIVE_API = {"web_lookup": "Web araması (Tavily/DuckDuckGo)", "get_news": "Google Haberler RSS", "viral_analyze": "Gemini API + web",
+            "research_start": "Web + Gemini (atıflı rapor)", "get_rates": "Frankfurter (ECB)", "get_stock": "Finnhub API",
+            "get_gold": "Alpha Vantage / gold-api", "crypto_lookup": "CoinGecko API", "daily_brief": "Yerel özet (hava/kur/haber)",
+            "kanal_uret": "Studio: yt-dlp + Gemini (izleme) + FFmpeg", "make_reels": "Reels: Gemini + Edge TTS + FFmpeg",
+            "studio_render": "FFmpeg", "studio_captions": "faster-whisper + FFmpeg", "yt_analitik": "YouTube Analytics API"}
+PHASE_API = {"araştırma": "YouTube (yt-dlp) + web", "an analizi": "Gemini API (video izleme)", "indirme": "yt-dlp + FFmpeg",
+             "yerel analiz": "FFmpeg + yerel analiz (ASR/sahne)", "render": "FFmpeg (NVENC/x264)", "doğrulama": "FFmpeg (ffprobe)",
+             "yayın paketi": "Gemini + yerel dosya (YÜKLEME YOK)", "başlangıç": "Studio", "diğer": "Studio"}
+REELS_API = {"a02": "Gemini + web (viral)", "a06": "Gemini API", "a08": "Gemini TTS / Edge TTS", "a09": "Pexels/Pixabay/Wikimedia",
+             "a07": "FFmpeg", "a05": "Reels motoru"}
+
+
+def live_api(name: str) -> str:
+    return LIVE_API.get(name) or ("YouTube Data API" if name.startswith("yt_") else "Studio" if name.startswith("studio_") else "")
 
 
 def agent_for_tool(name: str) -> Optional[str]:
@@ -92,7 +106,10 @@ class Bridge:
                 with e.lock:
                     e._set_agent(aid, "active")
                     e.agents[aid].step = f"Sesli istek: {name}"
-                e.bus.emit("agent.activated", agent_id=aid, status=name, payload_summary=f"Sesli istek: {name}", resource_usage=usage)
+                    e._trace(aid, tool=name, api=live_api(name), started_at=time.time(), ok=None, progress=None, peer=kayit.CORE,
+                             data="", model="")
+                e.bus.emit("agent.activated", agent_id=aid, status=name, payload_summary=f"Sesli istek: {name}",
+                           resource_usage={**usage, "arac": name, "api": live_api(name), "peer": kayit.CORE})
             return
         e.bus.emit("tool.completed" if ok else "tool.failed", agent_id=kayit.CORE, status=name, duration_ms=ms, resource_usage=usage,
                    payload_summary=f"Gemini Live: {name} ({'tamam' if ok else 'hata'})" + (f" — {kayit.AGENTS[aid].ad}" if aid else ""))
@@ -109,6 +126,7 @@ class Bridge:
                 st.failed += 1
                 st.last_error = f"{name} hata verdi"
             e._set_agent(aid, "done" if ok else "error")
+            e._trace(aid, tool="", ok=bool(ok))
         e.bus.emit("agent.completed" if ok else "agent.failed", agent_id=aid, status=name, duration_ms=ms, resource_usage=usage,
                    payload_summary=f"{name} {'tamamlandı' if ok else 'hata verdi'}")
         self._hop(kayit.route(aid, kayit.CORE), "sonuc", f"{name} sonucu Core'a")
@@ -142,7 +160,8 @@ class Bridge:
             elif event == "phase":
                 aid, title = (STUDIO_PHASE.get(f.get("phase") or "diğer", STUDIO_PHASE["diğer"]) if source == "studio"
                               else reels_agent(f.get("stage", "")))
-                self._phase(token, aid, title, f.get("stage", ""), f.get("pct"))
+                api = PHASE_API.get(f.get("phase") or "diğer", "Studio") if source == "studio" else REELS_API.get(aid, "Reels")
+                self._phase(token, aid, title, f.get("stage", ""), f.get("pct"), api)
             elif event == "progress":
                 self._progress(token, f.get("pct"), f.get("stage", ""))
             elif event == "end":
@@ -179,6 +198,7 @@ class Bridge:
 
     def _close_step(self, t, s, state: str = "bitti", note: str = "") -> None:
         e = self.e
+        e._trace(s.agent, tool="", ok=(state == "bitti") if state in ("bitti", "hata") else None)
         s.state, s.ended, s.progress = state, time.time(), 1.0 if state == "bitti" else s.progress
         if note:
             s.output = {"ozet": gizli.temizle(note, 200), "metin": gizli.temizle(note, 400)}
@@ -191,7 +211,7 @@ class Bridge:
         e._emit("agent.completed" if state == "bitti" else "agent.failed" if state == "hata" else "agent.idle", t, s,
                 status=state, duration_ms=(s.ended - (s.started or s.ended)) * 1000, payload_summary=f"{s.title}: {state}")
 
-    def _phase(self, token: str, aid: str, title: str, stage: str, pct) -> None:
+    def _phase(self, token: str, aid: str, title: str, stage: str, pct, api: str = "") -> None:
         from .motor import Step
         e = self.e
         with e.lock:
@@ -213,10 +233,14 @@ class Bridge:
             e.agents[aid].step = s.title
             if pct is not None:
                 t.progress = max(t.progress, min(0.98, float(pct) / 100))
+            e._trace(aid, tool=title, api=api, data=stage, started_at=time.time(), ok=None, peer=prev_agent,
+                     progress=(float(pct) / 100 if pct is not None else None))
             e._save(t)
         if prev_agent != aid:
             self._hop(kayit.route(prev_agent, aid), "sonuc" if prev_agent != kayit.CORE else "gorev", f"{t.title}: {title}", t)
-        e._emit("agent.activated", t, s, status="izleme", payload_summary=f"{title}: {stage}")
+        e._emit("agent.activated", t, s, status="izleme", payload_summary=f"{title}: {stage}",
+                resource_usage={"arac": title, "api": api, "veri": gizli.temizle(stage, 120), "peer": prev_agent,
+                                "gorev": t.title, "adim": s.title})
         e._emit("task.progress", t, agent_id=kayit.CORE, progress=t.progress, status="calisiyor", payload_summary=s.title)
 
     def _progress(self, token: str, pct, stage: str) -> None:
@@ -233,7 +257,10 @@ class Bridge:
             cur = next((s for s in reversed(t.steps) if s.state == "calisiyor"), None)
             if cur is not None and stage:
                 cur.note = gizli.temizle(stage, 120)
-        e._emit("task.progress", t, agent_id=kayit.CORE, progress=p, status="calisiyor", payload_summary=stage or t.title)
+            if cur is not None:
+                e._trace(cur.agent, data=stage, progress=p)
+        e._emit("task.progress", t, agent_id=(cur.agent if cur is not None else kayit.CORE), progress=p, status="calisiyor",
+                payload_summary=stage or t.title, resource_usage={"veri": gizli.temizle(stage, 120)} if stage else None)
 
     def _end(self, token: str, state: str, message: str) -> None:
         e = self.e

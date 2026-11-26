@@ -231,7 +231,8 @@ class Handler(BaseHTTPRequestHandler):
                             "basari": d["basari"], "hata": d["hata"],
                             "ort_ms": round(sum(d["sure_ms"]) / len(d["sure_ms"])) if d["sure_ms"] else None,
                             "saglik": "iyi" if n and d["hata"] / n < 0.2 else "sorunlu" if n else None})
-        return {"araclar": out, "butce": eng.budget.usage()}
+        from . import baglanti
+        return {"araclar": out, "butce": eng.budget.usage(), "baglantilar": baglanti.status(eng)}
 
     def _sse(self) -> None:
         q = self._q()

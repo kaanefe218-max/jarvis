@@ -288,6 +288,15 @@ class Engine:
         if step is not None:
             st.step = step.title
 
+    def _trace(self, aid: str, **f) -> None:
+        """Ajanın canlı iş izi (araç, API, model, karşı ajan, veri, başlangıç, sonuç, ilerleme)."""
+        st = self.agents.get(aid)
+        if st is None:
+            return
+        for k, v in f.items():
+            if hasattr(st, k):
+                setattr(st, k, gizli.temizle(v, 120) if isinstance(v, str) else v)
+
     def _running_of(self, aid: str) -> int:
         n = 0
         for t in self.tasks.values():
@@ -476,6 +485,8 @@ class Engine:
     # ---------------------------------------------------------------- mesajlar (damarlar)
     def _hop(self, t: Task, path: list, kind: str, summary: str) -> None:
         for a, b in zip(path, path[1:]):
+            self._trace(a, peer=b)
+            self._trace(b, peer=a)
             self._emit("message.sent", t, agent_id=a, source_agent_id=a, target_agent_id=b, status=kind,
                        payload_summary=summary)
             self._emit("message.received", t, agent_id=b, source_agent_id=a, target_agent_id=b, status=kind,
@@ -497,6 +508,7 @@ class Engine:
     # ---------------------------------------------------------------- adım çalıştırma (iş parçacığı)
     def _step_progress(self, t: Task, s: Step, p: float, note: str = "") -> None:
         s.progress = max(0.0, min(1.0, float(p)))
+        self._trace(s.agent, progress=s.progress)
         if note:
             s.note = gizli.temizle(note, 120)
 
@@ -508,8 +520,11 @@ class Engine:
         with self.lock:
             self._set_agent(aid, "active", t, s)
             self.agents[aid].running = self._running_of(aid)
+            src = next((t.step(d).agent for d in s.deps if t.step(d) is not None and t.step(d).agent != aid), kayit.CORE)
+            self._trace(aid, started_at=time.time(), ok=None, progress=None, tool="", data="", peer=src,
+                        model=kayit.AGENTS[aid].model if kayit.AGENTS[aid].model == "deterministik" else "")
         self._emit("agent.activated", t, s, status=s.action, payload_summary=f"{s.title} ({s.attempts}. deneme)"
-                   if s.attempts > 1 else s.title)
+                   if s.attempts > 1 else s.title, resource_usage={"gorev": t.title, "adim": s.title, "peer": src})
         ctx = Ctx(self, t, s, {d: (t.step(d).output if t.step(d) else None) for d in s.deps})
         try:
             res = ajanlar.ACTIONS[s.action].fn(ctx, **s.args)
@@ -520,6 +535,7 @@ class Engine:
                     return
                 s.output = res if isinstance(res, dict) else ajanlar.out(str(res))
                 s.state, s.ended, s.progress = "bitti", time.time(), 1.0
+                self._trace(aid, ok=True, tool="")
                 st = self.agents[aid]
                 st.busy_ms += (s.ended - t0) * 1000
                 st.done += 1
@@ -606,6 +622,7 @@ class Engine:
             return False
         s.state, s.ended, s.error = "hata", time.time(), msg
         st.failed += 1
+        self._trace(s.agent, ok=False, tool="")
         self._set_agent(s.agent, "error", t, s)
         self._emit("agent.failed", t, s, status=status, payload_summary=f"{s.title}: {msg}")
         return True
@@ -821,6 +838,24 @@ class Engine:
             except Exception:  # noqa: BLE001
                 log.debug("sağlık ölçümü", exc_info=True)
 
+    # ---------------------------------------------------------------- görev-kanal etkinliği
+    def active_channels(self) -> dict:
+        """{kanal: [görev,...]}: çalışan her görevin GERÇEKTEN kullandığı kanallar + şu an çalışan adımların atama yolu.
+        Bir kanal onu kullanan bütün görevler bitene kadar aktif kalır (arayüz bunu kesintisiz yanık gösterir)."""
+        with self.lock:
+            live = [t for t in self.tasks.values() if t.state in TASK_ACTIVE | {"duraklatildi"}]
+            running = [(t.id, s.agent, s.state) for t in live for s in t.steps if s.state in ("calisiyor", "onay", "kota")]
+        out: dict = {}
+        for t in live:
+            for e in self.bus.query(task_id=t.id, types=("message.sent",), limit=1500):
+                if e.get("source_agent_id") and e.get("target_agent_id"):
+                    out.setdefault(kayit.channel_id(e["source_agent_id"], e["target_agent_id"]), set()).add(t.id)
+        for tid, aid, _ in running:
+            path = kayit.route(kayit.CORE, aid)
+            for a, b in zip(path, path[1:]):
+                out.setdefault(kayit.channel_id(a, b), set()).add(tid)
+        return {k: sorted(v) for k, v in out.items()}
+
     # ---------------------------------------------------------------- anlık durum (API / arayüz / ses)
     def snapshot(self) -> dict:
         now = time.time()
@@ -844,11 +879,13 @@ class Engine:
         state = ("ACİL DURDURMA" if self.estopped else "DURAKLATILDI" if self.paused_all else
                  "ÇALIŞIYOR" if active else "HAZIR")
         recent_tools = self.bus.query(types=("tool.started",), limit=40)
+        kanal = self.active_channels()
         son_sesli = next((e for e in reversed(recent_tools) if (e.get("resource_usage") or {}).get("kaynak") == "gemini_live"), None)
         return {
             "yapi": kayit.describe(),
             "ajanlar": agents,
             "son_sesli": son_sesli,
+            "kanal_aktif": kanal,
             "gorevler": active,
             "gecmis": recent,
             "onaylar": self.approvals.pending(),

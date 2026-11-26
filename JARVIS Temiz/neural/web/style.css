@@ -84,3 +84,8 @@ pre{white-space:pre-wrap;font:11.5px Consolas,monospace;color:#cfe3ee;margin:4px
 #detail .err{color:var(--err);font-size:12px;margin-bottom:6px}
 #detail .ev{font-size:11.5px;color:#c6dae6;padding:2px 0;border-bottom:1px solid #0f1f2e}
 #detail .ev span{color:var(--dim);font-family:Consolas,monospace}
+
+/* ajan/damar kartı: gerçek iş izi */
+#detail .kv.tr{grid-template-columns:96px 1fr;margin:6px 0 8px}
+i.cd{font-style:normal;font-size:10.5px;padding:0 5px;border-radius:2px;margin-left:4px}
+i.cd.on{color:#0b1a14;background:var(--done)}i.cd.off{color:#fff;background:#7a2a35}i.cd.na{color:var(--dim);border:1px solid var(--line)}

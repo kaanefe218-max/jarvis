@@ -102,19 +102,24 @@ class Ctx:
             raise Blocked(why)
         if verdict == "approve" and not self.step.approved:
             raise NeedApproval(name, why)
-        self.engine._emit("tool.started", self.task, self.step, status=name, payload_summary=f"{name} çalışıyor")
+        data = _data_hint(a, kw)
+        self.engine._trace(self.agent_id, tool=name, api=kayit.TOOL_API.get(name, ""), data=data)
+        self.engine._emit("tool.started", self.task, self.step, status=name, payload_summary=f"{name} çalışıyor" + (f": {data}" if data else ""),
+                          resource_usage={"arac": name, "api": kayit.TOOL_API.get(name, ""), "veri": data})
         t0 = time.perf_counter()
         try:
             res = fn(*a, **kw)
         except Exception as exc:
             self.engine._emit("tool.failed", self.task, self.step, status=name, duration_ms=(time.perf_counter() - t0) * 1000,
-                              payload_summary=f"{name}: {exc}")
+                              payload_summary=f"{name}: {exc}", resource_usage={"arac": name, "ok": False})
             self.engine._agent(self.agent_id).tool_calls += 1
+            self.engine._trace(self.agent_id, tool="", ok=False)
             raise
         ms = (time.perf_counter() - t0) * 1000
         self.engine._agent(self.agent_id).tool_calls += 1
         self.engine._emit("tool.completed", self.task, self.step, status=name, duration_ms=ms,
-                          payload_summary=f"{name} tamam ({ms / 1000:.1f} sn)")
+                          payload_summary=f"{name} tamam ({ms / 1000:.1f} sn)", resource_usage={"arac": name, "ok": True})
+        self.engine._trace(self.agent_id, tool="", ok=True)
         return res
 
     def cached(self, name: str, parts: list, ttl_s: float, fn: Callable, *a, **kw):
@@ -140,7 +145,9 @@ class Ctx:
         verdict, why = guvenlik.check(self.agent_id, "gemini", self.engine.budget)
         if verdict != "allow":
             raise Blocked(why)
-        self.engine._emit("tool.started", self.task, self.step, status="gemini", payload_summary="Gemini metin çağrısı")
+        self.engine._trace(self.agent_id, tool="gemini", api="Gemini API")
+        self.engine._emit("tool.started", self.task, self.step, status="gemini", payload_summary="Gemini metin çağrısı",
+                          resource_usage={"arac": "gemini", "api": "Gemini API"})
         t0 = time.perf_counter()
         try:
             text, meta = self.engine.budget.llm(self.task.id, self.agent_id, self.agent.max_llm,
@@ -151,12 +158,13 @@ class Ctx:
             self.engine._emit("tool.failed", self.task, self.step, status="gemini",
                               duration_ms=(time.perf_counter() - t0) * 1000, payload_summary=f"gemini: {exc}")
             raise Soft(f"Gemini cevap vermedi: {str(exc)[:120]}") from exc
+        self.engine._trace(self.agent_id, tool="", model=meta.get("model") or "", ok=True)
         st = self.engine._agent(self.agent_id)
         st.llm_calls += 1
         st.tokens += int(meta.get("total_tokens") or 0)
         self.engine._emit("tool.completed", self.task, self.step, status="gemini", duration_ms=(time.perf_counter() - t0) * 1000,
                           payload_summary=f"Gemini ({meta.get('model', '?')})",
-                          resource_usage={"model": meta.get("model"), "jeton": meta.get("total_tokens")})
+                          resource_usage={"arac": "gemini", "model": meta.get("model"), "jeton": meta.get("total_tokens"), "ok": True})
         return text
 
     # ---------------------------------------------------------------- hafıza / girdiler
@@ -188,6 +196,21 @@ class Ctx:
     def require_approval(self, tool: str, summary: str) -> None:
         if not self.step.approved:
             raise NeedApproval(tool, summary)
+
+
+def _data_hint(a: tuple, kw: dict) -> str:
+    """Aracın işlediği veri/dosyanın güvenli kısa özeti (ilk metin/yol argümanı; hassas içerik maskelenir)."""
+    for v in list(a) + list(kw.values()):
+        if isinstance(v, Path):
+            return gizli.temizle(v.name, 80)
+        if isinstance(v, str) and v.strip():
+            s = v.strip()
+            if len(s) > 2 and ("\\" in s or "/" in s) and len(s) < 400:
+                return gizli.temizle(Path(s).name, 80)
+            return gizli.temizle(s, 80)
+        if isinstance(v, (list, tuple)) and v and isinstance(v[0], str):
+            return gizli.temizle(", ".join(map(str, v[:3])), 80)
+    return ""
 
 
 def _norm(s: str) -> str:

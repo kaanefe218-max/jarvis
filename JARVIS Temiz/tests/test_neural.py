@@ -190,7 +190,7 @@ class Olaylar(unittest.TestCase):
             self.assertTrue(all("SİMÜLASYON" in (e["payload_summary"] or "") for e in evs))
             self.assertEqual(real.last_seq(), before)
             self.assertIn("aşama", sim.command("prev", {}))
-            self.assertEqual(set(sim.snapshot()["senaryolar"]), {"studyo", "arastirma", "onarim", "coklu", "bosta"})
+            self.assertEqual(set(sim.snapshot()["senaryolar"]), {"studyo", "arastirma", "yazilim", "onarim", "coklu", "bosta"})
             for name in simulasyon.SCENARIOS:
                 self.assertTrue(simulasyon.build(name), name)
             msgs = [f for fr in simulasyon.build("studyo") for t, f in fr if t == "message.sent"]
@@ -1019,6 +1019,7 @@ class JarvisIsleriKoprusu(Base):
         self.assertTrue(all(s.state == "bitti" for s in t.steps))
         self.assertEqual(t.progress, 1.0)
         self.assertIn("hazır", t.report)
+        self.assertTrue(self.until(lambda: bool(self.events(t.id, ("task.completed",)))))
         evs = self.events(t.id)
         hops = [(e["source_agent_id"], e["target_agent_id"]) for e in evs if e["event_type"] == "message.sent"]
         self.assertTrue(all(kayit.has_channel(a, b) for a, b in hops))
@@ -1082,6 +1083,55 @@ class JarvisIsleriKoprusu(Base):
             self.assertIn("JARVIS kapandığı", e2.tasks[tid].error)
         finally:
             e2.shutdown()
+
+
+class GorevKanalVeIsIzi(Base):
+    """Aktif görev bağlantısı görev bitene kadar aktif; paylaşılan kanal tüm görevler bitene kadar; ajan iş izi gerçek çağrılardan."""
+
+    def test_kanal_gorev_bitene_kadar_aktif_paralelde_sayilir(self):
+        gate = threading.Event()
+        with mock.patch("arastirma.gather", side_effect=lambda *a, **k: (gate.wait(5), fake_gather(*a, **k))[1]):
+            r1 = self.e.submit("yapay zeka araştırma raporu hazırla")
+            r2 = self.e.submit("kuantum bilgisayar araştırma raporu hazırla")
+            t0 = time.time()
+            while time.time() - t0 < 5 and not (len(self.e.active_channels().get("a01~core", [])) == 2 and
+                                                "a01~a02" in self.e.active_channels()):
+                time.sleep(0.05)
+            ch = self.e.active_channels()
+            self.assertEqual(sorted(ch.get("a01~core", [])), sorted([r1["task_id"], r2["task_id"]]), "paylaşılan kanal iki görevle sayılır")
+            self.assertIn("a01~a02", ch)
+            self.e.cancel(r1["task_id"])
+            ch = self.e.active_channels()
+            self.assertEqual(ch.get("a01~core"), [r2["task_id"]], "bir görev bitince kanal diğeri için aktif kalır")
+            gate.set()
+            self.wait(r2["task_id"])
+        self.assertEqual(self.e.active_channels(), {}, "bütün görevler bitince hiçbir kanal aktif değil")
+        self.assertEqual(self.e.snapshot()["kanal_aktif"], {})
+
+    def test_ajan_is_izi_gercek_cagrilardan(self):
+        t = self.wait(self.e.submit("yapay zeka ajanları hakkında araştırma raporu hazırla")["task_id"])
+        a02, a01 = self.e.agents["a02"], self.e.agents["a01"]
+        self.assertIn(a02.api, ("Web araması (Tavily/DuckDuckGo)", "Google Haberler RSS"), "son kullandığı gerçek aracın servisi")
+        self.assertTrue(a02.ok)
+        self.assertEqual(a02.tool, "", "iş bitince 'şu an çalışan araç' boşalır")
+        self.assertTrue(a02.data)
+        self.assertEqual(a01.model, "gemini-3.5-flash-lite", "model yalnız gerçek Gemini cevabından")
+        self.assertTrue(a01.peer)
+        self.assertGreater(a01.started_at, t.created - 1)
+        self.assertIsNone(self.e.agents["a11"].model or None, "çağrılmayan ajana model yazılmaz")
+        evs = [e for e in self.events(t.id, ("tool.started",)) if (e["resource_usage"] or {}).get("arac") == "web_ara"]
+        self.assertTrue(evs and evs[0]["resource_usage"]["api"])
+
+    def test_bagli_araclar_yerel_tespit_ag_istegi_yok(self):
+        from neural import baglanti
+        with mock.patch("urllib.request.urlopen", side_effect=AssertionError("ağ isteği yapılmamalı")):
+            rows = baglanti.status(self.e, ttl=0)
+        names = {r["ad"]: r for r in rows}
+        for want in ("Gemini API", "FFmpeg", "Git", "YouTube Data API", "Microsoft Edge TTS", "Web araması (Tavily/DuckDuckGo)"):
+            self.assertIn(want, names)
+        self.assertIn(names["Git"]["bagli"], (True, False))
+        self.assertIsNone(names["Google Haberler RSS"]["bagli"], "internet servisi yerelden 'bağlı' iddia edilmez")
+        self.assertNotIn("AIza", json.dumps(rows), "anahtar değeri gösterilmez")
 
 
 class Performans(Base):
