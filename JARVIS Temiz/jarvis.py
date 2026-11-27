@@ -297,8 +297,8 @@ class Speaker:
             log.warning("hoparlor kuyrugu doldu; %.1f saniye eski ses atildi",
                         dropped / (OUT_RATE * 2))
 
-    def set_duck(self, enabled: bool) -> None:
-        self._target_gain = 0.18 if enabled else 1.0
+    def set_duck(self, enabled: bool, level: float = 0.18) -> None:
+        self._target_gain = max(0.05, min(1.0, float(level))) if enabled else 1.0
 
     def clear(self) -> None:
         self._gen += 1
@@ -1106,7 +1106,7 @@ class Core:
                             duck, cut = detector.inspect(data, self.mic_level, level, aec_ready, raw=raw, now=now)
                         else:
                             duck, cut = False, False   # yerel kesme kapali: JARVIS kendi sesinde susmaz
-                        speaker.set_duck(duck)
+                        speaker.set_duck(duck, getattr(detector, "duck_level", 0.18))
                         if cut:
                             cut_at = now
                             # Cevap sunucuda hala aciksa kalan sesini sustur. Zaten bittiyse

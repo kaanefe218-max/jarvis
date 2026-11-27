@@ -40,8 +40,8 @@
 | 36 | "Üç fikir say, sen karar ver" denince model seçip üretimi de (`kanal_uret`) kendiliğinden başlatabiliyor (canlı test, araç testte çalıştırılmadı) | Açık | İş yerel taslak üretir, yayın onaylı; istenirse "üretime başlamadan önce sor" kuralı eklenebilir |
 | 37 | Bağlam sıkıştırma 16k iken JARVIS her turda konuşmayı unutuyordu (önek ≈15 bin token) | **Çözüldü (CORE REBUILD)** | 48k/32k; araç eklerken `BaglamPenceresi` testi korur |
 | 38 | "Raporu kaydettim" sonrası "kayıt yok" | **Çözüldü** | Rapor gerçekti; iş defteri + gerçek yol bildirimi + dosya aracı onarıldı |
-| 39 | Hoparlörde araya girme: Gemini sesi yüksekken WebRTC AEC çift konuşmada kullanıcıyı da bastırıyor → algılama 1-4 sn, ilk kelimeler kaybolabilir; kullanıcı JARVIS'ten ~8 dB kısıksa yakalanmayabilir | Sınır (ölçüldü 2026-11-27) | Yanlış kesme 0. Kulaklıkla sorun yok. Gerçek insan sesiyle EVDE §1b |
-| 40 | Gerçek Gemini denemesinde saat sorusuna UTC ile cevap ("UTC zaman dilimine göre 15:24", yerel 18:24) | Açık | Saat aracı/talimat yerel saat dilimini vermeli (ayrı iş) |
-| 41 | `test_neural.SenaryoC_KendiniOnarma` zamanlamaya bağlı kararsız (tek başına 5'te 1 kalıyor: a04 durumu 'active' görünüyor) | Açık (önceden var) | Neural koduna bu işte dokunulmadı |
+| 39 | Hoparlörde araya girme: Gemini sesi yüksekken WebRTC AEC çift konuşmada kullanıcıyı da bastırıyor → algılama gecikir, ilk kelimeler kaybolabilir | **İyileştirildi (2026-11-28)** | İlk kanıtta hafif kısma (−7 dB) + ≥2 kanıtta tam kısma: gerçek Gemini ile 0 yanlış kesme, 0 dB ve −8 dB kullanıcıda 4/4 yakalandı (0,9-3,7 sn). Kısık kullanıcıda ara sıra kaçabilir; ilk kelimeler yine kaybolabilir. Kulaklıkla sorun yok |
+| 40 | Saat sorusuna UTC ile cevap | **Çözüldü (2026-11-28)** | `zaman.get_time` (yerel saat); gerçek Gemini 2/2 doğru |
+| 41 | `test_neural.SenaryoC_KendiniOnarma` zamanlamaya bağlı kararsızdı (5'te 1) | **Çözüldü (2026-11-28)** | Test anlık ajan durumu yerine olay kaydına bakıyor (10/10) |
 | 42 | Görev yürütücüsü gerçek limit mesajıyla denenemedi: bu bilgisayardaki `claude` CLI oturum açmamış | Doğrulanamadı | Kullanıcı bir kez `claude` → `/login`; sahte CLI testleri geçiyor |
 | 43 | Tam paket koşusu sırasında `%TEMP%` altındaki test klasörleri dışarıdan silinebiliyor (252 sahte hata) | Ortam | Tam paketi özel TEMP ile çalıştır |

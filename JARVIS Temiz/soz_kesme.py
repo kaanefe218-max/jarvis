@@ -35,11 +35,13 @@ SIM_MAX = 0.55              # bu benzerlikte ve ustunde kare 'JARVIS'in kendi ya
 NEED = 5                    # pencere icinde gereken kanit karesi
 WINDOW = 20                 # 600 ms
 SPAN = 0.20                 # ilk-son kanit arasi en az (sn)
-DUCK_NEED = 2               # bu kadar kanitta hoparlor kisilir (kesme degil)
-DUCK_HOLD = 0.6             # kisma bu kadar surer (sn)
+DUCK_NEED = 1               # bu kadar kanitta hoparlor kisilir (kesme degil)
+DUCK_HOLD = 0.6             # tam kisma bu kadar surer (sn)
+DUCK_HOLD_SOFT = 0.35       # tek kanitta hafif kisma suresi
+DUCK_SOFT = 0.45            # hafif kisma kazanci (~-7 dB); tam kisma 0.18
 COOLDOWN = 1.0
 SIM_FRAMES = 5              # benzerlik penceresi (kare)
-SIM_LOW = 0.45              # bu benzerligin altinda (hoparlore hic benzemiyor) ...
+SIM_LOW = 0.40              # bu benzerligin altinda (hoparlore hic benzemiyor) ... (0,45 gercek Gemini denemesinde 1 yanlis kesme verdi)
 EXCESS_LOW = 1.0            # ... fazlalik bu kadar yeter (gercek Gemini sesiyle olculdu; 0 = kapali)
 RATIO_MIN = 0.28            # temiz/ham: AEC'nin bastiramadigi pay
 EXCESS_MIN = 2.0            # temiz ses, beklenen yanki seviyesinin en az bu kati olmali (kacak: ortanca 0,6; kullanici: 30)
@@ -159,6 +161,7 @@ class EchoAwareBargeDetector:
         self.first_evidence_frames = 0    # kesme anindaki ilk kanit karesinin kac kare once oldugu (on tampon icin)
         self._sims: list = []
         self._duck_until = -1e9
+        self.duck_level = DUCK_SOFT     # jarvis.Speaker.set_duck kazanci
         self._trace_path = os.environ.get("JARVIS_SOZ_KESME_IZ")   # tani: her incelenen kare bir satir (icerik yok, yalniz olcumler)
         self._trace: list = []
         self.last_cut_info: dict = {}
@@ -307,10 +310,15 @@ class EchoAwareBargeDetector:
         self.hist.append((t, ev))
         ts = [a for a, e in self.hist if e]
         if len(ts) >= DUCK_NEED and ev:
-            # JARVIS'i kisa sure kis: yanki ~15 dB duser, AEC cift konusmada kullanicinin sesini bastirmayi birakir,
-            # kanit hizla birikir (gercek JARVIS denemesinde Gemini'nin yuksek sesi kullaniciyi temiz sinyalde siliyordu).
-            self._duck_until = t + DUCK_HOLD
+            # JARVIS'i kisa sure kis: yanki duser, AEC cift konusmada kullanicinin sesini bastirmayi birakir, kanit hizla
+            # birikir (gercek Gemini sesiyle olculdu: 0 dB kullanici 3,5 -> 1,5 sn; -8 dB kullanici kaciyordu -> 2-3 sn).
+            # Tek kanit: hafif (~-7 dB, kisa); >=2 kanit: tam kisma. Yanlis tek kanit (yanki kacagi) sesi hafifce dalgalandirir.
+            strong = len(ts) >= 2
+            self._duck_until = max(self._duck_until, t + (DUCK_HOLD if strong else DUCK_HOLD_SOFT))
+            self.duck_level = 0.18 if strong or (self.duck_level == 0.18 and t < self._duck_until) else DUCK_SOFT
         duck = t < self._duck_until
+        if not duck:
+            self.duck_level = DUCK_SOFT
         cut =len(ts) >= NEED and ts[-1] - ts[0] >= SPAN and t - self.last_cut > COOLDOWN
         if self._trace_path:
             self._trace.append([round(t, 3), int(voiced), int(cand), None if not cand or self.last_sim is None else round(self.last_sim, 2),
