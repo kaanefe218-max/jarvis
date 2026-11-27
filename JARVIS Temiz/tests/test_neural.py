@@ -470,7 +470,10 @@ class SenaryoC_KendiniOnarma(Base):
             r = self.e.submit("örnek", origin="arayuz", plan=p)
             t = self.wait(r["task_id"])
             self.assertEqual(t.step("hesap").state, "hata")
-            self.assertEqual(self.e.agents["a04"].status, "error")
+            # a04 hata verdi (olay kaydinda). Anlik durum okunmaz: onarim gorevi hemen basliyor ve a04 kisa surede yeniden
+            # 'active' olabiliyor (2026-11-27: bu yuzden test 5'te 1 kaliyordu).
+            self.assertTrue(self.e.bus.query(task_id=r["task_id"], types=("agent.failed",), agent_id="a04"),
+                            f"a04 hata olayi yok (su an: {self.e.agents['a04'].status})")
             inc = self.e.incidents.listing()[0]
             self.assertEqual((inc["file"], inc["func"]), ("ornek.py", "hesapla"))
             rt = inc["repair_task"] or next(x.id for x in self.e.tasks.values() if x.origin == "onarim")
