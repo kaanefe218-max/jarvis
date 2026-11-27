@@ -137,6 +137,9 @@ class SohbetAPI:
                 except ValueError:
                     n = -1
                 if n <= 0 or n > MAX_BODY:
+                    if 0 < n <= 1 << 20:
+                        self.rfile.read(n)                # okumadan kapatinca Windows istemcisi 'baglanti sifirlandi' aliyordu
+                    self.close_connection = True
                     self._send(413, {"hata": "govde"})
                     return
                 try:

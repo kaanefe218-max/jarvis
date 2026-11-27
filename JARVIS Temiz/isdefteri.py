@@ -219,18 +219,27 @@ _KIND_WORDS = {"rapor": ("rapor", "arastirma"), "arastirma": ("rapor", "arastirm
                "bolum": ("dizi",), "rakip": ("rakip",), "kanal": ("rakip", "studio")}
 
 
+_FILLER = ("son", "bir", "olan", "hazirladigin", "yaptigin", "acar", "ac", "onu", "bunu", "sunu", "dosya", "dosyasi", "belge")
+
+
+def _query_terms(query: str) -> tuple[list[str], set]:
+    q = bellek.norm(query or "")
+    toks = [t for t in q.split() if len(t) > 2 and t not in _FILLER]
+    kinds = {k for t in toks for w, ks in _KIND_WORDS.items() if t.startswith(w) for k in ks}
+    return [t for t in toks if not any(t.startswith(w) for w in _KIND_WORDS)], kinds
+
+
 def find(query: str, n: int = 5) -> list[dict]:
     """Konuya/ture gore en yeni isler ('rapor', 'asmr raporu', 'son video'...)."""
-    q = bellek.norm(query or "")
-    toks = [t for t in q.split() if len(t) > 2 and t not in ("son", "bir", "olan", "hazirladigin", "yaptigin", "acar", "ac")]
-    kinds = {k for t in toks for w, ks in _KIND_WORDS.items() if t.startswith(w) for k in ks}
-    topic = [t for t in toks if not any(t.startswith(w) for w in _KIND_WORDS)]
+    topic, kinds = _query_terms(query)
     rows = recent(60)
     scored = []
     for i, r in enumerate(rows):
         hay = bellek.norm(r["goal"] + " " + " ".join(Path(a).name for a in r["artifacts"]))
-        s = sum(1 for t in topic if t[:5] in hay) * 2 + (1.5 if r["kind"] in kinds else 0) - i * 0.01
-        if (not topic and r["kind"] in kinds) or (topic and s >= 2) or (not topic and not kinds):
+        hits = sum(1 for t in topic if t[:5] in hay)
+        s = hits * 2 + (1.5 if r["kind"] in kinds else 0) - i * 0.01
+        # Esik konu ESLESMESI uzerinden: eskiden sira cezasi (-0,01) yuzunden tek kelimelik konu yalniz EN YENI iste bulunuyordu
+        if (not topic and r["kind"] in kinds) or (topic and hits >= 1) or (not topic and not kinds):
             scored.append((s, r))
     scored.sort(key=lambda x: x[0], reverse=True)
     return [r for _, r in scored[:n]]
@@ -274,9 +283,10 @@ def job_history(action: str = "list", query: str = "", id: int = 0, **_) -> str:
         if a in ("list", "recent"):
             rows = find(query) if query else recent(6)
             return ("Kayıtlı iş yok." if not rows else "Son işler: " + " || ".join(describe(r) for r in rows))
-        if a in ("open", "show", "reveal", "read", "summary", "ozet") and not id and not query:
-            # "O raporu ac": hangisi oldugu belirtilmedi. Birden cok dosyali is varsa TAHMIN ETME (eskiden en yenisini aciyordu).
-            cands = [r for r in recent(6) if r.get("artifacts")]
+        if a in ("open", "show", "reveal", "read", "summary", "ozet") and not id and not _query_terms(query)[0]:
+            # "O raporu ac": hangisi oldugu belirtilmedi (konu yok; 'rapor' gibi yalniz tur sozcugu de belirsiz).
+            # Birden cok dosyali is varsa TAHMIN ETME (eskiden en yenisini aciyordu).
+            cands = [r for r in (find(query, 6) if query else recent(6)) if r.get("artifacts")]
             if len(cands) > 1:
                 return ("HANGİSİ BELİRSİZ, hiçbir şey açılmadı. Birden çok kayıtlı iş var: "
                         + " || ".join(describe(r) for r in cands[:4])

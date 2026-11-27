@@ -189,12 +189,27 @@ class RaporAcma(unittest.TestCase):
         r = self.isd.job_history("open")
         self.assertIn("HANGİSİ BELİRSİZ", r)
         self.assertNotIn("Açtım", r)
+        self.assertIn("HANGİSİ BELİRSİZ", self.isd.job_history("open", query="rapor"))   # yalniz tur sozcugu: yine belirsiz
+        self.assertEqual(self.isd.job_history("open", query="yapay zeka"), f"Açtım: {self.d / 'ai.md'}")  # eski is de bulunur
+        self.assertEqual(self.isd.job_history("open", query="kuantum"), f"Açtım: {f2}")
         self.assertEqual(self.isd.job_history("open", id=j2), f"Açtım: {f2}")    # konusmada belirlenmisse id ile acar
 
     def test_dosya_yoksa_soyler(self):
         _j, f = self._job("ai.md", "yapay zeka raporu")
         f.unlink()
         self.assertIn("bulunamadı", self.isd.job_history("open"))
+
+
+class YerelSaat(unittest.TestCase):
+    def test_yerel_saat_ve_dilim(self):
+        import araclar
+        import zaman
+        now = time.mktime((2026, 11, 28, 18, 24, 0, 0, 0, -1))
+        r = zaman.get_time(now)
+        self.assertIn("28 Kasım 2026 Cumartesi, saat 18:24", r)
+        self.assertIn("UTC", r)                                   # dilim belirtilir ama "UTC'ye gore" saat soylenmez
+        self.assertIn("get_time", araclar.HANDLERS)
+        self.assertIn("get_time", niyet.GREET_OK)
 
 
 if __name__ == "__main__":

@@ -79,6 +79,9 @@ def main() -> int:
             time.sleep(1.5)
 
         step("selam", "Merhaba", lambda r: (not r["araclar"] and bool(r["cevap"]), "araç yok, doğal cevap"))
+        hhmm = time.strftime("%H:%M")
+        step("saat", "Saat kaç?",
+             lambda r: ("get_time" in names(r) and "utc" not in r["cevap"].lower(), f"get_time çağrıldı, UTC denmedi (yerel {hhmm})"))
         step("belirsiz rapor", "O raporu aç",
              lambda r: (not any("Açtım" in t["sonuc"] for t in r["araclar"]) and "?" in r["cevap"],
                         "birden çok rapor: hiçbir şey açılmadı, tek soru sordu"))
