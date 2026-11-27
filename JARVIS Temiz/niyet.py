@@ -55,7 +55,19 @@ def classify(text: str) -> str:
     return "belirsiz"
 
 
+_typed = {"t": 0.0, "text": ""}
+
+
+def note_typed(text: str) -> None:
+    """Yazili mesaj (sohbet kutusu / yerel API). Yalniz niyet ayrimi icin: onay kaydina (duyulan soz) GIRMEZ."""
+    import time
+    _typed["t"], _typed["text"] = time.monotonic(), str(text or "")
+
+
 def last_user_text(seconds: float = 12.0) -> str:
+    import time
+    if _typed["text"] and time.monotonic() - _typed["t"] <= seconds:
+        return _typed["text"]                  # son soz yaziliysa (sesli konusma onu izlemedi) onu esas al
     try:
         import onay
         return onay.recent(wait=0, seconds=seconds)

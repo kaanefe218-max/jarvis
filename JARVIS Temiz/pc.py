@@ -1064,7 +1064,8 @@ def files_tool(action: str = "find", query: str = "", path: str = "", index: int
         if a == "open":
             ext = p.suffix.lower()
             if p.is_dir() or ext in SAFE_OPEN_EXT:
-                os.startfile(str(p))  # type: ignore[attr-defined]
+                if os.environ.get("JARVIS_NO_OPEN") != "1":          # test kipi: pencere acilmaz
+                    os.startfile(str(p))  # type: ignore[attr-defined]
                 router.log_action("pc_files", "open", str(p)[-80:], "ok")
                 return f"{p.name} {'klasörünü' if p.is_dir() else 'dosyasını'} açtım (yol: {p})."
             lvl = router.CONFIRM

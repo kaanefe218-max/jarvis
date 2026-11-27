@@ -538,9 +538,17 @@ class Core:
         self.renew_request = False   # panelden "yeni sohbet": oturum bir sonraki turda temiz acilir
         self.kulak = kulak.Kulak()   # oturum kullaniciyi hic duymuyorsa yeniletir
         self.silence_until = 0.0     # panelden "konusmayi durdur": gelen ses bu ana kadar calinmaz
+        self.listeners: list = []    # olay dinleyicileri (yazili sohbet API'si: cevap/arac/sonuc toplar)
+        if os.environ.get("JARVIS_MIC_KAPALI") == "1":
+            self.muted = True        # test kipi: oda sesi yazili sohbet testine karismasin
 
     def emit(self, kind: str, value=None) -> None:
         self.events.put((kind, value))
+        for fn in list(self.listeners):
+            try:
+                fn(kind, value)
+            except Exception:  # noqa: BLE001 - dinleyici hatasi sesi/arayuzu etkilemez
+                log.exception("olay dinleyici hatasi")
         if kind == "text" and value and value[0] == "user":
             self.kulak.heard()
         # Teshis izi: "cevap vermiyor" denince hangi halkada kaldigi gorulsun. Konusma ICERIGI yazilmaz.
@@ -755,6 +763,39 @@ class Core:
                  f"şunu söyle, dosya adı/sayı/yolu değiştirme, ekleme yapma{keep}: {msg}")])
         asyncio.run_coroutine_threadsafe(
             sess.send_client_content(turns=content, turn_complete=True), loop)
+
+    def send_user_text(self, text: str, source: str = "yazi") -> str | None:
+        """Yazili kullanici mesajini AYNI Gemini Live oturumuna gonderir (sesli sozlerle ortak baglam). None = gonderildi,
+        metin = gonderilemedi (neden). Yazili mesaj 'duyulan soz' SAYILMAZ: onay.user_spoke'a girmez (yayin/silme gibi
+        onayli islemler yaziyla ya da API'den onaylanamaz); yalniz niyet ayrimi (selamda is baslatma) onu gorur."""
+        text = (text or "").strip()
+        if not text:
+            return "bos mesaj"
+        sess, loop = self.session, self._loop
+        if sess is None or loop is None:
+            return "Gemini bağlantısı yok (yeniden bağlanıyor olabilir)"
+        from google.genai import types
+        try:
+            import niyet
+            niyet.note_typed(text)
+        except Exception:  # noqa: BLE001
+            pass
+        bellek.note("user", text, spoken=False)
+        self.events.put(("text", ("user", "✎ " + text)))     # ekranda yazili oldugu belli olsun (kulak bekcisini kandirmaz)
+        for fn in list(self.listeners):
+            try:
+                fn("text", ("user", text))
+            except Exception:  # noqa: BLE001
+                log.exception("olay dinleyici hatasi")
+        log.info("yazili mesaj gonderildi (%s, %d karakter)", source, len(text))
+        content = types.Content(role="user", parts=[types.Part(text=text)])
+        fut = asyncio.run_coroutine_threadsafe(sess.send_client_content(turns=content, turn_complete=True), loop)
+        try:
+            fut.result(timeout=10)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("yazili mesaj gonderilemedi: %s", exc)
+            return f"gönderilemedi: {exc}"
+        return None
 
     def _say_when_ready(self, limit: float = 120.0) -> None:
         """Oturum yokken gelen bildirimleri oturum kurulunca sirayla soyletir (en cok `limit` sn bekler)."""
@@ -1158,6 +1199,7 @@ class Core:
                                     else:
                                         result = await asyncio.to_thread(araclar.run, fc.name, args)
                                     log.info("arac %s %s -> %s", fc.name, args, result)
+                                    self.emit("tool", (fc.name, args, result))   # yazili sohbet API'si: hangi arac, sonuc
                                     self.emit("text", ("sys", "⚙ " + result))
                                     replies.append(types.FunctionResponse(id=fc.id, name=fc.name,
                                                                           response={"result": result}))
@@ -1380,6 +1422,14 @@ class App:
                 log.exception("atlas arayuzu baslatilamadi; klasik arayuz kullaniliyor")
         self.events: queue.Queue = queue.Queue()
         self.core = Core(self.events, self.settings)
+        self.sohbet_api = None
+        try:                                             # yerel yazili sohbet API'si (VARSAYILAN KAPALI; testler acar)
+            import sohbet_api
+            if sohbet_api.enabled(self.settings):
+                self.sohbet_api = sohbet_api.SohbetAPI(self.core)
+                self.sohbet_api.start()
+        except Exception:  # noqa: BLE001 - API acilamazsa JARVIS yine calisir
+            log.exception("yazili sohbet api baslatilamadi")
         self.status = "BAŞLIYOR"
         self.lines: list[tuple[str, str]] = []
         self.history: list[tuple[str, str, str]] = []   # kontrol paneli: (saat, kim, metin), son 500
@@ -1883,6 +1933,11 @@ class App:
             pass
         self.core.camera.stop()
         self.core.stop_flag.set()
+        if getattr(self, "sohbet_api", None) is not None:
+            try:
+                self.sohbet_api.stop()
+            except Exception:  # noqa: BLE001
+                pass
         try:
             wait = int(min(3.0, sesler.length("shutdown")) * 1000) + 150 if played else 150
         except Exception:  # noqa: BLE001

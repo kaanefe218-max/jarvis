@@ -274,6 +274,14 @@ def job_history(action: str = "list", query: str = "", id: int = 0, **_) -> str:
         if a in ("list", "recent"):
             rows = find(query) if query else recent(6)
             return ("Kayıtlı iş yok." if not rows else "Son işler: " + " || ".join(describe(r) for r in rows))
+        if a in ("open", "show", "reveal", "read", "summary", "ozet") and not id and not query:
+            # "O raporu ac": hangisi oldugu belirtilmedi. Birden cok dosyali is varsa TAHMIN ETME (eskiden en yenisini aciyordu).
+            cands = [r for r in recent(6) if r.get("artifacts")]
+            if len(cands) > 1:
+                return ("HANGİSİ BELİRSİZ, hiçbir şey açılmadı. Birden çok kayıtlı iş var: "
+                        + " || ".join(describe(r) for r in cands[:4])
+                        + ". Konuşmada hangisi kastedildiği açıkça geçtiyse job_history'yi onun id'siyle yeniden çağır; "
+                          "geçmediyse kullanıcıya TEK kısa soru sor (ör. 'Hangisi: X mi Y mi?').")
         r = get(id) if id else ((find(query) or [None])[0] if query else (recent(1) or [None])[0])
         if r is None:
             return (f"'{query}' ile eşleşen kayıtlı iş bulamadım. job_history list ile son işlere bak; yoksa böyle bir iş "
@@ -290,6 +298,8 @@ def job_history(action: str = "list", query: str = "", id: int = 0, **_) -> str:
             if not files:
                 return describe(r) + " · Dosya diskte bulunamadı; açamadım."
             f = files[0]
+            if os.environ.get("JARVIS_NO_OPEN") == "1":          # test kipi: pencere acma, yalniz sonucu bildir
+                return f"Açtım: {f}"
             if a == "reveal" or Path(f).is_dir():
                 import subprocess
                 subprocess.Popen(["explorer", "/select," if Path(f).is_file() else "", f], creationflags=0x08000000)
@@ -306,7 +316,8 @@ DECLARATIONS = [{
     "name": "job_history",
     "description": ("JARVIS'in daha once yaptigi isler (arastirma raporu, Reels, Studio, dizi): gercek dosya yolu, durum, kaynaklar. "
                     "'Raporu ac/ozetle', 'az onceki arastirma nerede', 'son video' denince YENI is baslatmadan once BUNU cagir. "
-                    "read: rapor metnini okur (ozetlemek icin); open: dosyayi acar."),
+                    "read: rapor metnini okur (ozetlemek icin); open: dosyayi acar. 'O raporu ac' denince: konusmada hangi is "
+                    "oldugu gectiyse id ile open; gecmediyse id'siz open cagir (birden cok varsa arac sorar) - 'last' ile TAHMIN ETME."),
     "parameters": {"type": "OBJECT", "properties": {
         "action": {"type": "STRING", "description": "list | last | find | read | open | reveal"},
         "query": {"type": "STRING", "description": "konu ya da tur (ör. 'asmr raporu', 'video')"},

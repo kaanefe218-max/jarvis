@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import tkinter as tk
 from pathlib import Path
 
 from . import kit, viz
@@ -44,6 +45,13 @@ class ChatModule(Module):
 
         h = kit.card(f, "Sohbet geçmişi")
         h.pack(fill="both", expand=True, padx=12, pady=(6, 10))
+        w = tk.Frame(h, bg=PANEL2)                       # yazili mesaj: sesli sohbetle ayni Gemini oturumu (ortak baglam)
+        w.pack(side="bottom", fill="x", padx=8, pady=(0, 8))
+        self.v_msg = tk.StringVar(master=f)
+        self.e_msg = kit.entry(w, self.v_msg, 40)
+        self.e_msg.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        self.e_msg.bind("<Return>", lambda _e: self.send_text())
+        self.button(w, "send", "Gönder", self.send_text)
         box, self.t_hist = kit.text_box(h, 14)
         box.pack(fill="both", expand=True, padx=8, pady=(0, 8))
         self.t_hist.tag_configure("user", foreground="#9bdce8")
@@ -51,6 +59,17 @@ class ChatModule(Module):
         self.t_hist.tag_configure("sys", foreground=DIM)
 
     # ---- eylemler
+    def send_text(self):
+        """Yazili mesaji JARVIS'e gonderir (cevap sesli + sohbet gecmisinde yazili). Yazi 'duyulan soz' sayilmaz (onay vermez)."""
+        text = self.v_msg.get().strip()
+        if not text:
+            return
+        err = self.app.core.send_user_text(text, source="yazi")
+        if err:
+            self.say("Mesaj gönderilemedi: " + err, "err")
+            return
+        self.v_msg.set("")
+
     def toggle_mic(self):
         self.app.toggle_mute()
         self.say("Mikrofon " + ("kapatıldı." if self.app.core.muted else "açıldı."), "ok")
