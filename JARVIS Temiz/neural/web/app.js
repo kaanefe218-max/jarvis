@@ -671,7 +671,8 @@ function panels() {
   $('#s-state').style.color = errs || c.genel_durum === 'ACİL DURDURMA' ? CSS.err : c.genel_durum === 'ÇALIŞIYOR' ? CSS.active : '';
   const t = S.mode === 'gercek' && !S.replay ? curTask() : null;
   if (t) {
-    $('#cur-title').textContent = t.title; $('#cur-mode').textContent = `${t.mode_ad} · ${t.state}` + (t.paused_reason ? ` (${t.paused_reason})` : '');
+    $('#cur-title').textContent = t.title; $('#cur-mode').textContent = (t.v9_ad ? `${t.v9_ad} · ` : '') + `${t.mode_ad} · ${t.state}` + (t.paused_reason ? ` (${t.paused_reason})` : '');
+    $('#cur-mode').title = t.v9_neden || '';
     const running = t.steps.filter((s) => ['calisiyor', 'onay', 'kota'].includes(s.state));
     $('#cur-phase').textContent = running.length ? 'Aşama: ' + running.map((s) => `${s.title}${s.title.includes(agentInfo(s.agent).ad) ? '' : ' — ' + agentInfo(s.agent).ad}${s.state !== 'calisiyor' ? ' (' + ({ onay: 'onay bekliyor', kota: 'kota bekliyor' }[s.state]) + ')' : ''}`).join(' · ') : 'Sıradaki adım hazırlanıyor';
     $('#cur-bar').style.width = Math.round(t.progress * 100) + '%'; $('#cur-pct').textContent = Math.round(t.progress * 100) + '%';
@@ -844,7 +845,7 @@ async function renderTab(force = false) {
     else {
       const h = await api('/api/history');
       const sel = tabArg ? await api('/api/task/' + encodeURIComponent(tabArg)) : null;
-      tbody.innerHTML = `<table><tr><th>Görev</th><th>Durum</th><th>Mod</th><th>Süre</th><th>Hata / yeniden deneme</th><th></th></tr>${h.gorevler.map((t) => { const errs = t.steps.filter((s) => s.state === 'hata').length, rt = t.steps.reduce((n, s) => n + Math.max(0, s.attempts - 1), 0); return `<tr><td><a href="#" data-t="${t.id}">${esc(t.title)}</a></td><td class="st-${t.state}">${t.state}</td><td>${esc(t.mode_ad)}</td><td>${t.ended ? dur((t.ended - (t.started || t.created)) * 1000) : '…'}</td><td>${errs} hata · ${rt} yeniden</td><td><button data-rp="${t.id}">Ağda tekrar oynat</button></td></tr>`; }).join('') || '<tr><td colspan=6 class="none">Geçmiş görev yok.</td></tr>'}</table>
+      tbody.innerHTML = `<table><tr><th>Görev</th><th>Durum</th><th>Mod</th><th>Süre</th><th>Hata / yeniden deneme</th><th></th></tr>${h.gorevler.map((t) => { const errs = t.steps.filter((s) => s.state === 'hata').length, rt = t.steps.reduce((n, s) => n + Math.max(0, s.attempts - 1), 0); return `<tr><td><a href="#" data-t="${t.id}">${esc(t.title)}</a></td><td class="st-${t.state}">${t.state}</td><td title="${esc(t.v9_neden || '')}">${esc((t.v9_ad ? t.v9_ad + ' · ' : '') + t.mode_ad)}</td><td>${t.ended ? dur((t.ended - (t.started || t.created)) * 1000) : '…'}</td><td>${errs} hata · ${rt} yeniden</td><td><button data-rp="${t.id}">Ağda tekrar oynat</button></td></tr>`; }).join('') || '<tr><td colspan=6 class="none">Geçmiş görev yok.</td></tr>'}</table>
         ${sel?.task ? `<div class="h">Zaman çizelgesi: ${esc(sel.task.title)}</div><table><tr><th>Zaman</th><th>Olay</th><th>Ajan</th><th>Özet</th></tr>${sel.events.filter((e) => !e.event_type.startsWith('message.')).map((e) => `<tr><td>${tm(e.timestamp)}</td><td>${esc(e.event_type)}</td><td>${esc(agentInfo(e.agent_id).ad || '')}</td><td>${esc(e.payload_summary)}</td></tr>`).join('')}</table>${sel.task.report ? '<div class="h">Rapor</div><pre>' + esc(sel.task.report) + '</pre>' : ''}` : ''}
         <div class="h">Onaylar</div><table>${h.onaylar.map((a) => `<tr><td>${tm(a.created)}</td><td>${esc(a.summary)}</td><td>${esc(a.state)}${a.by ? ' (' + (a.by === 'arayuz' ? 'Sistem ekranı' : 'sesli') + ')' : ''}</td></tr>`).join('') || '<tr><td class="none">Onay kaydı yok.</td></tr>'}</table>
         <div class="h">Hata kayıtları (kendini onarma)</div><table>${h.olaylar.map((i) => `<tr><td>${tm(i.ts)}</td><td>${esc(i.signature)}</td><td>${esc(i.state)}</td><td>${esc(i.branch || '')}</td></tr>`).join('') || '<tr><td class="none">Hata kaydı yok.</td></tr>'}</table>`;
@@ -872,6 +873,10 @@ async function renderTab(force = false) {
       <span>Araç gecikmesi (1 sa)</span><span>${h.arac_gecikme_ms == null ? '<span class="none">ölçüm yok</span>' : h.arac_gecikme_ms + ' ms ort. (' + h.arac_gecikme_ornek + ' çağrı)'}</span>
       <span>API kotası</span><span>Neural ${h.butce.gemini_neural}/${h.butce.gunluk_sinir} · ${h.butce.kota_bekleme_s ? 'KOTA BEKLEMESİ ' + h.butce.kota_bekleme_s + ' sn' : 'kota beklemesi yok'}</span>
       <span>Bileşenler</span><span>zamanlayıcı ${h.bilesenler.zamanlayici ? '✔' : '✘'} · olay veritabanı ✔ · Gemini son başarı ${tm(h.bilesenler.gemini_son_basari)} · bağlı Sistem ekranı ${h.bilesenler.sistem_ekrani_baglanti} · acil durdurma ${h.bilesenler.acil_durdurma ? 'ETKİN' : 'kapalı'}</span>
+      <span>V9 bileşenleri</span><span>${h.v9 ? `${h.v9.bilesenler.filter((b) => b.calisiyor).length}/${h.v9.bilesenler.length} çalışıyor` + (h.v9.bilesenler.filter((b) => !b.calisiyor).length ? ' · sorunlu: ' + h.v9.bilesenler.filter((b) => !b.calisiyor).map((b) => esc(b.ad)).join(', ') : '') : '<span class="none">veri yok</span>'}</span>
+      <span>Ücretsiz API ağı</span><span>${h.v9 && h.v9.api_ag.api_sayisi ? `${h.v9.api_ag.api_sayisi} API · son canlı test ${h.v9.api_ag.son_test_basarili}/${h.v9.api_ag.son_test_toplam} · bugün ${h.v9.api_ag.bugun_cagri} çağrı · ücretli ${h.v9.api_ag.ucretli}` : '<span class="none">veri yok</span>'}</span>
+      <span>Denetim günlüğü</span><span>${h.v9 ? (h.v9.denetim.ok ? `zincir sağlam · ${h.v9.denetim.kayit} kayıt` : `ZİNCİR KOPUK (satır ${h.v9.denetim.kopuk_satir})`) : '–'}</span>
+      <span>Proaktif uyarılar</span><span>${h.v9 && h.v9.uyarilar.length ? h.v9.uyarilar.map(esc).join('<br>') : 'yok'}</span>
       <span>Bu ekranın çizimi</span><span>${renderer ? 'WebGL' : '2D tuval'} · ${S.fps} kare/sn (yalnız hareket varken çizilir) · ${info ? info.calls + ' çizim çağrısı, ' + info.triangles + ' üçgen' : ''} · kalite ${esc(S.quality)}</span></div>` : '<div class="none">Sağlık verisi yalnız gerçek modda.</div>';
   }
   tbody.dataset.tab = tab;

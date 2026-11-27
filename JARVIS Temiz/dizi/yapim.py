@@ -192,7 +192,9 @@ class Studio:
             self.message, self.stage = msg, ("Hazır." if st == "bitti" else msg)
             self.pct = 100.0 if st == "bitti" else self.pct
             self.proc = None
-        _tell(self.token, "end", state=st, message=msg)
+        r_ = end.get("result") or {} if st == "bitti" else {}
+        _tell(self.token, "end", state=st, message=msg, file=str(r_.get("file") or ""), series=r_.get("series"),
+              tts="kokoro" if r_.get("tts") else "")
         if NOTIFY:
             try:
                 NOTIFY(msg)

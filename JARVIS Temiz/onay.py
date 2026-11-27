@@ -16,7 +16,7 @@ _heard = ""                    # bekleyen istekten SONRA kullanicinin soyledikle
 _segs: list = []               # bekleyen istekten sonraki kullanici sozleri, JARVIS'in her cevabiyla ayrilmis (olumsuzluk yalniz kendi sozunde gecerli)
 _recent: list = []             # son kullanici sozleri [(zaman, metin)] (yalniz bellekte, ~2 dk): komutun kendisi yetki olan islemler icin
 # Bu araclarda modelin "onaylandi" demesi yetmez: kullanicinin onay kelimesi gercekten duyulmus olmali.
-STRICT = {"yt_yukle", "yt_yayinla", "yt_altyazi_yukle", "yt_yorum_cevapla", "yt_kanal_uygula", "yt_video_yonet", "yt_video_sil", "yt_liste", "yt_yorum_yonet", "yt_studio", "yt_yayin", "neural_onay"}
+STRICT = {"yt_yukle", "yt_yayinla", "yt_altyazi_yukle", "yt_yorum_cevapla", "yt_kanal_uygula", "yt_video_yonet", "yt_video_sil", "yt_liste", "yt_yorum_yonet", "yt_studio", "yt_yayin", "neural_onay", "neural_geri_al"}
 # Kalici silmede siradan "evet" yetmez: bu kelime de duyulmus olmali.
 PHRASE = {"yt_video_sil": re.compile(r"\bsil(elim|ebilirsin|iyorum|meyi|inmesini|insin|in)?\b", re.I)}
 _YES = re.compile(r"\b(evet|onaylıyorum|onayla|onay|tamam|olur|aynen|tabii|tabi|kabul|hadi)\b", re.I)

@@ -34,6 +34,9 @@ os.environ.setdefault("JARVIS_NEURAL_DIR", os.path.join(_TD, "neural"))   # Neur
 os.environ["JARVIS_NEURAL_NO_BROWSER"] = "1"
 os.environ["JARVIS_NO_NEURAL"] = "1"          # testlerde arka plan zamanlayicisi baslamaz
 os.environ["JARVIS_NO_VIRAL_WEB"] = "1"          # testlerde viral analiz internete cikmaz
+os.environ["JARVIS_API_AG_OFFLINE"] = "1"
+os.environ.setdefault("JARVIS_NO_STUDIO_GATE", "1")      # üretim sonrası kalite kapısı yalnız kendi testinde çalışır
+os.environ.setdefault("JARVIS_STUDYO_HAFIZA", os.path.join(tempfile.mkdtemp(prefix="jarvis_panel_"), "studyo_hafiza.json"))
 os.environ["JARVIS_NO_WEATHER"] = "1"            # testlerde ana ekran hava durumu aga cikmaz
 os.environ["JARVIS_NO_SOUND"] = "1"          # testlerde gercek ses cikmaz (ses testleri sahte oynatici kullanir)
 os.environ.setdefault("JARVIS_AJAN_FILE", os.path.join(_TD, "ajan_gecmisi.json"))

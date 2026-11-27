@@ -307,6 +307,13 @@ class Studio:
             self.project_changed(cid)
 
     # -- yardimcilar
+    def _out_folder(self) -> str:
+        """Son işin çıktı klasörü (Neural kalite kapısı yalnız bu iş başladıktan sonra yazılan videoları denetler)."""
+        try:
+            return str(self.folder or (self.bes_result or {}).get("folder") or "")
+        except Exception:  # noqa: BLE001
+            return ""
+
     def _bump(self) -> None:
         self.version += 1
 
@@ -340,6 +347,7 @@ class Studio:
             last = {"t": 0.0}
             times = {"_t": time.monotonic(), "_p": "başlangıç"}         # asama sureleri (sn): olcum ve 'nerede kaldin' icin
             token = f"studio-{time.time_ns()}"
+            t_start = time.time()
             _tell(token, "start", what=what, detail=detail)
 
             def on_progress(stage: str, pct: float) -> None:
@@ -360,7 +368,7 @@ class Studio:
 
         def end(state: str) -> None:
             times[times["_p"]] = round(times.get(times["_p"], 0) + time.monotonic() - times["_t"], 1)
-            _tell(token, "end", state=state, message=self.message)
+            _tell(token, "end", state=state, message=self.message, folder=self._out_folder(), since=t_start)
             if jid:
                 try:
                     proje.job_set(pid, jid, state=state, end=time.strftime("%Y-%m-%d %H:%M"), message=self.message[:300],

@@ -24,7 +24,11 @@ from . import yol
 log = logging.getLogger("jarvis.neural.butce")
 
 DEFAULTS = {"gunluk_llm": 40, "gorev_llm": 8, "llm_paralel": 1, "paralel": 3, "ucretli_tl": 0, "kota_bekle_s": 600,
-            "tts": "edge"}
+            "tts": "edge",
+            # V9 özellik anahtarları (kullanıcı ayarı; hiçbir ajan aracı ayar YAZAMAZ): her biri bağımsız kapatılabilir
+            "api_ag": True,          # Evrensel API Ağı (kapalıysa yönlendirici ağa çıkmaz, ajanlar mevcut araçlarla sürer)
+            "kalite_kapisi": True,   # üretim sonrası Neural kalite kapısı + stüdyo hafızası
+            "oto_onarim": True}      # kod hatasında izole kendini onarma görevi açılması (aktarım her zaman onaylı)
 # Ücretli olabilecek araçlar (şu an hiçbiri ajanlara bağlı değil; eklenirse 0 TL bütçede ENGELLİ).
 PAID_TOOLS = {"elevenlabs", "ucretli_api"}
 _QUOTA_WORDS = ("429", "resource_exhausted", "quota", "kota")

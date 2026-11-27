@@ -344,4 +344,11 @@ def writer_brief(b: dict, ep: int) -> str:
                      "; ".join(f"{s['id']}: {s['text']} (planned ep {s['reveal_ep'] or '?'})" for s in sec))
     if b.get("lessons"):
         lines.append("LESSONS FROM REAL VIEWER DATA: " + "; ".join(x["text"] for x in b["lessons"][-5:]))
+    try:                                      # kalıcı stüdyo hafızası: önceki üretimlerin ÖLÇÜLMÜŞ kalite dersleri
+        import studyo_hafiza
+        qc = studyo_hafiza.lessons("dizi")
+        if qc:
+            lines.append("STUDIO QC LESSONS (measured in earlier productions; do not repeat these problems): " + "; ".join(qc[:4]))
+    except Exception:  # noqa: BLE001
+        pass
     return "\n".join(lines)

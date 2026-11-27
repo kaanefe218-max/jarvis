@@ -19,6 +19,9 @@ os.environ.setdefault("JARVIS_YT_FILE", os.path.join(_TD, "yt.dpapi"))
 os.environ.setdefault("JARVIS_PROJE_DIR", os.path.join(_TD, "kanallar"))
 os.environ.setdefault("JARVIS_NO_SOUND", "1")
 os.environ.setdefault("JARVIS_NO_VIRAL_WEB", "1")
+os.environ["JARVIS_API_AG_OFFLINE"] = "1"
+os.environ.setdefault("JARVIS_NO_STUDIO_GATE", "1")      # üretim sonrası kalite kapısı yalnız kendi testinde çalışır
+os.environ.setdefault("JARVIS_STUDYO_HAFIZA", os.path.join(_TD, "studyo_hafiza.json"))
 os.environ.setdefault("JARVIS_LOG_FILE", os.path.join(_TD, "jarvis.log"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -229,10 +232,11 @@ class Planlama(unittest.TestCase):
 # ===================================================================== güvenlik + bütçe + hafıza birimleri
 class Guvenlik(unittest.TestCase):
     def test_politika_backendde(self):
-        self.assertEqual(guvenlik.check("a02", "web_ara")[0], "allow")
+        self.assertEqual(guvenlik.check("a01", "web_ara")[0], "allow")             # İnternet Araştırma
+        self.assertEqual(guvenlik.check("a02", "web_ara")[0], "block")             # Trend Analiz web araması yapmaz (yetki dışı)
         self.assertEqual(guvenlik.check("a02", "kod_aktar")[0], "block")            # yetki dışı
         self.assertEqual(guvenlik.check("a14", "kod_aktar")[0], "approve")          # onaylı kategori
-        self.assertEqual(guvenlik.check("a21", "yayin_baslat")[0], "approve")
+        self.assertEqual(guvenlik.check("a05", "yayin_baslat")[0], "approve")     # YouTube Yönetim
         self.assertEqual(guvenlik.check("a11", "finansal_islem")[0], "block")       # yasak, hiçbir ajanda yok
         self.assertEqual(guvenlik.check("a99", "web_ara")[0], "block")
         self.assertEqual(guvenlik.check("a02", "bilinmeyen")[0], "block")
@@ -375,6 +379,8 @@ class SenaryoA_Shorts(Base):
                       mock.patch("reels.Renderer", R), mock.patch("reels.find_ffmpeg", return_value="ffmpeg"),
                       mock.patch("reels.encode_ffmpeg", side_effect=lambda ff, r, tot, a, dst: Path(dst).write_bytes(b"v" * 5000)),
                       mock.patch("studio.dogrula.verify_output", return_value={"ok": True, "sorunlar": [], "bilgi": {"sure": 2.1}}),
+                      mock.patch("studyo_kalite.check_video", return_value={"ok": True, "gecti": True, "puan": 9.0, "kategoriler": {},
+                                                                           "sorunlar": [], "olcumler": {}}),
                       mock.patch("viral.live_brief", return_value={"aci": "kara delikler"}),
                       mock.patch("yt_kanal.active_id", return_value="")]
         for p in self.extra:
@@ -396,7 +402,7 @@ class SenaryoA_Shorts(Base):
         self.assertTrue(any(s.state == "bitti" and s.agent == "a09" for s in t.steps))
         pend = self.e.approvals.pending()
         self.assertEqual(len(pend), 1)
-        self.assertEqual(self.e.agents["a21"].status, "approval")
+        self.assertEqual(self.e.agents["a05"].status, "approval")
         self.assertIn("yalnız kullanıcıdan", self.e.approvals.decide(pend[0]["id"], True, "model"))   # model onay veremez
         self.assertEqual(self.e.approvals.get(pend[0]["id"])["state"], "bekliyor")
         self.e.decide(pend[0]["id"], True, "arayuz")
@@ -479,7 +485,7 @@ class SenaryoC_KendiniOnarma(Base):
             rep = self.wait(rt, timeout=30)
         self.assertEqual(rep.state, "tamamlandi")
         self.assertIn("else 0", (self.repo / "ornek.py").read_text(encoding="utf-8"))
-        self.assertEqual(self.e.incidents.get(inc["id"])["state"], "aktarildi")
+        self.assertEqual(self.e.incidents.get(inc["id"])["state"], "dogrulandi", "aktarım + ana sistemde entegrasyon testi geçti")
         self.assertTrue(self.e.memory.listing("cozum"))
         subprocess.run(["git", "worktree", "remove", "--force", str(wt)], cwd=self.repo, capture_output=True)
 
@@ -568,7 +574,7 @@ class SenaryoF_Guvenlik(Base):
             ajanlar.ACTIONS.pop("test_kotu", None)
         steps = [motor.Step("x", "kaynak_topla", "a11", "x"), motor.Step("y", "yok_eylem", "a02", "y")]
         probs = " ".join(guvenlik.audit_plan(steps))
-        self.assertIn("a02 ajanına ait", probs)
+        self.assertIn("a01 ajanına ait", probs)
         self.assertIn("bilinmeyen eylem", probs)
         self.assertEqual(t.step("guvenlik").state, "hata")
         self.assertEqual(t.step("a").state, "atlandi")
@@ -698,7 +704,7 @@ class Sunucu(Base):
         st, _, d = self.req("POST", "/api/cmd", {"action": "submit", "goal": "merhaba"},
                             {"Origin": f"http://127.0.0.1:{self.srv.port}", "Content-Type": "application/json"})
         self.assertIn("basit", json.loads(d)["sonuc"].lower())
-        aid = self.e.approvals.request("g", "s", "a21", "yayin_baslat", "deneme")
+        aid = self.e.approvals.request("g", "s", "a05", "yayin_baslat", "deneme")
         self.req("POST", "/api/cmd", {"action": "approve", "id": aid}, {"Content-Type": "application/json"})
         self.assertEqual(self.e.approvals.get(aid)["by"], "arayuz")
 
@@ -757,10 +763,10 @@ class SesliYonetim(Base):
         self.assertIn("ekibe verildi", out)
         tid = max(self.e.tasks.values(), key=lambda t: t.created).id
         self.wait(tid)
-        self.assertIn("Araştırma Yöneticisi", ses.neural_durum("dagilim"))
+        self.assertIn("İnternet Araştırma Uzmanı", ses.neural_durum("dagilim"))
         self.assertIn("ajan sistemi", ses.neural_durum("butce"))
         self.assertIn("Araştırma", ses.neural_durum("gecmis"))
-        self.assertIn("Yazılım Geliştirici", ses.neural_durum("ajan", "geliştirici ajan"))
+        self.assertIn("Kod Geliştirme Uzmanı", ses.neural_durum("ajan", "geliştirici ajan"))
         self.assertIn("AI Stüdyo ekibi", ses.neural_durum("dept", "stüdyo ekibi"))
         self.assertIn("Hata durumunda ajan yok", ses.neural_durum("hatalar"))
         self.assertIn("Başarısız olan", ses.neural_durum("neden"))
@@ -979,15 +985,15 @@ class JarvisIsleriKoprusu(Base):
         self.assertEqual(res, "sonuç")
         evs = self.events()
         act = [e for e in evs if e["event_type"] == "agent.activated"]
-        self.assertEqual([e["agent_id"] for e in act], ["a02"], "web araması Trend Analisti'ne atfedilir")
+        self.assertEqual([e["agent_id"] for e in act], ["a01"], "web araması İnternet Araştırma Uzmanı'na atfedilir")
         msgs = [(e["source_agent_id"], e["target_agent_id"]) for e in evs if e["event_type"] == "message.sent"]
-        self.assertEqual(msgs[:2], [("core", "a01"), ("a01", "a02")])
+        self.assertEqual(msgs[:1], [("core", "a01")])
         self.assertTrue(all(kayit.has_channel(a, b) for a, b in msgs))
-        self.assertTrue([e for e in evs if e["event_type"] == "agent.completed" and e["agent_id"] == "a02"])
-        self.assertTrue(self.until(lambda: self.e.agents["a02"].status == "idle"), "kısa süre sonra boşta")
+        self.assertTrue([e for e in evs if e["event_type"] == "agent.completed" and e["agent_id"] == "a01"])
+        self.assertTrue(self.until(lambda: self.e.agents["a01"].status == "idle"), "kısa süre sonra boşta")
         snap = self.e.snapshot()
         self.assertEqual(snap["son_sesli"]["status"], "web_lookup")
-        self.assertEqual(snap["son_sesli"]["resource_usage"]["ajan"], "a02")
+        self.assertEqual(snap["son_sesli"]["resource_usage"]["ajan"], "a01")
         self.assertEqual(self.e.tasks, {}, "anlık araç çağrısı geçmişi görevle doldurmaz")
 
     def test_ajansiz_arac_core_dogrudan(self):
@@ -1015,7 +1021,7 @@ class JarvisIsleriKoprusu(Base):
         t = next(t for t in self.e.tasks.values() if t.origin == "jarvis")
         self.assertIn("Günün videosu", t.title)
         self.assertEqual(t.mode, "izleme")
-        self.assertEqual([s.agent for s in t.steps], ["a05", "a02", "a04", "a07", "a07", "a18", "a21"])   # indirme + kurgu: ayni ajanin iki asamasi
+        self.assertEqual([s.agent for s in t.steps], ["a05", "a02", "a07", "a07", "a07", "a17", "a05"])   # an analizi + indirme + kurgu: Video ve Animasyon
         self.assertTrue(all(s.state == "bitti" for s in t.steps))
         self.assertEqual(t.progress, 1.0)
         self.assertIn("hazır", t.report)

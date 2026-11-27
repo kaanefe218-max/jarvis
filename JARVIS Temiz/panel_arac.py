@@ -112,7 +112,8 @@ DECLARATIONS = [
          "action": {"type": "STRING", "description": "open ya da close"}}}},
     {"name": "research_start",
      "description": ("İnternette kaynaklara dayalı araştırma yapar (atıflı özet) ya da rapor hazırlar. Arka planda çalışır, "
-                     "bitince sesli haber verilir. 'X hakkında araştırma yap', 'X için rapor hazırla' için kullan."),
+                     "bitince sesli haber verilir. 'X hakkında araştırma yap', 'X için rapor hazırla' için kullan. "
+                     "Kullanıcı 'ajan ekibi/ajanlarla/derinlemesine' derse bunun yerine neural_gorev kullan."),
      "parameters": {"type": "OBJECT", "properties": {
          "query": {"type": "STRING", "description": "Araştırılacak konu"},
          "report": {"type": "BOOLEAN", "description": "true ise bölümlü rapor dosyası üretir"}}, "required": ["query"]}},

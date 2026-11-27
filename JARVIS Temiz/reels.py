@@ -1387,7 +1387,7 @@ def _worker(topic: str, tone: str, seconds: int, video: bool, voice: str, pid: s
             msg += " " + " ".join(res["notes"])
         with _lock:
             JOB.update(stage="bitti", progress=100, done=True, message=msg, folder=str(res["folder"]))
-        _tell("end", state="bitti", message=msg)
+        _tell("end", state="bitti", message=msg, file=str(res["video"] or ""), folder=str(res["folder"]))   # kalite kapısı için
         _open_path(Path(res["folder"]))
         _notify(msg)
     except Cancelled:

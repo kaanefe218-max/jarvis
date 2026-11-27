@@ -23,18 +23,26 @@ CATEGORY = {
     "web_ara": "ag_okuma", "haber": "ag_okuma", "viral_analiz": "ag_okuma", "yt_referans": "ag_okuma", "kur": "ag_okuma",
     "kripto_veri": "ag_okuma", "hisse": "ag_okuma", "altin": "ag_okuma", "seslendir": "ag_okuma", "foto_bul": "ag_okuma",
     "hafiza_ara": "okuma", "ortak_hafiza": "okuma", "log_oku": "okuma", "kod_oku": "okuma", "cikti_dogrula": "okuma",
-    "reels_durum": "okuma",
+    "reels_durum": "okuma", "pc_durum": "okuma",
+    "api_bilgi": "ag_okuma", "api_bilim": "ag_okuma", "api_teknoloji": "ag_okuma", "api_ekonomi": "ag_okuma",
+    "api_guvenlik": "ag_okuma", "api_kesif": "ag_okuma", "api_saglik": "ag_okuma",
     "gemini": "llm", "senaryo_yaz": "llm",
     "video_kodla": "yerel_yazma", "yayin_paketi": "yerel_yazma", "git_calisma_kopyasi": "yerel_yazma",
-    "test_calistir": "yerel_yazma", "rapor_yaz": "yerel_yazma",
+    "test_calistir": "yerel_yazma", "rapor_yaz": "yerel_yazma", "deneyim_yaz": "yerel_yazma", "dizi_uretim": "yerel_yazma",
+    # kod_geri_al: YALNIZ JARVIS'in kendi uyguladığı ve entegrasyon testinden kalan yamayı tersine çevirir (kararlı hâle dönüş)
+    "kod_geri_al": "geri_alma",
     "yayin_baslat": "onayli", "kod_aktar": "onayli", "mesaj_gonder": "onayli", "disari_aktar": "onayli",
     "finansal_islem": "yasak", "odeme": "yasak", "paket_kur": "yasak", "guvenlik_ayari": "yasak", "butce_ayari": "yasak",
     "kalici_sil": "yasak", "komut_calistir": "yasak",
 }
 # Kendini onarma/geliştirme bu dosyaları ASLA değiştiremez (güvenlik sınırı, bütçe, onay, ses altyapısı, testler).
+# Güvenlik katmanı (onay/bütçe/izin/acil durdurma/denetim günlüğü/API bütçe kapısı) AYRI ve DOKUNULMAZ: Self-Evolution
+# ajanları bu dosyaları değiştiremez, kendi izinlerini (kayit.py araç listeleri) genişletemez, acil durdurmayı (motor.py) bozamaz.
 PROTECTED = (
     "neural/guvenlik.py", "neural/butce.py", "neural/sunucu.py", "onay.py", "router.py", "anahtarlar.py", "saglamlik.py",
     "yanki.py", "jarvis.py", "baslat.py", "JARVIS.bat", "tests/", "neural/onarim.py", ".git", "araclar.py",
+    "neural/motor.py", "neural/kayit.py", "neural/ajanlar.py", "neural/olay.py", "neural/gizli.py", "neural/denetim.py",
+    "neural/evrim.py", "neural/plan.py", "neural/ses.py", "neural/zeka.py", "neural/eylem_v9.py", "api_ag.py", "yt_yayin.py",
 )
 _ALLOWED_IMPORTS = {"os", "re", "json", "time", "math", "logging", "threading", "pathlib", "datetime", "typing", "collections",
                     "dataclasses", "functools", "itertools", "random", "statistics", "html", "textwrap", "difflib",

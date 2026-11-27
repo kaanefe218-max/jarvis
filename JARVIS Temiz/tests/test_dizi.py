@@ -23,6 +23,9 @@ TMP = Path(tempfile.mkdtemp(prefix="jarvis_dizi_"))
 os.environ["JARVIS_DIZI_DIR"] = str(TMP)
 os.environ["JARVIS_DIZI_NO_OPEN"] = "1"
 os.environ.setdefault("JARVIS_NO_VIRAL_WEB", "1")
+os.environ["JARVIS_API_AG_OFFLINE"] = "1"
+os.environ.setdefault("JARVIS_NO_STUDIO_GATE", "1")      # üretim sonrası kalite kapısı yalnız kendi testinde çalışır
+os.environ.setdefault("JARVIS_STUDYO_HAFIZA", os.path.join(tempfile.gettempdir(), "jarvis_test_studyo_hafiza.json"))
 
 import numpy as np  # noqa: E402
 
@@ -392,7 +395,7 @@ class SesliAraclar(unittest.TestCase):
     def test_neural_esleme(self):
         from neural import kopru
         self.assertEqual(kopru.agent_for_tool("dizi_olustur"), "a05")
-        self.assertEqual(kopru.agent_for_tool("dizi_yayinla"), "a21")
+        self.assertEqual(kopru.agent_for_tool("dizi_yayinla"), "a05")          # YouTube Yönetim (Stüdyo)
 
     def test_reels_kurali_dizi_istisnasi(self):
         src = (ROOT / "jarvis.py").read_text(encoding="utf-8")

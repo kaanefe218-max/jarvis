@@ -64,3 +64,12 @@ Durum: `[ ]` bekliyor · `[~]` sürüyor · `[x]` bitti · `[!]` engelli/onay be
 - [ ] Gerçek YouTube'da yayın + `dizi_ogren` (yayın onayı + veri oluşması gerekir)
 - [ ] Fonem tabanlı dudak senkronu (yerel ASR hizalaması), karakter yürüme/el hareketi zenginliği, iç mekân dekorunu çeşitlendirmek
 - [ ] Uzun (16:9) bölüm denemesi; şu an yalnız Shorts denendi
+
+## MASTER V9 (2026-11-27) — açık işler
+- [x] Boşluk analizi + 22 ajan hizalama + V9 modları/bileşenleri + API ağı + kalite kapısı/stüdyo hafızası + Self-Evolution tam döngü (ayrıntı `JARVIS_DEVELOPMENT_PLAN.md`)
+- [!] `pip` yükseltmesi (OSV: 10 bilinen açık) — bağımlılık değişikliği, kullanıcı onayı bekliyor
+- [ ] Reels ses seviyesi (≈ −22 LUFS → −14…−16): Reels kodlayıcısına loudnorm (video motoru; ayrı iş, Reels testleriyle)
+- [ ] Gerçek mikrofonla V9 sesli komutlar: "kendini analiz et", "sistemindeki hataları tespit et ve çözüm geliştir", "yeni ücretsiz API'ler araştır", "geliştirme sonuçlarını raporla", "son düzeltmeyi geri al" (EVDE §6)
+- [ ] Gemini Live'ın kendiliğinden `make_reels` çağırması (1 kez görüldü): birkaç canlı denemeyle tekrar ölç; sürerse REELS_RULE'a "yalnız kullanıcı açıkça video isterse" şartı (ses talimatı → kullanıcı kararı)
+- [ ] Araştırmada konu uygunluğu denetimi (konu dışı kaynakları ayıklama) ve Wikipedia için anahtar kelime çıkarımı
+- [ ] Self-Evolution: çok dosyalı değişiklik/özellik ekleme için kod üretimi (şimdilik yalnız görev planı)

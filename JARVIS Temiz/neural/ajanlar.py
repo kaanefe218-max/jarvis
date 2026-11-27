@@ -51,14 +51,15 @@ class Action:
     tools: tuple = ()
     timeout_s: float = 180.0
     attempts: int = 2
+    heavy: bool = False            # ağır adım (video kodlama vb.): Resource Manager yeterli RAM/disk yoksa sıraya alır
 
 
 ACTIONS: dict[str, Action] = {}
 
 
-def action(name: str, agent: str, title: str, tools: tuple = (), timeout_s: float = 180.0, attempts: int = 2):
+def action(name: str, agent: str, title: str, tools: tuple = (), timeout_s: float = 180.0, attempts: int = 2, heavy: bool = False):
     def deco(fn):
-        ACTIONS[name] = Action(name, agent, title, fn, tools, timeout_s, attempts)
+        ACTIONS[name] = Action(name, agent, title, fn, tools, timeout_s, attempts, heavy)
         return fn
     return deco
 
@@ -149,9 +150,10 @@ class Ctx:
         self.engine._emit("tool.started", self.task, self.step, status="gemini", payload_summary="Gemini metin çağrısı",
                           resource_usage={"arac": "gemini", "api": "Gemini API"})
         t0 = time.perf_counter()
+        from . import zeka                                     # Context Manager: istem bağlam sınırında tutulur
         try:
             text, meta = self.engine.budget.llm(self.task.id, self.agent_id, self.agent.max_llm,
-                                                kayit.AGENTS[self.agent_id].talimat + "\n\n" + prompt, temperature)
+                                                zeka.fit_context(kayit.AGENTS[self.agent_id].talimat + "\n\n" + prompt), temperature)
         except LimitReached:
             raise
         except Exception as exc:
@@ -240,7 +242,7 @@ def arastirma_plani(ctx: Ctx, konu: str, derin: bool = False) -> dict:
     return out(f"{len(qs)} bağımsız alt sorgu: " + " | ".join(qs) + note, veri=veri)
 
 
-@action("kaynak_topla", "a02", "Kaynak toplama", ("web_ara",), 60, 2)
+@action("kaynak_topla", "a01", "Kaynak toplama", ("web_ara",), 60, 2)
 def kaynak_topla(ctx: Ctx, index: int = 0) -> dict:
     plan = ctx.dep("arastirma_plani") or {}
     qs = (plan.get("veri") or {}).get("sorgular") or []
@@ -299,8 +301,12 @@ def kaynak_dogrula(ctx: Ctx) -> dict:
         for tok in set(re.findall(r"\b\d{2,}(?:[.,]\d+)?\b|\b[A-ZÇĞİÖŞÜ][a-zçğıöşü]{3,}\b", s.get("metin", "") + " " + s.get("baslik", ""))):
             seen.setdefault(tok, set()).add(d)
     shared = sorted((t for t, ds in seen.items() if len(ds - {""}) >= 2), key=lambda t: -len(seen[t]))[:12]
-    guven = round(min(1.0, len(domains) / 4) * (0.5 + 0.5 * min(1.0, len(shared) / 6)) * (0.6 if inject else 1.0), 2)
+    celiski = contradictions(srcs)
+    guven = round(min(1.0, len(domains) / 4) * (0.5 + 0.5 * min(1.0, len(shared) / 6)) * (0.6 if inject else 1.0)
+                  * (0.8 if celiski else 1.0), 2)
     uyarilar = []
+    if celiski:
+        uyarilar.append(f"{len(celiski)} olası çelişki: " + "; ".join(f"'{c['konu']}' için {' / '.join(c['degerler'])}" for c in celiski[:2]))
     if len(domains) < 2:
         uyarilar.append("Tek kaynak: bilgiler çapraz doğrulanamadı.")
     if inject:
@@ -312,12 +318,53 @@ def kaynak_dogrula(ctx: Ctx) -> dict:
         ctx.mem_put("dogrulanmis", ctx.engine.memory.key_of(konu.lower(), "ortak"),
                     {"konu": konu, "ortak_bilgiler": shared, "alan_adlari": sorted(domains)},
                     source=", ".join(sorted(domains)[:6]), verified=True, ttl_s=24 * 3600)
-    return out(f"Güven {guven:.2f}: {len(srcs)} kaynak, {len(domains)} farklı alan adı, {len(shared)} çapraz doğrulanan öğe",
-               veri={"guven": guven, "alan_adlari": sorted(domains), "ortak": shared, "uyarilar": uyarilar,
+    return out(f"Güven {guven:.2f}: {len(srcs)} kaynak, {len(domains)} farklı alan adı, {len(shared)} çapraz doğrulanan öğe"
+               + (f", {len(celiski)} olası çelişki" if celiski else ""),
+               veri={"guven": guven, "alan_adlari": sorted(domains), "ortak": shared, "uyarilar": uyarilar, "celiski": celiski,
                      "kaynak_sayisi": len(srcs)}, kaynaklar=srcs)
 
 
-@action("veri_cikar", "a04", "Sayısal veri çıkarımı", ("ortak_hafiza",), 20, 1)
+_NUM = re.compile(r"(?:(%|yüzde)\s?(\d+(?:[.,]\d+)?)|(\d+(?:[.,]\d+)?)\s?(%|yüzde|milyon|milyar|bin|yıl|km|kg|°C|dolar|TL)\b)",
+                  re.IGNORECASE)
+_WORD = re.compile(r"[A-Za-zÇĞİÖŞÜçğıöşüÂâÎî]{4,}")
+
+
+def contradictions(srcs: list[dict], limit: int = 5) -> list[dict]:
+    """Çelişki tespiti (sezgisel): aynı bağlam kelimesi + aynı birimle FARKLI alan adlarında belirgin farklı sayılar.
+    Ör. 'enflasyon %31' (a.com) ↔ 'enflasyon %45' (b.org). Yalnız işaretler; hangisinin doğru olduğuna karar vermez."""
+    seen: dict[tuple, dict] = {}
+    for s in srcs:
+        d = _domain(s.get("url", ""))
+        if not d:
+            continue
+        text = s.get("metin", "") or ""
+        for m in _NUM.finditer(text):
+            unit = (m.group(1) or m.group(4) or "").lower().replace("yüzde", "%")
+            num = m.group(2) or m.group(3) or ""
+            before = re.split(r"[.!?\n]", text[max(0, m.start() - 40):m.start()])[-1]      # aynı cümlede, en yakın kelime
+            words = _WORD.findall(before)
+            if not words:
+                continue
+            key = (words[-1].lower(), unit)
+            try:
+                val = float(num.replace(",", "."))
+            except ValueError:
+                continue
+            seen.setdefault(key, {}).setdefault(d, set()).add(val)
+    out_ = []
+    for (word, unit), by in seen.items():
+        if len(by) < 2:
+            continue
+        reps = {dom: sorted(v)[len(v) // 2] for dom, v in by.items()}
+        vals = sorted(reps.values())
+        lo, hi = vals[0], vals[-1]
+        if lo > 0 and hi / lo >= 1.25 and hi - lo >= 1:
+            out_.append({"konu": f"{word} ({unit})", "degerler": [f"{v:g}{unit if unit == '%' else ' ' + unit}" for v in (lo, hi)],
+                         "alan_adlari": sorted(reps)})
+    return out_[:limit]
+
+
+@action("veri_cikar", "a03", "Sayısal veri çıkarımı", ("ortak_hafiza",), 20, 1)
 def veri_cikar(ctx: Ctx) -> dict:
     rows = []
     for o in ctx.deps("kaynak_topla"):
@@ -391,7 +438,7 @@ def sentez(ctx: Ctx, konu: str) -> dict:
 
 
 # ===================================================================== KALİTE (ortak denetimler)
-@action("cikti_denetimi", "a18", "Çıktı denetimi", ("cikti_dogrula",), 30, 1)
+@action("cikti_denetimi", "a17", "Çıktı denetimi", ("cikti_dogrula",), 120, 1)
 def cikti_denetimi(ctx: Ctx, tur: str = "metin") -> dict:
     sorunlar, bilgi = [], {}
     ins = ctx.all_inputs()
@@ -422,6 +469,17 @@ def cikti_denetimi(ctx: Ctx, tur: str = "metin") -> dict:
             score = ((main.get("veri") or {}).get("viral_skor"))
             if score is not None:
                 bilgi["viral_skor"] = score
+            import studyo_kalite                         # Evaluation Engine: slayt/monoton ses/montaj ölçümü
+            kq = ctx.tool("cikti_dogrula", studyo_kalite.check_video, vid, "shorts", None, True, 90.0, "edge")
+            bilgi["kalite"] = {"puan": kq.get("puan"), "kategoriler": kq.get("kategoriler"), "olcumler": kq.get("olcumler")}
+            if not kq.get("gecti"):
+                sorunlar += [x for x in kq.get("sorunlar") or [] if not x.startswith("Teknik:")] or ["Kalite kapısı eşiği geçilmedi."]
+            try:
+                import studyo_hafiza
+                studyo_hafiza.record("neural_shorts", (main.get("veri") or {}).get("baslik") or ctx.task.title, vid, kq,
+                                     kaynak="neural")
+            except Exception:  # noqa: BLE001
+                log.debug("stüdyo hafızasına yazılamadı", exc_info=True)
     gecti = not [s for s in sorunlar if "maskelendi" not in s]
     return out("Denetim geçti." if gecti else "Denetim sorunları: " + "; ".join(sorunlar), veri={"gecti": gecti,
                "sorunlar": sorunlar, "bilgi": bilgi})
@@ -439,11 +497,17 @@ def kalite_karari(ctx: Ctx) -> dict:
                veri={"gecti": gecti, "sorunlar": sorunlar})
 
 
-@action("rapor", "a22", "Kullanıcı raporu", ("rapor_yaz",), 30, 1)
+@action("rapor", "a20", "Kullanıcı raporu", ("rapor_yaz",), 30, 1)
 def rapor(ctx: Ctx) -> dict:
     t = ctx.task
     from . import plan as _plan
-    lines = [f"# {t.title}", f"Mod: {_plan.MODES.get(t.mode, t.mode)} · Görev: {t.id} · {dt.datetime.now():%Y-%m-%d %H:%M}", "", "## Plan ve yapılanlar"]
+    from . import zeka
+    v9 = getattr(t, "v9", "") or ""
+    lines = [f"# {t.title}", f"Mod: {zeka.LABEL.get(v9, v9) + ' · ' if v9 else ''}{_plan.MODES.get(t.mode, t.mode)} · Görev: {t.id} · "
+             f"{dt.datetime.now():%Y-%m-%d %H:%M}"]
+    if getattr(t, "v9_neden", ""):
+        lines.append(f"Mod seçimi: {t.v9_neden}")
+    lines += ["", "## Plan ve yapılanlar"]
     for st in t.steps:
         if st.id == ctx.step.id:
             continue
@@ -452,7 +516,8 @@ def rapor(ctx: Ctx) -> dict:
         lines.append(f"- {state} {st.title} — {ag.ad if ag else st.agent}" + (f": {st.output.get('ozet')}" if st.output else
                                                                               (f" ({st.error})" if st.error else "")))
     main = None
-    for name in ("sentez", "finans_ozeti", "video_kurgu", "onarim_ozeti", "saglik_ozeti"):
+    for name in ("sentez", "finans_ozeti", "video_kurgu", "onarim_ozeti", "saglik_ozeti", "gelistirme_plani", "api_ozeti",
+                 "dizi_baslat"):
         main = main or next((st.output for st in t.steps if st.action == name and st.output), None)
     if main:
         lines += ["", "## Sonuç", main.get("metin") or main.get("ozet", "")]
@@ -461,8 +526,8 @@ def rapor(ctx: Ctx) -> dict:
                                              for i, k in enumerate(main["kaynaklar"][:8])]
         if main.get("dosyalar"):
             lines += ["", "## Dosyalar"] + [f"- {f}" for f in main["dosyalar"]]
-    checks = [st.output for st in t.steps if st.action in ("cikti_denetimi", "kalite_karari", "kaynak_dogrula", "diff_denetimi")
-              and st.output]
+    checks = [st.output for st in t.steps if st.action in ("cikti_denetimi", "kalite_karari", "kaynak_dogrula", "diff_denetimi",
+                                                           "ek_dogrulama", "izole_test", "entegrasyon_testi") and st.output]
     if checks:
         lines += ["", "## Doğrulama"] + [f"- {c.get('ozet')}" for c in checks]
     used = ctx.engine.budget.get(f"gorev:{t.id}")
@@ -494,26 +559,53 @@ def finans_plani(ctx: Ctx, varlik: str) -> dict:
                veri=veri)
 
 
-@action("piyasa_verisi", "a11", "Piyasa verisi", ("kripto_veri", "kur", "altin"), 40, 2)
+@action("kripto_verisi", "a11", "Kripto piyasa verisi", ("kripto_veri",), 40, 2)
+def kripto_verisi(ctx: Ctx) -> dict:
+    p = (ctx.dep("finans_plani") or {}).get("veri") or {}
+    if not p.get("coinler"):
+        return out("Kripto varlık yok; kripto verisi gerekmedi.", veri={"satirlar": []})
+    import kripto
+    rows = ctx.cached("kripto_veri", ["lookup", *p["coinler"]], 300, kripto.lookup, p["coinler"])
+    lines = [f"{r.get('name')}: {kripto.fmt_usd(r.get('price'))} (24 sa %{(r.get('change24') or 0):+.2f}), "
+             f"piyasa değeri {kripto.fmt_big(r.get('mcap'))}" for r in rows or []]
+    if not lines:
+        raise Soft("Kripto verisi alınamadı.")
+    return out(lines[0][:200], metin="\n".join(lines), veri={"satirlar": rows},
+               kaynaklar=[{"baslik": "CoinGecko (Data provided by CoinGecko)", "url": "https://www.coingecko.com/"}])
+
+
+_MACRO_WORDS = ("ekonomi", "enflasyon", "faiz", "büyüme", "buyume", "issizlik", "işsizlik", "gsyh", "dolar", "euro", "lira", "kur")
+
+
+@action("piyasa_verisi", "a10", "Piyasa ve ekonomi verisi", ("kur", "altin", "api_ekonomi"), 40, 2)
 def piyasa_verisi(ctx: Ctx) -> dict:
     p = (ctx.dep("finans_plani") or {}).get("veri") or {}
     rows, lines = [], []
-    if p.get("coinler"):
-        import kripto
-        rows = ctx.cached("kripto_veri", ["lookup", *p["coinler"]], 300, kripto.lookup, p["coinler"])
-        for r in rows or []:
-            lines.append(f"{r.get('name')}: {kripto.fmt_usd(r.get('price'))} (24 sa %{(r.get('change24') or 0):+.2f}), "
-                         f"piyasa değeri {kripto.fmt_big(r.get('mcap'))}")
+    kaynaklar = []
+    if p.get("coinler") and not (p.get("dovizler") or p.get("metaller")) and not any(
+            w in (p.get("konu") or "").lower() for w in _MACRO_WORDS):
+        return out("Yalnız kripto istendi; döviz/altın/makro veri gerekmedi.", veri={"satirlar": []})
     if p.get("dovizler"):
         import haber
         lines.append(str(ctx.cached("kur", ["rates", *p["dovizler"]], 900, haber.get_rates, p["dovizler"][0], "TRY", 1)))
+        kaynaklar.append({"baslik": "Frankfurter (merkez bankası kurları)", "url": "https://frankfurter.dev/"})
     if p.get("metaller"):
         import finans
         lines.append(str(ctx.cached("altin", ["gold", *p["metaller"]], 900, finans.get_gold, p["metaller"][0])))
+        kaynaklar.append({"baslik": "Alpha Vantage / gold-api", "url": "https://gold-api.com/"})
+    if any(w in (p.get("konu") or "").lower() for w in _MACRO_WORDS) or p.get("dovizler") or not lines:
+        import api_ag
+        for ind in ("enflasyon", "buyume"):
+            r = ctx.tool("api_ekonomi", api_ag.call, "ekonomi_gosterge", gosterge=ind, ulke="TR", yil=3, cancel=ctx.step.cancel)
+            if r.get("ok") and (r["veri"] or {}).get("son"):
+                v = r["veri"]
+                lines.append(f"Türkiye {v['gosterge']}: {v['son']['deger']:.1f} ({v['son']['yil']}, {r['api_ad']})")
+                if not any(k["url"].startswith("https://data.worldbank") for k in kaynaklar):
+                    kaynaklar.append({"baslik": "Dünya Bankası Göstergeler API (CC BY 4.0)", "url": "https://data.worldbank.org/"})
+                ctx.engine._trace(ctx.agent_id, api=r["api_ad"])
     if not lines:
         raise Soft("Piyasa verisi alınamadı.")
-    return out(lines[0][:200], metin="\n".join(lines), veri={"satirlar": rows},
-               kaynaklar=[{"baslik": "CoinGecko / Frankfurter (ECB) / gold-api", "url": "https://www.coingecko.com/"}])
+    return out(lines[0][:200], metin="\n".join(lines), veri={"satirlar": rows}, kaynaklar=kaynaklar)
 
 
 @action("risk_analizi", "a12", "Risk analizi", ("kripto_veri",), 40, 2)
@@ -611,7 +703,7 @@ def gorsel_bul(ctx: Ctx) -> dict:
                veri={"fotolar": fotos, "kaynak": reels_foto.credits_text(found)})
 
 
-@action("video_kurgu", "a07", "Video kurgu", ("video_kodla",), 600, 1)
+@action("video_kurgu", "a07", "Video kurgu", ("video_kodla",), 600, 1, heavy=True)
 def video_kurgu(ctx: Ctx) -> dict:
     import reels
     s = (ctx.dep("senaryo") or {}).get("veri") or {}
@@ -645,7 +737,7 @@ def video_kurgu(ctx: Ctx) -> dict:
                dosyalar=[dst, folder / "kapak.png", folder / "altyazi.srt"])
 
 
-@action("yayin_hazirligi", "a21", "Yayın hazırlığı", ("yayin_paketi", "yayin_baslat"), 120, 1)
+@action("yayin_hazirligi", "a05", "Yayın hazırlığı", ("yayin_paketi", "yayin_baslat"), 120, 1)
 def yayin_hazirligi(ctx: Ctx) -> dict:
     vk = ctx.task.step_output("video_kurgu") or {}
     q = (ctx.dep("kalite_karari") or {}).get("veri") or {}
@@ -677,7 +769,7 @@ def yayin_hazirligi(ctx: Ctx) -> dict:
 
 
 # ===================================================================== YAZILIM / SAĞLIK
-@action("log_analizi", "a15", "Kayıt analizi", ("log_oku",), 20, 1)
+@action("log_analizi", "a13", "Kayıt analizi", ("log_oku",), 20, 1)
 def log_analizi(ctx: Ctx) -> dict:
     import os
     lf = Path(os.environ.get("JARVIS_LOG_FILE") or (yol.app_dir() / "jarvis.log"))
@@ -695,7 +787,7 @@ def log_analizi(ctx: Ctx) -> dict:
                metin="\n".join(top), veri={"hata_sayisi": len(errs), "en_cok": top})
 
 
-@action("hizli_test", "a16", "Hızlı test", ("test_calistir",), 400, 1)
+@action("hizli_test", "a18", "Hızlı test", ("test_calistir",), 400, 1)
 def hizli_test(ctx: Ctx, modul: str = "test_neural") -> dict:
     from . import onarim
     if not re.fullmatch(r"test_[a-z0-9_]+", modul or ""):
@@ -713,5 +805,6 @@ def saglik_ozeti(ctx: Ctx) -> dict:
                veri={"gecti": ok})
 
 
-# kendini onarma eylemleri onarim.py'de kaydedilir
+# kendini onarma eylemleri onarim.py'de, V9 eylemleri (API ağı, evrim, stüdyo, bilgisayar) eylem_v9.py'de kaydedilir
 from . import onarim as _onarim  # noqa: E402,F401
+from . import eylem_v9 as _eylem_v9  # noqa: E402,F401

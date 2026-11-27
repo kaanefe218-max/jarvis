@@ -17,7 +17,7 @@ from typing import Optional
 
 from . import gizli, kayit
 
-KINDS = ("dogrulanmis", "arastirma", "cozum", "akis", "arac", "uzmanlik", "onbellek")
+KINDS = ("dogrulanmis", "arastirma", "cozum", "akis", "arac", "uzmanlik", "onbellek", "deneyim")
 
 
 class Memory:

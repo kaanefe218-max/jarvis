@@ -126,6 +126,27 @@ def neural_durum(soru: str = "genel", hedef: str = "", **_) -> str:
         for s in t["steps"]:
             by.setdefault(kayit.AGENTS[s["agent"]].ad, []).append(s["title"])
         return f"\"{t['title']}\" işini {len(by)} ajana dağıttım: " + "; ".join(f"{k}: {', '.join(v)}" for k, v in by.items()) + "."
+    if q.startswith("gelisim") or q.startswith("evrim") or "gelistirme" in q:
+        evo = [t for t in snap["gorevler"] + snap["gecmis"] if t["kind"] in ("evrim", "onarim") or t["kind"].startswith("evrim")]
+        inc = snap["olaylar"][:5]
+        if not evo and not inc:
+            return "Henüz kendini geliştirme ya da onarım görevi çalışmadı."
+        parts = []
+        for t in evo[:3]:
+            plan_ = next((s for s in t["steps"] if s["action"] in ("gelistirme_plani", "onarim_ozeti") and s.get("ozet")), None)
+            parts.append(f"\"{t['title']}\" {t['state']}" + (f": {plan_['ozet'][:120]}" if plan_ else ""))
+        if inc:
+            parts.append("Hata kayıtları: " + ", ".join(f"{i['signature'][:50]} ({i['state']})" for i in inc[:3]))
+        return "Geliştirme sonuçları: " + "; ".join(parts) + ". Ana koda yalnız senin onayınla uygulanır."
+    if q.startswith("uyari") or q.startswith("proaktif"):
+        w = (snap.get("v9") or {}).get("uyarilar") or []
+        return ("Uyarılar: " + " ".join(w)) if w else "Şu an önemli bir uyarı yok."
+    if q.startswith("api_ag") or q.startswith("apiler") or q == "api":
+        a = (snap.get("v9") or {}).get("api_ag") or {}
+        off = a.get("devre_disi") or []
+        return (f"Ücretsiz API ağı: {a.get('api_sayisi', 0)} API, {a.get('yetenek_sayisi', 0)} yetenek, ücretli API {a.get('ucretli', 0)}. "
+                f"Son canlı test {a.get('son_test_basarili', 0)}/{a.get('son_test_toplam', 0)} başarılı, bugün {a.get('bugun_cagri', 0)} çağrı."
+                + (f" Geçici devre dışı: {', '.join(off)}." if off else ""))
     if q.startswith("butce") or "api" in q or "kota" in q:
         u = snap["butce"]
         wait = f" Kota beklemesi: {u['kota_bekleme_s']} sn." if u.get("kota_bekleme_s") else ""
@@ -157,8 +178,8 @@ def neural_gorev(hedef: str = "", oncelik: int = 3, **_) -> str:
             return "Bu basit bir istek; ajan ekibi gerekmiyor, doğrudan sen cevap ver ya da ilgili aracı kullan."
         return r.get("mesaj") or "Görev başlatılamadı."
     agents = {s.split(" → ")[-1] for s in r["adimlar"]}
-    return (f"Görev ekibe verildi: {r['baslik']} ({r['mod']}, {len(r['adimlar'])} adım, {len(agents)} ajan). "
-            "Bitince haber vereceğim; Sistem ekranından canlı izlenebilir.")
+    return (f"Görev ekibe verildi: {r['baslik']} ({r.get('v9_ad') or r['mod']} modu, {len(agents)} ajan). "
+            "Bitince haber vereceğim. Başka bir araç çağırma; kullanıcıya yalnız bunu kısaca söyle.")
 
 
 def neural_kontrol(islem: str = "", gorev: str = "", **_) -> str:
@@ -180,6 +201,13 @@ def neural_kontrol(islem: str = "", gorev: str = "", **_) -> str:
         return e.emergency_stop()
     if i.startswith("yeniden"):
         return e.retry_failed(tid)
+    if i.startswith(("geri", "geri_al")):
+        import onay
+        cands = [x for x in e.incidents.listing(50) if x.get("state") in ("aktarildi", "dogrulandi")]
+        if not cands:
+            return "Geri alınacak (JARVIS'in uyguladığı) bir düzeltme yok."
+        c = next((x for x in cands if x["id"] == gorev), cands[0])
+        return onay.request("neural_geri_al", {"id": c["id"]}, f"\"{c['signature'][:100]}\" düzeltmesi ana koddan geri alınsın mı?")
     if i.startswith(("onayla", "reddet")):
         pend = e.approvals.pending()
         if not pend:
@@ -190,7 +218,14 @@ def neural_kontrol(islem: str = "", gorev: str = "", **_) -> str:
             return e.decide(p["id"], False, "ses")
         import onay
         return onay.request("neural_onay", {"id": p["id"], "yes": True}, f"\"{p['summary'][:140]}\" — onaylıyor musun?")
-    return "Ne yapmamı istediğini anlayamadım (duraklat, devam, iptal, hepsini durdur, acil durdur, yeniden dene, onayla)."
+    return "Ne yapmamı istediğini anlayamadım (duraklat, devam, iptal, hepsini durdur, acil durdur, yeniden dene, onayla, geri al)."
+
+
+def neural_geri_al(id: str = "", confirmed: bool = False, **_) -> str:  # noqa: A002
+    """Yalnız onay.confirm (duyulan 'evet') çağırır: JARVIS'in uyguladığı yamayı geri alır."""
+    if not confirmed:
+        return "Geri alma yalnız kullanıcının açık 'evet'iyle yapılır; işlem yapılmadı."
+    return _engine().rollback(id, "ses")
 
 
 def neural_onay(id: str = "", yes: bool = False, confirmed: bool = False, **_) -> str:  # noqa: A002
@@ -204,12 +239,12 @@ _S = "STRING"
 DECLARATIONS = [
     {"name": "neural_ac", "description": "Neural System V9 (ajan/sinir sistemi) ekranını açar; 'stüdyo ekibini göster', 'hata alan ajanları göster' gibi odak verilebilir.",
      "parameters": {"type": "OBJECT", "properties": {"odak": {"type": _S, "description": "departman, ajan, 'hatalar' ya da 'geçmiş' (boş olabilir)"}}}},
-    {"name": "neural_durum", "description": "Ajan sisteminin GERÇEK durumu. soru: aktif | hatalar | neden (görev neden başarısız) | ajan (hedef=ajan adı) | dagilim (işi hangi ajanlara dağıttın) | butce (bugünkü API kullanımı) | gecmis | onaylar | dept | genel.",
+    {"name": "neural_durum", "description": "Ajan sisteminin GERÇEK durumu. soru: aktif | hatalar | neden (görev neden başarısız) | ajan (hedef=ajan adı) | dagilim (işi hangi ajanlara dağıttın) | butce (bugünkü API kullanımı) | gelisim (geliştirme/onarım sonuçları) | uyari | apiler (ücretsiz API ağı) | gecmis | onaylar | dept | genel.",
      "parameters": {"type": "OBJECT", "properties": {"soru": {"type": _S}, "hedef": {"type": _S, "description": "ajan/departman adı"}}}},
-    {"name": "neural_gorev", "description": "Kullanıcı ajan ekibine/sinir sistemine çok adımlı iş verdiğinde çağır (ör. 'ajanlarla araştır ve raporla', 'kendini geliştirmek için araştırma yap', 'ekiple piyasa analizi'). Basit soru, Reels/Shorts/kanal videosu isteklerinde ÇAĞIRMA (onların kendi araçları var).",
+    {"name": "neural_gorev", "description": "Kullanıcı ajan ekibine çok adımlı iş verdiğinde çağır: 'bu konuyu derinlemesine araştır', 'kendini analiz et ve geliştirebileceğin yerleri bul', 'sistemindeki hataları tespit et ve çözüm geliştir', 'yeni ücretsiz API'ler araştır ve test et', 'ekiple piyasa analizi'. Basit soru, Reels/Shorts/kanal videosu ve animasyon dizisi isteklerinde ÇAĞIRMA (kendi araçları var).",
      "parameters": {"type": "OBJECT", "properties": {"hedef": {"type": _S, "description": "kullanıcının istediği iş"}, "oncelik": {"type": "INTEGER", "description": "1 acil - 5 düşük"}}, "required": ["hedef"]}},
-    {"name": "neural_kontrol", "description": "Ajan görevlerini yönetir. islem: duraklat | devam (kaldığın yerden) | iptal | hepsini_durdur | acil_durdur | yeniden_dene | onayla | reddet.",
+    {"name": "neural_kontrol", "description": "Ajan görevlerini yönetir. islem: duraklat | devam (kaldığın yerden) | iptal | hepsini_durdur | acil_durdur | yeniden_dene | onayla | reddet | geri_al (JARVIS'in uyguladığı son düzeltmeyi geri al).",
      "parameters": {"type": "OBJECT", "properties": {"islem": {"type": _S}, "gorev": {"type": _S, "description": "görev ya da onay kimliği (boşsa en son)"}}, "required": ["islem"]}},
 ]
 HANDLERS = {"neural_ac": neural_ac, "neural_durum": neural_durum, "neural_gorev": neural_gorev,
-            "neural_kontrol": neural_kontrol, "neural_onay": neural_onay}
+            "neural_kontrol": neural_kontrol, "neural_onay": neural_onay, "neural_geri_al": neural_geri_al}

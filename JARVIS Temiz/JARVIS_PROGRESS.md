@@ -198,3 +198,25 @@ Gerçek denemeler (ücretsiz Gemini, gerçek Kokoro, NVENC):
 3. Aynı pilot yeniden yazıldı: 4 sahne, 12 replik, 33 sn hikâye + 2,6 sn bitiş kartı, tahmini 9,7/10, 0 siyah kare, −16,4 LUFS, kalite kapısını GEÇTİ. Üretim ≈6 dk (render ≈4 dk).
 Testler: `tests/test_dizi.py` 36. Tam paket 1119 test koştu; 3 hata yeni menü satırından çıktı, testler güncellendi ve etkilenen 147 test yeşil.
 Kalan: SDXL/ComfyUI/Wan (onaylı indirme), fonem tabanlı dudak senkronu, Kokoro duygu tonu yok, gerçek YouTube yükleme/öğrenme gerçek kanalda denenmedi, 2.+ bölüm henüz üretilmedi.
+
+## 2026-11-27 — MASTER DEVELOPMENT PROTOCOL V9 (dal `gelistirme/yeni-ozellikler`; etiket `geri-donus-master-v9-oncesi` = `36cb74b`)
+- İstek: kullanıcının şartnamesi (5 sistem: Neural 22 ajan, Universal API Network, AI Studio, Self-Evolution, Advanced Intelligence
+  Engine V9). Büyük kısmı vardı; önce boşluk analizi (`JARVIS_DEVELOPMENT_PLAN.md`), sonra yalnız eksikler.
+- Başlangıç: tam paket 1119 test OK (19 dk 21 sn). Ses altyapısı hash testi her aşamada yeşil.
+- Yapılan:
+  - 22 ajan şartnameye birebir hizalandı (`kayit.SPEC_ROLES`, eylemler yeni sahiplerine; Live araçları: pc_* → a21, hafıza → a22, yt/dizi → a05).
+  - V9: `neural/zeka.py` (FAST/DEEP/MULTI/EVOLUTION otomatik + gerekçe, 16 bileşen öz denetimi, Resource Manager, Context Manager,
+    proaktif uyarılar, yetenek envanteri), `neural/denetim.py` (zincirli denetim günlüğü), çelişki tespiti, korunan güvenlik katmanı genişletildi.
+  - `api_ag.py`: 16 ücretsiz API (13 yeni, public-apis listesinden), merkezi kayıt + yönlendirici + önbellek/yeniden deneme/devre
+    kesici/kota/yedek; `api_kesif` (listeden aday süzme, otomatik ekleme yok).
+  - AI Studio: `studyo_kalite.py` (ölçümlü kalite kapısı), `studyo_hafiza.py` (kalıcı üretim dersleri → dizi senarist istemi);
+    Reels/Studio/Dizi bitince Neural'da Kalite (a17) + Hafıza (a22) adımları (`kopru._post_production`).
+  - Self-Evolution: `neural/evrim.py` (kod/kayıt/performans/OSV analizi, önceliklendirme, çözüm araştırması, doğal dil → görev,
+    geri alma), onarım hattına temel ölçüm + önce/sonra + entegrasyon testi + OTOMATİK geri alma + deneyim hafızası; elle onaylı geri alma.
+  - Arayüz: görev kartı/geçmişte V9 modu; Sağlık sekmesinde bileşenler, API ağı, denetim zinciri, uyarılar. Sesli: `neural_durum`
+    gelisim/uyari/apiler, `neural_kontrol geri_al` (onay.STRICT).
+  - Özellik anahtarları: `ayarlar.json → neural.api_ag / kalite_kapisi / oto_onarim`.
+- Testler: `tests/test_api_ag.py` (29), `tests/test_v9.py` (37); `test_neural`/`test_dizi` rol beklentileri güncellendi.
+  Canlı (elle) betikler: `canli_api_testi.py`, `canli_v9_ajanlar.py`, `canli_v9_ses.py`, `canli_v9_arayuz.py`. Sonuçlar `JARVIS_TEST_REPORT.md`.
+- Gerçek bulgular: OSV → venv `pip` 10 açık; Reels ≈ −22 LUFS; 3.8-live bir kez kendiliğinden `make_reels` çağırdı; "robotik ses" ölçümle ayrılamıyor.
+- Kalan: `JARVIS_KNOWN_ISSUES.md` 26-33, `JARVIS_DEVELOPMENT_PLAN.md` §4.

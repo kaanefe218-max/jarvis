@@ -8,6 +8,10 @@
 * Onay/kota: adım "onay" ya da "kota" durumunda iş parçacığını tutmadan bekler; onay/süre gelince kendiliğinden sürer.
 * Zaman aşımı, iptal, duraklat/devam, tümünü duraklat, ACİL DURDURMA. Bir görevin çökmesi motoru ya da JARVIS'i çökertmez.
 * Ağır işler düşük öncelikli iş parçacıklarında; Gemini Live ses iş parçacığıyla hiçbir kilit paylaşılmaz.
+* V9: her görev bir çalışma modu taşır (FAST/DEEP/MULTI/EVOLUTION, gerekçesiyle); ağır adımlar (video kodlama, dizi yapımı)
+  Resource Manager'dan (zeka.resources_ok) geçmeden başlamaz, yetersizse sıraya alınır (en çok RESOURCE_WAIT_S);
+  güvenlikle ilgili her olay ekle-yalnız zincirli denetim günlüğüne (denetim.Audit) yazılır; Self-Evolution günde
+  EVOLUTION_PER_DAY görevle sınırlıdır; JARVIS'in uyguladığı bir yama elle (onaylı) geri alınabilir (rollback).
 """
 from __future__ import annotations
 
@@ -23,7 +27,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
-from . import ajanlar, butce, gizli, guvenlik, kayit, olay, onarim, ortak, plan as planlib, yol
+from . import ajanlar, butce, denetim, gizli, guvenlik, kayit, olay, onarim, ortak, plan as planlib, yol, zeka
 from .ajanlar import Blocked, Cancelled, Ctx, NeedApproval, Soft
 from .butce import LimitReached
 
@@ -34,6 +38,7 @@ BAD = {"hata", "iptal", "atlandi", "reddedildi"}
 TASK_ACTIVE = {"kuyrukta", "calisiyor", "bekliyor"}
 TASK_DONE = {"tamamlandi", "basarisiz", "iptal"}
 KEEP_TASKS = 200
+RESOURCE_WAIT_S = 900          # ağır adım kaynak beklerken en fazla bu kadar sıraya alınır
 # Yalnız bu türler "kod hatası" sayılır ve kendini onarma kaydı açar; ağ/servis/zaman aşımı hataları onarım görevi AÇMAZ.
 CODE_ERRORS = (TypeError, AttributeError, KeyError, IndexError, ZeroDivisionError, NameError, UnboundLocalError,
                AssertionError)
@@ -82,6 +87,7 @@ class Step:
     approval_id: str = ""
     used_alt: bool = False
     note: str = ""
+    ready_since: float = 0.0       # kaynak bekleyen ağır adımın sıraya girdiği an
 
     def __post_init__(self) -> None:
         self.cancel = threading.Event()
@@ -114,6 +120,8 @@ class Task:
     note: str = ""
     progress: float = 0.0
     paused_reason: str = ""
+    v9: str = ""                   # FAST | DEEP | MULTI | EVOLUTION (zeka.select_mode)
+    v9_neden: str = ""
 
     def step(self, sid: str) -> Optional[Step]:
         for s in self.steps:
@@ -141,6 +149,7 @@ class Task:
 
     def brief(self) -> dict:
         return {"id": self.id, "title": self.title, "state": self.state, "mode": self.mode, "mode_ad": planlib.MODES.get(self.mode, self.mode),
+                "v9": self.v9, "v9_ad": zeka.LABEL.get(self.v9, self.v9), "v9_neden": self.v9_neden,
                 "kind": self.kind, "priority": self.priority, "origin": self.origin, "created": self.created,
                 "started": self.started, "ended": self.ended, "progress": round(self.progress, 3), "error": self.error,
                 "note": self.note, "paused_reason": self.paused_reason, "trace_id": self.trace_id,
@@ -155,6 +164,8 @@ class Engine:
     def __init__(self, path: Optional[Path] = None, start: bool = True, repo_root: Optional[Path] = None) -> None:
         self.path = Path(path or yol.db_path())
         self.bus = olay.Bus(self.path)
+        self.audit = denetim.Audit(self.path.parent / "denetim.jsonl")    # kapatma ayarı yok (güvenlik katmanı)
+        self.bus.subscribe(self.audit.on_event)
         self.db = sqlite3.connect(str(self.path), check_same_thread=False, timeout=10)
         self.db.row_factory = sqlite3.Row
         self.lock = threading.RLock()
@@ -174,7 +185,7 @@ class Engine:
         self.running: dict[tuple, object] = {}
         self.paused_all = False
         self.estopped = False
-        self.auto_repair = True
+        self.auto_repair = bool(butce.settings().get("oto_onarim", True))
         self.notify: Optional[Callable[[str], None]] = None
         self.clients = 0                                  # bağlı Sistem ekranı sayısı (sunucu günceller)
         self._stop = threading.Event()
@@ -321,9 +332,15 @@ class Engine:
             return {"ok": False, "mesaj": "Acil durdurma etkin; önce 'devam et' ile sistemi yeniden başlat."}
         pl = plan or planlib.build(goal, llm_pick=self._llm_pick)
         if pl.level == "basit" or not pl.steps:
-            return {"ok": False, "basit": True, "mesaj": pl.note or "Basit istek: ajan sistemi gerekmiyor."}
+            return {"ok": False, "basit": True, "mod": "FAST", "mesaj": pl.note or "Basit istek: ajan sistemi gerekmiyor."}
+        if "evrim" in (pl.kind or "").split("+"):
+            from . import evrim
+            if evrim.evolution_count_today(self) >= evrim.EVOLUTION_PER_DAY:
+                return {"ok": False, "mesaj": f"Bugün {evrim.EVOLUTION_PER_DAY} kendini geliştirme görevi çalıştı; sınır doldu "
+                                              "(sonsuz döngü koruması). Yarın tekrar denenebilir."}
         tid = "g-" + time.strftime("%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:4]
-        t = Task(tid, pl.title, goal, pl.kind, pl.mode, pl.level, max(1, min(5, int(priority))), origin, args=dict(pl.args))
+        t = Task(tid, pl.title, goal, pl.kind, pl.mode, pl.level, max(1, min(5, int(priority))), origin, args=dict(pl.args),
+                 v9=getattr(pl, "v9", "") or "", v9_neden=getattr(pl, "v9_neden", "") or "")
         audit = Step("guvenlik", "plan_denetimi", "a19", "Plan güvenlik denetimi", max_attempts=1, timeout_s=15)
         t.steps.append(audit)
         for sp in pl.steps:
@@ -336,11 +353,13 @@ class Engine:
             self.tasks[t.id] = t
             self._save(t)
         self._emit("task.created", t, agent_id=kayit.CORE, status="kuyrukta",
-                   payload_summary=f"{t.title} — {planlib.MODES.get(t.mode, t.mode)}, {len(t.steps)} adım, "
-                                   f"{len({s.agent for s in t.steps})} ajan")
+                   payload_summary=f"{t.title} — {zeka.LABEL.get(t.v9, t.v9)} ({planlib.MODES.get(t.mode, t.mode)}), "
+                                   f"{len(t.steps)} adım, {len({s.agent for s in t.steps})} ajan",
+                   resource_usage={"v9": t.v9, "v9_neden": t.v9_neden})
         with self.cv:
             self.cv.notify_all()
         return {"ok": True, "task_id": t.id, "baslik": t.title, "mod": planlib.MODES.get(t.mode, t.mode),
+                "v9": t.v9, "v9_ad": zeka.LABEL.get(t.v9, t.v9), "v9_neden": t.v9_neden,
                 "adimlar": [f"{s.title} → {kayit.AGENTS[s.agent].ad}" for s in t.steps]}
 
     def submit_repair(self, incident_id: str) -> Optional[str]:
@@ -377,6 +396,17 @@ class Engine:
                 self._advance(t, now)
                 if not self.paused_all:
                     for s in t.steps:
+                        if s.state == "hazir" and ajanlar.ACTIONS.get(s.action) is not None and ajanlar.ACTIONS[s.action].heavy:
+                            ok, why = zeka.resources_ok(True)
+                            if not ok:                               # Resource Manager: ağır adım sıraya alınır
+                                s.ready_since = s.ready_since or now
+                                if now - s.ready_since > RESOURCE_WAIT_S:
+                                    self._fail(t, s, f"Kaynak yetersiz ({why}); {RESOURCE_WAIT_S // 60} dk beklendi", retry=False)
+                                elif s.note != f"Kaynak bekleniyor: {why}":
+                                    s.note = f"Kaynak bekleniyor: {why}"
+                                    self._emit("task.waiting", t, s, status="kaynak", payload_summary=f"{s.title}: {why}")
+                                continue
+                            s.ready_since = 0.0
                         if s.state == "hazir" and busy < limit and self._running_of(s.agent) < kayit.AGENTS[s.agent].paralel:
                             s.state = "calisiyor"
                             s.started = now
@@ -741,6 +771,23 @@ class Engine:
             self.bus.emit("system.resumed", agent_id=kayit.CORE, status="hazir", payload_summary="Acil durdurma kaldırıldı")
         return self.resume() if not was else "Acil durdurma kaldırıldı; yeni görev kabul ediliyor."
 
+    def rollback(self, incident_id: str = "", by: str = "") -> str:
+        """JARVIS'in kendi uyguladığı (aktarılan) yamayı ana çalışma ağacından geri alır. Yalnız kullanıcı kararıyla çağrılır
+        (Sistem ekranı ya da sesli onay); entegrasyon testi başarısızsa geri alma ayrıca otomatiktir (onarim.entegrasyon_testi)."""
+        if by not in ("arayuz", "ses"):
+            return "Geri alma yalnız kullanıcı kararıyla (Sistem ekranı ya da sesli onay) yapılır."
+        from . import evrim
+        cands = [i for i in self.incidents.listing(50) if i.get("state") in ("aktarildi", "dogrulandi")]
+        inc = next((i for i in cands if i["id"] == incident_id), None) if incident_id else (cands[0] if cands else None)
+        if inc is None:
+            return "Geri alınacak (JARVIS'in uyguladığı) bir düzeltme yok."
+        pf = yol.data_dir() / "onarim" / f"{inc['id']}.patch"
+        ok, msg = evrim.rollback(pf, self.repo_root)
+        self.incidents.update(inc["id"], state="geri_alindi" if ok else inc["state"])
+        self.audit.append("kod.geri_alma", f"{inc['id']} ({inc['signature']}): {msg}", status="tamam" if ok else "olmadi",
+                          agent_id="a18")
+        return msg
+
     def decide(self, approval_id: str, yes: bool, by: str) -> str:
         res = self.approvals.decide(approval_id, yes, by)
         with self.cv:
@@ -816,6 +863,8 @@ class Engine:
         out["arac_gecikme_ornek"] = len(ds)
         u = self.budget.usage()
         out["butce"] = u
+        out["v9"] = {"bilesenler": zeka.components_check(), "uyarilar": zeka.warnings(self), "api_ag": _api_summary(),
+                     "denetim": self.audit.verify()}
         out["bilesenler"] = {
             "zamanlayici": bool(self._thread and self._thread.is_alive()),
             "olay_veritabani": True,
@@ -899,5 +948,15 @@ class Engine:
             "mod": "gercek",
             "duraklatildi": self.paused_all, "acil": self.estopped,
             "hafiza": {"istatistik": self.memory.stats()},
+            "v9": {"modlar": zeka.LABEL, "uyarilar": zeka.warnings(self), "api_ag": _api_summary(),
+                   "denetim_son": self.audit.recent(5)},
             "zaman": now,
         }
+
+
+def _api_summary() -> dict:
+    try:
+        import api_ag
+        return api_ag.summary()
+    except Exception:  # noqa: BLE001
+        return {}
