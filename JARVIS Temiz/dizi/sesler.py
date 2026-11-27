@@ -77,7 +77,7 @@ def tts_ready() -> bool:
 def speak(text: str, voice: str, speed: float, emotion: str, cache: Path) -> np.ndarray:
     """Tek replik → 48 kHz mono numpy. Önbellek: metin+ses+hız özeti."""
     sp = round(max(0.75, min(1.25, speed * EMO_SPEED.get(emotion, 1.0))), 3)
-    key = hashlib.sha1(f"{voice}|{sp}|{text}".encode()).hexdigest()[:16]
+    key = hashlib.sha1(f"{TTS_VERSION}|{voice}|{sp}|{text}".encode()).hexdigest()[:16]
     f = cache / f"tts_{key}.wav"
     if f.exists():
         return read_wav(f)
@@ -85,22 +85,56 @@ def speak(text: str, voice: str, speed: float, emotion: str, cache: Path) -> np.
     v = voice if voice in k.get_voices() else "am_michael"
     samples, sr = k.create(text, voice=v, speed=sp, lang="en-us")
     a = resample(np.asarray(samples, dtype=np.float32), int(sr), SR)
-    a = trim(a)
-    peak = float(np.max(np.abs(a))) if len(a) else 0.0
-    if peak > 0:
-        a = a / peak * 0.85
+    a = level(fade(trim(a)))
     write_wav(f, a)
     return a
 
 
-def trim(a: np.ndarray, thr: float = 0.012) -> np.ndarray:
+TTS_VERSION = 2          # trim/seviye/yumuşak kenar değişince önbellek yenilensin
+TARGET_RMS = 0.11        # konuşulan kısmın ortalama yüksekliği: replikler arası seviye zıplamasın
+
+
+def trim(a: np.ndarray, rel: float = 0.04) -> np.ndarray:
+    """Baş/son sessizliği at; eşik replik tepesine göre (sabit eşik kısık sesli replikte ilk heceyi/nefesi kesiyordu).
+    Başta 50 ms, sonda 110 ms pay bırakılır: hece sönümü kesilmez, cümle doğal biter."""
     if len(a) == 0:
         return a
-    idx = np.where(np.abs(a) > thr)[0]
-    if len(idx) == 0:
+    peak = float(np.max(np.abs(a)))
+    if peak <= 0:
         return a
-    s, e = max(0, idx[0] - int(0.03 * SR)), min(len(a), idx[-1] + int(0.06 * SR))
+    idx = np.where(np.abs(a) > peak * rel)[0]
+    s, e = max(0, idx[0] - int(0.05 * SR)), min(len(a), idx[-1] + int(0.11 * SR))
     return a[s:e]
+
+
+def fade(a: np.ndarray, fin: float = 0.012, fout: float = 0.04) -> np.ndarray:
+    """Kenarlarda yumuşak giriş/çıkış: kesim tıkı olmasın."""
+    a = np.array(a, dtype=np.float32)
+    n_in, n_out = min(len(a) // 2, int(fin * SR)), min(len(a) // 2, int(fout * SR))
+    if n_in > 0:
+        a[:n_in] *= np.linspace(0, 1, n_in, dtype=np.float32)
+    if n_out > 0:
+        a[-n_out:] *= np.linspace(1, 0, n_out, dtype=np.float32) ** 1.5
+    return a
+
+
+def level(a: np.ndarray) -> np.ndarray:
+    """Konuşan kısmın RMS'ini hedefe getir (tepe normalizasyonu yerine); tepe 0,95'i geçerse yumuşak sınırla."""
+    if len(a) == 0:
+        return a
+    hop = SR // 50
+    fr = a[: len(a) // hop * hop].reshape(-1, hop) if len(a) >= hop else a[None, :]
+    r = np.sqrt(np.mean(fr ** 2, axis=1))
+    act = r[r > max(1e-5, float(r.max()) * 0.15)]
+    rms = float(np.sqrt(np.mean(act ** 2))) if len(act) else 0.0
+    if rms <= 0:
+        return a
+    y = a * (TARGET_RMS / rms)
+    pk = float(np.max(np.abs(y)))
+    if pk > 0.7:        # yalnız 0,7 üstü yumuşakça sıkışır (en çok 0,95); altındaki ses aynen kalır
+        m = np.abs(y)
+        y = np.where(m > 0.7, np.sign(y) * (0.7 + 0.25 * np.tanh((m - 0.7) / 0.25)), y)
+    return y.astype(np.float32)
 
 
 def _biquad_bp(x: np.ndarray, lo: float, hi: float) -> np.ndarray:

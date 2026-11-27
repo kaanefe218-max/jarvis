@@ -287,6 +287,47 @@ class SesMotoru(unittest.TestCase):
         self.assertEqual(len(r), 4800)
 
 
+class KonusmaAkiciligi(unittest.TestCase):
+    """Kullanıcı geri bildirimi (2026-11-27): "konuşma biraz daha akıcı olsun"."""
+
+    def test_replik_arasi_bosluk_dogal(self):
+        a = {"speaker": "x", "text": "Where were you?", "emotion": "neutral"}
+        self.assertLess(render.turn_gap(a, {"speaker": "y", "text": "Out."}), 0.25)          # soruya hızlı cevap
+        same = render.turn_gap({"speaker": "x", "text": "Wait.", "emotion": "neutral"}, {"speaker": "x", "text": "Listen."})
+        self.assertLess(same, 0.22)                                                            # aynı kişi: nefes
+        cut = render.turn_gap({"speaker": "x", "text": "I never—"}, {"speaker": "y", "text": "Stop."})
+        self.assertLess(cut, 0.1)                                                              # sözü kesildi
+        sad = render.turn_gap({"speaker": "x", "text": "He is gone.", "emotion": "sad"}, {"speaker": "y", "text": "No."})
+        self.assertGreater(sad, 0.3)                                                           # hüzünden sonra sus
+        for g in (same, cut, sad):
+            self.assertLess(g, 0.6)
+
+    def test_konusma_ortasinda_olu_saniye_yok(self):
+        script = {"scenes": [{"location": "l", "purpose": "hook", "tension": 6, "music": "uneasy", "sfx": [],
+                              "shots": [{"type": "wide"}, {"type": "close_up"}, {"type": "close_up"}],
+                              "lines": [{"speaker": "narrator", "text": "one two three four", "shot": 1},
+                                        {"speaker": "narrator", "text": "five six seven eight", "shot": 2}]}]}
+        with mock.patch.object(sesler, "tts_ready", return_value=False):
+            beats, _t, _s = render.build_timeline({"characters": []}, script, Path(tempfile.gettempdir()))
+        lines = [ln for bt in beats for ln in bt.lines]
+        self.assertLess(lines[1].start - lines[0].end, 0.3)
+        # atlanan geniş çekim sessiz ara olmaz; ikinci replik onun üzerinde söylenir (görüntü değişir, ses durmaz)
+        holder = [bt for bt in beats if lines[1] in bt.lines][0]
+        self.assertEqual(holder.shot, 0)
+        self.assertLess(holder.start, 4.0)
+
+    def test_replik_seviyesi_esit_ve_yumusak_kenar(self):
+        t = np.arange(sesler.SR) / sesler.SR
+        quiet = (0.05 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+        loud = (0.6 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+        rq = float(np.sqrt(np.mean(sesler.level(quiet) ** 2)))
+        rl = float(np.sqrt(np.mean(sesler.level(loud) ** 2)))
+        self.assertAlmostEqual(rq, rl, delta=0.01)
+        f = sesler.fade(loud)
+        self.assertLess(abs(float(f[0])), 1e-3)
+        self.assertLess(abs(float(f[-1])), 1e-3)
+
+
 class UctanUcaRender(unittest.TestCase):
     """Mini çözünürlükte (360x640) yedek pilotun gerçek render'ı: sessiz TTS, FFmpeg, kalite raporu, önbellek."""
 

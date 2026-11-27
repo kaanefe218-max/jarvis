@@ -29,7 +29,7 @@ from . import kukla, mekan, sesler
 log = logging.getLogger("jarvis.dizi.render")
 
 FPS = 24
-VERSION = 4                       # çizim kodu değişince önbelleği geçersiz kılar
+VERSION = 5                       # çizim kodu değişince önbelleği geçersiz kılar
 CHAR_H = 0.5                      # tam boy karakterin kare yüksekliğine oranı (zoom 1)
 PX_CAP = 230                      # kukla en çok bu px/baş ile çizilir; daha büyük çekimde yumuşak büyütülür
 SHOT = {"wide": (1.0, "body"), "medium": (1.75, "chest"), "close": (2.7, "face"), "extreme_close": (4.2, "eyes"),
@@ -62,6 +62,30 @@ class Beat:
 
 
 # ---------------------------------------------------------------- zaman çizelgesi + ses
+SLOW_EMOTIONS = ("sad", "worried", "suspicious")
+GROUP_SHOTS = ("wide", "two_shot", "medium", "high_angle", "low_angle")   # konuşan kişi de kadrajda
+
+
+def turn_gap(prev: dict, ln: dict, tension: int = 5) -> float:
+    """İki replik arası doğal boşluk (sn). Eskiden her replikten sonra sabit 0,32 sn vardı: konuşma metronom gibi akıyordu.
+    Gerçek sohbette cevap hızlı gelir (≈0,2 sn), aynı kişi devam ederken yalnız nefes payı kalır, sözü kesilen cümleye cevap
+    hemen gelir, hüzünlü/şüpheli cümleden sonra biraz susulur, gerilim yükseldikçe tempo sıklaşır."""
+    pt = str(prev.get("text", "")).rstrip()
+    if pt.endswith(("—", "--", "-")):
+        g = 0.04                                   # sözü kesildi
+    elif prev.get("speaker") == ln.get("speaker"):
+        g = 0.16                                   # aynı kişi devam ediyor: nefes
+    elif pt.endswith("?"):
+        g = 0.17                                   # soruya cevap
+    else:
+        g = 0.22
+    if pt.endswith("...") or prev.get("emotion") in SLOW_EMOTIONS:
+        g += 0.22
+    g -= max(0, tension - 6) * 0.015               # gerilim yüksekse tempo sıklaşır
+    j = (int(hashlib.sha1(str(ln.get("text", "")).encode()).hexdigest()[:4], 16) / 65535 - 0.5) * 0.08
+    return round(max(0.03, g + j), 3)
+
+
 def build_timeline(b: dict, script: dict, cache: Path, progress: Optional[Callable] = None) -> tuple[list[Beat], float, list]:
     beats: list[Beat] = []
     t = 0.25
@@ -81,15 +105,29 @@ def build_timeline(b: dict, script: dict, cache: Path, progress: Optional[Callab
             cur = Beat(si, shot_i, t, t, first_in_scene=(cur is None and not any(x.scene == si for x in beats)))
             used.add(shot_i)
 
+        prev = None
         for ln in sc["lines"]:
             sh = int(ln.get("shot", 0))
+            cut = False
+            host = None        # konuşma sürerken atlanan çekim: replik onun ÜZERİNDE söylenir (ses durmaz, görüntü değişir)
             for skipped in range(len(sc["shots"])):
                 if si == 0 and not beats and cur is None:
                     break           # kanca: ilk söz hemen başlar, sessiz açılış çekimi sözü geciktirmez
                 if skipped < sh and skipped not in used:
-                    open_beat(skipped)
-                    t += 1.3 if sc["shots"][skipped]["type"] in ("insert", "wide") else 1.0
-            if cur is None or cur.shot != sh:
+                    kind = sc["shots"][skipped]["type"]
+                    if prev is None:   # sahne başı kuruluş çekimi
+                        open_beat(skipped)
+                        t += 1.1 if kind in ("insert", "wide") else 0.85
+                        cut = True
+                    elif host is None and (kind in GROUP_SHOTS or kind == "insert" or (kind == "extreme_close" and (
+                            sc["shots"][skipped].get("prop") or sc["shots"][skipped].get("text")))):
+                        host = skipped   # grup çekimi ya da hikâye nesnesi: replik onun üstünde (dış ses) söylenir
+                    # diğerleri (başka kişinin yakın planı vb.) konuşmayı durdurmaz: sahne sonunda gösterilir
+            if prev is not None:
+                t += 0.05 if cut else turn_gap(prev, ln, int(sc.get("tension", 5)))
+            if host is not None:
+                open_beat(host)
+            elif cur is None or cur.shot != sh:
                 open_beat(sh)
             c = B.char(b, ln["speaker"]) if ln["speaker"] != "narrator" else None
             voice = c["voice"]["id"] if c else "bm_fable"
@@ -104,14 +142,17 @@ def build_timeline(b: dict, script: dict, cache: Path, progress: Optional[Callab
             dur = len(a) / sesler.SR
             cur.lines.append(Line(ln["speaker"], ln["text"], ln.get("emotion", "neutral"), ln.get("action", "talk"), ln.get("via", ""),
                                   t, t + dur, a, m, w))
-            t += dur + 0.32
+            t += dur
+            prev = ln
             done += 1
             if progress:
                 progress(f"seslendirme {done}/{nlines}", 100 * done / nlines)
+        if prev is not None:
+            t += 0.3           # son replikten sonra kısa nefes (sahne sonu)
         for k in range(len(sc["shots"])):
             if k not in used:
                 open_beat(k)
-                t += 1.4 if sc["purpose"] == "cliffhanger" else 1.1
+                t += 1.2 if sc["purpose"] == "cliffhanger" else 0.6
         if cur is None:
             open_beat(0)
             t += 1.2
