@@ -325,11 +325,17 @@ class SesliPanelAraclari(unittest.TestCase):
             self.assertEqual(got, ["Cevap metni [1]."])
             done.clear()
             got.clear()
-            rep = {"markdown": "x", "sources": [1, 2, 3], "path": "p", "model": "m"}
+            # CORE REBUILD: mesaj ancak dosya diskte dogrulanirsa "hazir" der ve gercek dosya adini tasir
+            rp = os.path.join(_TD, "rapor_rtx.md")
+            with open(rp, "w", encoding="utf-8") as f:
+                f.write("# RTX\n" + "bulgu " * 60)
+            rep = {"markdown": "x", "sources": [{"title": f"K{i}", "uri": f"https://k{i}.example"} for i in range(3)],
+                   "path": rp, "model": "m"}
             with mock.patch.object(arastirma, "report", return_value=rep):
                 self.assertIn("Raporu", self.pa.research_start("rtx 4060", report=True))
                 self.assertTrue(done.wait(5))
-            self.assertIn("3 kaynak", got[0])
+            self.assertIn("3 gerçek web kaynağı", got[0])
+            self.assertIn("rapor_rtx.md", got[0])
             done.clear()
             got.clear()
             with mock.patch.object(arastirma, "search", side_effect=TimeoutError("timed out")):

@@ -172,3 +172,15 @@ Otomatik testler düğmelerin doğru fonksiyonu çağırdığını doğruladı; 
 - [ ] Simülasyon düğmesi: kehribar SİMÜLASYON rozeti; Gerçek moda dönünce sahte hareket kalmaz.
 - [ ] Kalite "düşük" ve "2D çizim" seçeneklerinde akıcılık; Görev Yöneticisi'nde Edge GPU kullanımı boştayken ≈0 olmalı.
 - Geri dönüş: `git checkout geri-donus-neural-v9-oncesi` ya da `ayarlar.json`'a dokunmadan yalnız `neural` klasörünün adını değiştir (Sistem düğmesi "açılamadı" der, JARVIS çalışır).
+
+## 7. CORE REBUILD (2026-11-27) — gerçek mikrofon/hoparlörle
+Sentetik sesle gerçek Gemini Live'da geçti; gerçek ses/oda/hoparlörle denenmedi.
+- [ ] "Merhaba JARVIS" / "naber" / "sesimi duyuyor musun": hiçbir araç çalışmamalı (log'da `niyet: selam` satırı; araç satırı yok).
+- [ ] Bir bilgi söyle ("kod kelimem mor penguen"), 5-10 dk başka şeyler konuş, sonra sor: hatırlamalı.
+- [ ] "X hakkında rapor hazırla" → bitince JARVIS dosya ADINI ve klasörü söylemeli; "raporu aç ve özetle" → yeni araştırma BAŞLATMADAN `job_history` ile açıp gerçek içerikten özetlemeli.
+- [ ] JARVIS'i kapat-aç → "dünkü rapor nerede?" → dosya adını söylemeli.
+- [ ] "Masaüstünde Deneme Klasörü aç, içine not.txt yaz, sonra oku ve yolunu söyle" → söylenen yol gerçek olmalı; sonra klasörü kendin sil.
+- [ ] "car restoration asmr nişinde 3 rakip kanalın son videolarının izlenmesi" → rakamlar `Masaüstü\JARVIS Araştırma\...Rakip kanallar...md` ile aynı olmalı.
+- [ ] Uzun cümleyi duraklayarak söyle: JARVIS cümle ortasında atılıyor mu? (#35)
+- [ ] Görev sürerken (rakip analizi) JARVIS'i Görev Yöneticisi'nden kapat → açınca "nerede kalmıştık" → işin yarıda kaldığını söylemeli, kendiliğinden tekrar başlatmamalı.
+- Geri dönüş: `git checkout geri-donus-core-rebuild-oncesi -- "JARVIS Temiz"`.

@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import re
 import threading
+from pathlib import Path
 from typing import Callable, Optional
 
 log = logging.getLogger("jarvis.panel_arac")
@@ -78,18 +79,34 @@ def research_start(query: str = "", report: bool = False, **_) -> str:
     if len(query) < 3:
         return "Ne hakkında araştırayım? Konuyu söyle."
 
+    import isdefteri
+    jid = isdefteri.start("rapor" if report else "arastirma", query)
+
     def work() -> None:
         try:
             import arastirma
             if report:
                 res = arastirma.report(query)
-                msg = f"{query} raporu hazır; Masaüstündeki JARVIS Araştırma klasöründe. {len(res['sources'])} kaynak kullandım."
+                srcs = [{"title": s.get("title", ""), "url": s.get("uri", "")} for s in res.get("sources") or []
+                        if isinstance(s, dict)]
+                v = isdefteri.finish(jid, [res.get("path") or ""], srcs, summary=f"{len(srcs)} kaynaklı rapor",
+                                     min_bytes=200)
+                if v["ok"]:     # mesaj GERCEK dosya adini/yolunu ve dogrulanmis kaynak sayisini tasir
+                    p = res["path"]
+                    msg = (f"{query} raporu hazır ve diskte doğrulandı (iş #{jid}). Dosya: {Path(p).name}, "
+                           f"klasör: {Path(p).parent}. {len(srcs)} gerçek web kaynağı kullandım.")
+                else:
+                    msg = f"Rapor yazılamadı ya da doğrulanamadı (iş #{jid}): {v['why']}. Kaydettim deme."
             else:
                 res = arastirma.search(query)
+                srcs = [{"title": s.get("title", ""), "url": s.get("uri", "")} for s in res.get("sources") or []
+                        if isinstance(s, dict)]
+                isdefteri.finish(jid, [], srcs, summary=str(res.get("answer") or "")[:500], need_artifact=False)
                 msg = res["answer"]
         except Exception as exc:  # noqa: BLE001
             from panel.kit import friendly_error
             msg = f"Araştırma yapılamadı: {friendly_error(exc)}"
+            isdefteri.fail(jid, msg)
         log.info("arastirma bitti: %s", msg[:120])
         try:
             from studio.pipeline import STUDIO
@@ -99,8 +116,9 @@ def research_start(query: str = "", report: bool = False, **_) -> str:
             pass
 
     threading.Thread(target=work, daemon=True, name="arastirma-sesli").start()
-    return ("Raporu hazırlamaya başladım; bitince haber veririm." if report else
-            "Araştırıyorum; bitince sonucu söylerim.")
+    tag = f" (iş #{jid}; henüz BİTMEDİ, bitti deme)" if jid else ""
+    return ("Raporu hazırlamaya başladım; bitince haber veririm." + tag if report else
+            "Araştırıyorum; bitince sonucu söylerim." + tag)
 
 
 DECLARATIONS = [

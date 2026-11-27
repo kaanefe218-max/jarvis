@@ -226,7 +226,7 @@ class Ajan:
                     except Exception:  # noqa: BLE001
                         pass
                     st.state, st.result = "skipped", "Bu adım onay gerektiriyor; otonom görevde atlandı."
-                elif res.startswith(("İşlem sırasında hata", "Bu araç verilen bilgilerle çalışmadı", "Böyle bir araç yok")):
+                elif res.startswith(("BAŞARISIZ", "İşlem sırasında hata", "Bu araç verilen bilgilerle çalışmadı", "Böyle bir araç yok")):
                     st.state, st.result = "error", res[:MAX_RESULT]
                 else:
                     st.state, st.result = "done", res[:MAX_RESULT]

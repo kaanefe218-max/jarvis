@@ -29,7 +29,7 @@ log = logging.getLogger("jarvis.neural.kopru")
 
 # Gemini Live aracı → işi yapan ajan (yetenek sahibi). Listede olmayan araçlar: JARVIS Core doğrudan.
 TOOL_AGENT = {
-    "web_lookup": "a01", "research_start": "a01", "get_news": "a02", "viral_analyze": "a02",
+    "web_lookup": "a01", "research_start": "a01", "rakip_kanal": "a01", "job_history": "a22", "get_news": "a02", "viral_analyze": "a02",
     "get_rates": "a10", "get_stock": "a10", "get_gold": "a10", "crypto_lookup": "a11",
     "daily_brief": "a20", "set_reminder": "a20", "list_reminders": "a20",
     "kanal_uret": "a05", "make_reels": "a05", "reels_status": "a05", "reels_cancel": "a05", "reels_open_folder": "a05",

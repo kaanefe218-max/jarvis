@@ -36,3 +36,7 @@
 | 32 | OpenAlex anahtarsız kullanımda IP başına paylaşılan küçük günlük bütçe | Sınır | Yönlendiricide son sırada; arXiv → Crossref önce |
 | 33 | V9 sesli araçlar (gelişim/uyarı/apiler/geri al) gerçek mikrofonla denenmedi; sentetik sesle gerçek Gemini Live denemesi yapıldı | Doğrulanmadı | `tests/canli_v9_ses.py` |
 | 34 | Gemini Live, "ajan ekibinle ... araştır" isteğinde 5 denemenin 2'sinde `neural_gorev` yerine eski `research_start` aracını seçti (rapor yine kaynaklı, ama ajan ekibi kullanılmadı) | Açık | `research_start` açıklamasına yönlendirme eklendi; kesin çözüm iki aracı tek araçta birleştirmek ya da research_start'ı ajan motoruna yönlendirmek (ayrı iş) |
+| 35 | Sunucu VAD'ı uzun cümleyi ortadan bölebiliyor (model yarım cümleye araç çağırabiliyor; canlı testte "...YouTube Shorts" + "Tamam.") | Açık | VAD `live_config` içinde (korunan ses kodu); önce gerçek mikrofonla ölçülmeli (EVDE §7) |
+| 36 | "Üç fikir say, sen karar ver" denince model seçip üretimi de (`kanal_uret`) kendiliğinden başlatabiliyor (canlı test, araç testte çalıştırılmadı) | Açık | İş yerel taslak üretir, yayın onaylı; istenirse "üretime başlamadan önce sor" kuralı eklenebilir |
+| 37 | Bağlam sıkıştırma 16k iken JARVIS her turda konuşmayı unutuyordu (önek ≈15 bin token) | **Çözüldü (CORE REBUILD)** | 48k/32k; araç eklerken `BaglamPenceresi` testi korur |
+| 38 | "Raporu kaydettim" sonrası "kayıt yok" | **Çözüldü** | Rapor gerçekti; iş defteri + gerçek yol bildirimi + dosya aracı onarıldı |

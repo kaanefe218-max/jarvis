@@ -79,7 +79,7 @@ Kullanıcıyla Türkçe konuş, adımları basit tut, her seferinde **tek özell
 - Bu modelde bilinen Google tarafı sorun: konuşma ortasında **1007 "CONTENT_TYPE_AUDIO is not supported"**
   ile kapanma ve uzun oturumda gecikme artışı. Çözüm kodda var: aynı modelle yeniden bağlan (resumption handle ile),
   90 sn içinde tekrar ederse geçmişi sıfırla. **Bu hatayı "model desteklemiyor" diye yorumlayıp model değiştirme.**
-- Geçmiş şişmesin diye `context_window_compression` trigger 16k / target 8k, `thinking_budget=0`,
+- Bağlam sıkıştırma `context_window_compression` trigger **48k / target 32k** (eski 16k/8k önek ≈15 bin token olduğu için konuşmayı sürekli budatıyordu; bkz. CORE REBUILD), `thinking_budget=0`,
   JARVIS konuşurken susturulan mikrofon parçaları **hiç gönderilmiyor** (sessizlik de token harcar).
 - Sunucu VAD: `START_SENSITIVITY_LOW` (HIGH gürültüyü konuşma sanıyordu: "ə", "1000" gibi transkriptler),
   `END_SENSITIVITY_LOW`, `silence_duration_ms=800`.
@@ -404,6 +404,17 @@ Kullanıcı şartnamesi: "Tek sesli komutla özgün animasyon dizisi üreten yap
 | `ui.py` | Pencere: projeler, yeni dizi, canlı üretim (aşama, çalışan uzman, geçmiş), sekmeler Bölümler / Karakterler (portre) / Senaryo (JSON düzenle + doğrula) / Storyboard / Önizleme / Zaman çizelgesi / Kalite / YouTube / Stratejiler / Ekip |
 **Konuşma akıcılığı (2026-11-27, kullanıcı: "konuşma biraz daha akıcı olsun"):** replik arası sabit 0,32 sn yerine `render.turn_gap` (soruya cevap ≈0,17, aynı kişi ≈0,16, sözü kesilen ≈0,04, hüzün/şüphe sonrası +0,22, gerilim yüksekse sıklaşır); konuşma sürerken atlanan çekim artık 1-1,3 sn SESSİZ ara değil: grup/nesne çekimi sonraki repliğin altında gösterilir (`GROUP_SHOTS`), diğerleri sahne sonuna; Kokoro replikleri tepe yerine RMS'e göre eşitlenir (`sesler.level`, yumuşak sınırlayıcı), göreli eşikle kırpılır, kenarlar yumuşak (`fade`; `TTS_VERSION` önbelleği yeniler). Pilotta replik arası ölü boşluklar 1,3-1,8 → 0,1-0,5 sn, ilk kesim 2,5 sn, tahmini 9,7. Testler `KonusmaAkiciligi`.
 Çıktı: `%USERPROFILE%\Videos\JARVIS Diziler\<dizi>\` (bible.json, prompt_istatistik.json üstte; `bolumler\BNN\` senaryo, denetim, storyboard.png, bolum.mp4, render.json, kalite.json, yayin.json, kapak.png, analiz.json; `onbellek\`). Ortam: `JARVIS_DIZI_DIR`, `JARVIS_DIZI_NO_OPEN`. Testler `tests/test_dizi.py` (36). Bilinen sınırlar: fonem tabanlı dudak senkronu yok, Kokoro'da duygu tonu yok, görüntü difüzyon kalitesinde değil (2D cut-out), ücretsiz Gemini'de flash modeller sık 429/503 → senaryo çoğunlukla flash-lite ile yazılıyor.
+
+## CORE REBUILD — temel güvenilirlik (2026-11-27; etiket `geri-donus-core-rebuild-oncesi` = 877521d; rapor `JARVIS_CORE_REBUILD_RAPORU.md`)
+Yeni özellik değil; canlı testteki "unutuyor / selamda iş başlatıyor / raporu kaydettim dedi sonra yok dedi" belirtilerinin GERÇEK nedenleri düzeltildi. Ses kodu (hash) DEĞİŞMEDİ.
+- **Bağlam (en önemli bulgu, ölçüldü):** sistem talimatı + ~110 araç tanımı ≈15 bin token; eski `context_trigger_tokens` 16000 konuşmayı her turda budayıp kuralları da zayıflatıyordu (16k'da kod kelime 0/3, kendiliğinden `make_reels`, İngilizce cevap). `DEFAULTS` artık 48000/32000 (`tests/canli_baglam_olcum.py`: 2/2 hatırladı, ilk ses 1,0-1,8 sn). Araç eklerken önek büyür: `test_core_rebuild.BaglamPenceresi` hedefin ≥12 bin altında kalmasını ister.
+- **`isdefteri.py`** (bellek.db `jobs`): her uzun iş kimlik/durum geçmişi/gerçek yol/URL/hata; `finish()` çıktıyı diskten doğrular (yoksa "başarısız"); yeniden başlatmada açık işler "yarida_kaldi", kendiliğinden tekrar çalışmaz; `prompt_text()` son 5 iş → sistem talimatı; araç `job_history` (list/last/find/read/open); `attach()` Reels/Studio/Dizi bitişlerini gözlemciyle yazar.
+- `panel_arac.research_start` bildirimi gerçek dosya adı/klasör/kaynak sayısı/iş no taşır; doğrulanmazsa "kaydettim deme". `Core.say_text`: oturum yokken 2 dk bekletir; metin "SİSTEM BİLDİRİMİ (kullanıcı söylemedi)".
+- `pc_files`: `_resolve_target` (Masaüstü/X, bulanık ad, tam yol), `read`, `recent`, ada göre açma, `list_dir` numaralı + en yeni önce, oluşturma cevabı tam yol + geri okuma; tam yollu ad doğru klasöre (eskiden masaüstüne "CUsers...txt").
+- **`rakip.py`** `rakip_kanal`: YouTube rakip kanalları yt-dlp ile gerçek veri (abone, son video, tarih, izlenme), okunamayan "erişilemedi", rapor + iş defteri.
+- **`niyet.py`**: canlı yolda son söz yalnız selamsa iş araçları çalışmaz (`GREET_OK` hariç); niyet günlüğe. `araclar.LIVE` (Core.run True yapar): niyet kapısı + döngü koruması (aynı çağrı 60 sn'de 3 kez aynı sonuç → 4. çalışmaz) YALNIZ canlı yolda.
+- `router.dispatch` hataları "BAŞARISIZ (işlem yapılmadı…)" ile başlar (`ajan.py` tanır). `jarvis.DURUSTLUK_KURALI` (REELS_RULE hâlâ en sonda).
+- Testler `tests/test_core_rebuild.py`; canlı (elle) `tests/canli_core_senaryo.py` (gerçek araçlar, geçici hafıza; masaüstü testi kendi kalıntısını siler), `tests/canli_baglam_olcum.py [trigger]`.
 
 ## Eski projeler (dokunma, sadece referans)
 `..\JARVIS V3 gelistirme` (Alp Ünlü'nün V3'ü + 18 özellik; tkinter, Gemini Live, `actions/` modülleri; bu

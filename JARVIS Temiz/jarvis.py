@@ -80,7 +80,11 @@ DEFAULTS = {"ui_theme": "sade",     # "sade" (JARVIS-Ana-Ekran tasarimi: cekirde
                                         # "v3": ham mikrofon seviyesi esigi (yanki arttikca JARVIS kendini keser; onerilmez)
             "barge_in_level": 2800,     # V3 ile ayni esik
             "barge_in_chunks": 5,       # ardisik kac parca esigin ustunde olmali (~0.3 sn)
-            "full_duplex": False}       # tam cift yonlu (esik 350, yanki kacirir); varsayilan kapali
+            "full_duplex": False,       # tam cift yonlu (esik 350, yanki kacirir); varsayilan kapali
+            # Baglam penceresi (CORE REBUILD 2026-11-27, OLCULDU): sistem talimati + ~110 arac tanimi tek basina ~15 bin token.
+            # Eski 16k esik, konusmayi her turda birkac yuz tokene budiyordu -> JARVIS 1 dk once soylenen bilgiyi ve kendi
+            # cevabini unutuyordu (tests/canli_baglam_olcum.py: 16k'da 0/2, 40k'da hatirladi; ilk ses gecikmesi degismedi).
+            "context_trigger_tokens": 48000, "context_target_tokens": 32000}
 DUPLEX_GATE = 350   # bu seviyenin altindaki mikrofon sesi (yankinin kalintisi) konusurken gonderilmez
 
 SYSTEM_PROMPT = (
@@ -170,6 +174,18 @@ YAYIN_KURALI = (" YAYIN KURALI: Hazir video icin yalniz yt_yayin kullan (yt_yukl
                 "'Al bu videoyu direkt/hemen paylas' -> direct (tekrar sorma). 'Otomatik yayini ac/kapat' -> auto_on/auto_off. Baslik/aciklama/kapak degisikligi -> edit. "
                 "Rutin tercihler (baslik, etiket, kapak) icin onay isteme. Yayinlandi demeyi yalniz arac dogruladiysa soyle; 'isleniyor' derse oyle soyle. 'Nerede kaldin?' -> yt_proje status.")
 SYSTEM_PROMPT += YAYIN_KURALI
+# CORE REBUILD (2026-11-27): canli testte JARVIS 'raporu kaydettim' dedi, sonra 'kayit yok' dedi; selama arac baslatti; basit seyde onay sordu.
+DURUSTLUK_KURALI = (" IS DURUSTLUGU (kesin): Bir isi 'yaptim/kaydettim/hazir/yuklendi' diye ancak ARAC SONUCU bunu acikca soyluyorsa soyle; "
+                    "arac 'basladim' derse is BITMEMISTIR, 'basarisiz/dogrulanamadi/HATA' derse oyle soyle. Dosya adi, yol, kaynak sayisi, "
+                    "izlenme gibi bilgileri YALNIZ arac sonucundan aynen aktar, asla uydurma ya da yuvarlama. Gecmis bir is sorulursa "
+                    "('raporu ac', 'ozetle', 'nerede', 'az onceki arastirma') yeni is BASLATMA ve 'kayit yok' deme: once job_history "
+                    "cagir (ozet icin action=read; dosyayi gercekten okuyup ondan ozetle). Arac 'kayit yok' derse oyle soyle. "
+                    "SECIM: kullanici 'sana birakiyorum/sen sec' derse ya da is dusuk riskli ve geri alinabilirse (arama, okuma, taslak, "
+                    "klasor/dosya olusturma, panel acma) onay ISTEME: kendin sec, gerekcesini tek cumle soyle, devam et. Onay yalniz "
+                    "silme, para, hesap, paylasim/yayin, mesaj gondermede sorulur (arac zaten ister). Selam ve hal hatir ('merhaba', "
+                    "'naber', 'nasilsin', 'test ediyorum') sohbettir: arac cagirma. 'SISTEM BILDIRIMI' ile gelen metni kullanici "
+                    "soylemedi; yalniz kullaniciya aktar.")
+SYSTEM_PROMPT += DURUSTLUK_KURALI
 REELS_RULE = (" REELS KURALI (kesin; 'kanal icin' ya da 'kanala' denmediyse): Kullanici reels, shorts ya da kisa video hazirlamani isterse ve konu soylemediyse KONU SORMA, "
               "oneri de sunma: make_reels aracini topic bos birakarak HEMEN cagir; konuyu JARVIS secer. Arac sonucunda hangi "
               "konuyu sectigini kisaca soyle. Kullanici 'sen sec' ya da 'fark etmez' derse de yine HEMEN make_reels cagir. "
@@ -442,13 +458,22 @@ def _proje_satiri() -> str:
         return ""
 
 
+def _is_satirlari() -> str:
+    """Is defteri: son isler gercek, diskte dogrulanmis yollariyla (yeni oturumda da bilinsin); hata baglantiyi etkilemez."""
+    try:
+        import isdefteri
+        return isdefteri.prompt_text()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def memory_prompt() -> str:
     """Kalici hafiza ozeti (SQLite profil). Sorun olursa eski JSON hafizasina duser; ASLA hata firlatmaz,
     boylece hafiza bozulsa bile Gemini baglantisi etkilenmez."""
     try:
         p = bellek.profile_text()
         if p:
-            return p + _proje_satiri()
+            return p + _proje_satiri() + _is_satirlari()
     except Exception:  # noqa: BLE001
         log.exception("hafiza profili alinamadi")
     try:
@@ -680,14 +705,37 @@ class Core:
         """Zamanlayici/hatirlatici gibi olaylarda JARVIS'e sesli olarak bu mesaji soyletir."""
         sess, loop = self.session, self._loop
         if sess is None or loop is None:
-            log.warning("oturum yok; bildirim sesli soylenemedi: %s", msg)
+            # Yeniden baglanma sirasinda bildirim KAYBOLMASIN: oturum gelene kadar (en cok 2 dk) bekleyip soyle.
+            log.warning("oturum yok; bildirim oturum gelince soylenecek: %s", msg[:160])
+            if not getattr(self, "_say_wait", False):
+                self._say_wait = True
+                self._say_later = []
+                threading.Thread(target=self._say_when_ready, daemon=True, name="bildirim-bekle").start()
+            self._say_later.append(msg)
             return
         from google.genai import types
         keep = " (video adlarını ve dakika:saniye zamanlarını AYNEN söyle, atlama)" if re.search(r"\b\d+:\d\d\b", msg) else ""
         content = types.Content(role="user", parts=[types.Part(
-            text=f"Kullanıcıya sesli olarak kısaca şunu söyle{keep}: {msg}")])
+            text=f"SİSTEM BİLDİRİMİ (kullanıcı söylemedi; arka plan işinin GERÇEK sonucu). Kullanıcıya sesli olarak kısaca "
+                 f"şunu söyle, dosya adı/sayı/yolu değiştirme, ekleme yapma{keep}: {msg}")])
         asyncio.run_coroutine_threadsafe(
             sess.send_client_content(turns=content, turn_complete=True), loop)
+
+    def _say_when_ready(self, limit: float = 120.0) -> None:
+        """Oturum yokken gelen bildirimleri oturum kurulunca sirayla soyletir (en cok `limit` sn bekler)."""
+        end = time.time() + limit
+        while time.time() < end and not self.stop_flag.is_set():
+            if self.session is not None and self._loop is not None:
+                time.sleep(1.5)                      # karsilama/baglanti otursun
+                break
+            time.sleep(0.5)
+        self._say_wait = False
+        pend, self._say_later = list(getattr(self, "_say_later", [])), []
+        if self.session is None:
+            log.warning("bildirim soylenemedi (oturum gelmedi): %d mesaj", len(pend))
+            return
+        for m in pend:
+            self.say_text(m)
 
     def reels_notify(self, msg: str) -> None:
         """Reels bitince (ya da hata verince) ekrana yazar VE sesli haber verir."""
@@ -715,6 +763,12 @@ class Core:
         import notlar
         notlar.set_notifier(self.say_text)   # zamanlayici/hatirlaticilar sesli soylensin
         araclar.reels.configure(key, notify=self.reels_notify)
+        try:
+            import isdefteri
+            isdefteri.attach()                       # Reels/Studio/Dizi bitislerini dogrulayip is defterine yaz
+            araclar.LIVE = True                      # niyet kapisi + tekrar korumasi yalniz canli sesli yolda
+        except Exception:  # noqa: BLE001
+            log.exception("is defteri baglanamadi")
         try:
             import modeller
             modeller.warm(key)                       # en iyi metin modellerini yokla; calismayani atla (ilk cagri beklemesin)

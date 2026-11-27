@@ -49,3 +49,8 @@ sağlam" görünür; kopuksa satır numarası yazılır (biri dosyayı elle değ
 ## 5. Veri yedekleri
 Otomatik günlük yedek: `%APPDATA%\JARVIS Temiz\yedek\otomatik\<tarih>\` (bellek.db, ayarlar, notlar...; API anahtarı yedeklenmez).
 Bozuk JSON/DB otomatik karantina + son yedekten geri yükleme (`saglamlik.py`).
+
+## CORE REBUILD (2026-11-27)
+- Etiket `geri-donus-core-rebuild-oncesi` (= 877521d): `git checkout geri-donus-core-rebuild-oncesi -- "JARVIS Temiz"`.
+- Parça parça: bağlam → `ayarlar.json` `context_trigger_tokens`/`context_target_tokens`; niyet kapısı → `niyet.py` adını değiştir; iş defteri → `isdefteri.py` adını değiştir; rakip aracı → `rakip.py` adını değiştir (hepsi opsiyonel modül, JARVIS açılır).
+- `bellek.db` içindeki `jobs` tablosu eski sürümle zararsızdır (eski kod okumaz).

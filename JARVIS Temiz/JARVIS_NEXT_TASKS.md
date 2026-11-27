@@ -73,3 +73,10 @@ Durum: `[ ]` bekliyor · `[~]` sürüyor · `[x]` bitti · `[!]` engelli/onay be
 - [ ] Gemini Live'ın kendiliğinden `make_reels` çağırması (1 kez görüldü): birkaç canlı denemeyle tekrar ölç; sürerse REELS_RULE'a "yalnız kullanıcı açıkça video isterse" şartı (ses talimatı → kullanıcı kararı)
 - [ ] Araştırmada konu uygunluğu denetimi (konu dışı kaynakları ayıklama) ve Wikipedia için anahtar kelime çıkarımı
 - [ ] Self-Evolution: çok dosyalı değişiklik/özellik ekleme için kod üretimi (şimdilik yalnız görev planı)
+
+## CORE REBUILD sonrası (2026-11-27)
+- [ ] Gerçek mikrofonla: selam → araç yok, "raporu aç ve özetle", masaüstü dosya oluştur/oku, rakip kanal, 10 dk konuşup ilk söylenen bilgiyi sorma (EVDE §7)
+- [ ] VAD cümle bölme (#35): gerçek mikrofonla ölç; gerekirse ses altyapısı kararıyla `silence_duration_ms`
+- [ ] "Sen karar ver" sonrası kendiliğinden üretim (#36): kullanıcı kararı
+- [ ] Araç tanımlarını kısaltma (≈12 bin token): ölçümlü, araç seçimi canlı testle doğrulanarak
+- [ ] Otonom araştırma: Neural motorla çalıştır, sonucu `isdefteri.finish` ile doğrula (ikinci motor kurma)
