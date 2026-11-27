@@ -169,17 +169,19 @@ class YankiVeSozKesmeSimulasyonu(unittest.TestCase):
             self.assertLess(first - 3.0, 1.0, f"kesme gecikti: {first - 3.0:.2f} sn (kazanç {gain})")
 
     def test_v3_ham_esik_kurali_yankiyi_kesme_sanar_bu_yuzden_varsayilan_degil(self):
-        self.assertEqual(jarvis.DEFAULTS["barge_rule"], "detector")
-        self.assertFalse(jarvis.DEFAULTS["local_barge"])      # gercek laptop hoparlorunde kendini kesti (2026-11-24): varsayilan kapali
+        self.assertNotEqual(jarvis.DEFAULTS["barge_rule"], "v3")
+        self.assertEqual(jarvis.DEFAULTS["barge_rule"], "akilli")   # 2026-11-27: gercek cihazda olculen akilli kural (test_araya_girme)
         self.assertTrue(jarvis.DEFAULTS["aec"])
 
 
 class SozKesmeAyarlari(unittest.TestCase):
     def test_varsayilanlar_kendi_sesini_kesmez_yanki_korumali(self):
         d = jarvis.DEFAULTS
-        self.assertFalse(d["local_barge"], "gercek hoparlorde yerel soz kesme JARVIS'i kendi yankisiyla kesti; kulaklikla elle acilir")
+        # 2026-11-24'te eski 'detector' kurali gercek hoparlorde kendini kesti -> kapatilmisti. 2026-11-27: 'akilli' kural ayni laptopta
+        # canli olculdu (yanki kacagi, klavye, masa, CPU yuku: 0 yanlis kesme; tests/test_araya_girme.py gercek kayitlari yeniden oynatir).
+        self.assertTrue(d["local_barge"])
         self.assertTrue(d["aec"])
-        self.assertEqual(d["barge_rule"], "detector")
+        self.assertEqual(d["barge_rule"], "akilli")
         self.assertFalse(d["full_duplex"])                        # AEC'siz tam çift yönlü kendi sesini duyurur
 
 

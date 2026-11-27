@@ -61,8 +61,8 @@ class GeminiKonusmaKorundu(unittest.TestCase):
         d = jarvis.DEFAULTS
         self.assertEqual(d["api_version"], "v1alpha")
         self.assertEqual(d["voice"], "Charon")
-        self.assertFalse(d["local_barge"])          # 2026-11-24: gercek hoparlorde JARVIS kendini kesti -> varsayilan kapali (kulaklikla elle acilir)
-        self.assertEqual(d["barge_rule"], "detector")
+        self.assertTrue(d["local_barge"])           # 2026-11-27: akilli kural gercek cihazda olculdu (test_araya_girme); eski detector kendini kesiyordu
+        self.assertEqual(d["barge_rule"], "akilli")
         self.assertTrue(d["aec"])
 
     def test_arac_sonucu_gemini_e_donuyor(self):

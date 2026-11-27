@@ -58,15 +58,18 @@ def analyze(far24: np.ndarray, mic16: np.ndarray, delay_hint: int, user_onset: f
     import jarvis
     import yanki
     aec = yanki.EchoCanceller(delay_hint)
-    det = jarvis.BargeDetector()
+    clock = {"t": 0.0}
+    aec.clock = lambda: clock["t"]                       # far gecmisi kayit zamanina gore (uretimdeki gibi)
+    det = jarvis.make_barge_detector({"barge_rule": "akilli"}, aec)
     step24, step16 = jarvis.CHUNK * OUT_RATE // IN_RATE, jarvis.CHUNK
     cuts, ducks, first, e_raw, e_cl = 0, 0, None, 0.0, 0.0
     for i in range(min(len(far24) // step24, len(mic16) // step16)):
+        t = i * step16 / IN_RATE
+        clock["t"] = t
         aec.far(far24[i * step24:(i + 1) * step24].tobytes())
         raw = mic16[i * step16:(i + 1) * step16].tobytes()
         clean = aec.near(raw) or raw
-        t = i * step16 / IN_RATE
-        duck, cut = det.inspect(clean, jarvis.rms(raw), jarvis.rms(clean), aec.far_frames >= 20)
+        duck, cut = det.inspect(clean, jarvis.rms(raw), jarvis.rms(clean), aec.far_frames >= 20, raw=raw, now=t + 0.03)
         before = user_onset is None or t < user_onset
         if before:
             cuts += cut
@@ -135,6 +138,7 @@ def apply(ok: bool, delay_ms: int, settings_file: Path) -> str:
     new = {**d, "aec_delay_ms": int(delay_ms), "aec_delay_fixed": True} if ok else dict(d)
     if ok:
         new["local_barge"] = True
+        new["barge_rule"] = "akilli"
     if new == d:
         return "Ayar değişmedi."
     if settings_file.is_file():

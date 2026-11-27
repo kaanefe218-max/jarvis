@@ -72,11 +72,12 @@ PREFERRED_MODELS = [
 ]
 DEFAULTS = {"ui_theme": "sade",     # "sade" (JARVIS-Ana-Ekran tasarimi: cekirdek + CPU/RAM + hava) | "atlas" (kartli ekran) | "klasik" (eski arayuz)
             "idle_fps": 30, "voice": "Charon", "model": "", "api_version": "v1alpha", "barge_in_level": 1800, "echo_start": 2200, "aec": True, "aec_delay_ms": 100, "search": True,
-            "local_barge": False,       # False (varsayilan): JARVIS konusurken mikrofon gonderilmez -> kendi sesini asla kesmez, ama araya girilemez.
-                                        # True: AEC-temizlenmis mikrofon izlenir, kullanici konusursa ses ANINDA kesilir. GERCEK LAPTOPTA (2026-11-24) hoparlorsuz
-                                        # kullanimda JARVIS kendi yankisini 'kullanici' sanip cumle ortasinda kendini kesti (log: 'kullanici sozu kesti: temiz=1000-4800
-                                        # oran 0.3-2'); simulasyon bunu yakalamamisti. Kulaklikla guvenli; hoparlorle once aec_delay_ms (olculen gecikme ~200) denenmeli.
-            "barge_rule": "detector",   # "detector": AEC + WebRTC VAD (simulasyonda 0 yanlis kesme; gercek cihazda yanlis kesme gozlendi)
+            "local_barge": True,        # True (2026-11-27): JARVIS konusurken mikrofon dinlenir, kullanici konusunca ses kesilir (araya girme).
+                                        # 2026-11-24'te eski 'detector' kurali gercek laptop hoparlorunde kendi yankisini kullanici sanip kendini kesmisti;
+                                        # yeni 'akilli' kural (soz_kesme.py) ayni laptopta canli olculdu: 15 deneme, 0 yanlis kesme (yuk, klavye, masa dahil).
+                                        # False: JARVIS konusurken mikrofon gonderilmez (araya girilemez).
+            "barge_rule": "akilli",     # "akilli": AEC + VAD + hoparlor sesine benzerlik + beklenen yanki seviyesi (soz_kesme.py; onerilen)
+                                        # "detector": eski AEC + WebRTC VAD (gercek cihazda yanki kacagini/masa vuruntusunu kesme sandi)
                                         # "v3": ham mikrofon seviyesi esigi (yanki arttikca JARVIS kendini keser; onerilmez)
             "barge_in_level": 2800,     # V3 ile ayni esik
             "barge_in_chunks": 5,       # ardisik kac parca esigin ustunde olmali (~0.3 sn)
@@ -383,7 +384,7 @@ class BargeDetector:
         self.consecutive = 0
 
     def inspect(self, clean: bytes, raw_level: float, clean_level: float,
-                aec_ready: bool) -> tuple[bool, bool]:
+                aec_ready: bool, **_ignored) -> tuple[bool, bool]:
         if self.vad is None or not aec_ready or len(clean) != CHUNK * 2:
             self.reset()
             return False, False
@@ -402,6 +403,31 @@ class BargeDetector:
             if not voiced:
                 self.noise = 0.95 * self.noise + 0.05 * min(clean_level, 2000)
         return self.consecutive >= 2, self.consecutive >= 5
+
+
+def make_barge_detector(settings: dict | None = None, aec=None):
+    """barge_rule 'akilli' (varsayilan): yanki benzerligine bakan soz_kesme.EchoAwareBargeDetector; 'detector': eski kural."""
+    rule = (settings or {}).get("barge_rule", "akilli")
+    if rule == "akilli":
+        try:
+            import soz_kesme
+            return soz_kesme.EchoAwareBargeDetector(getattr(aec, "history", None))
+        except Exception:  # noqa: BLE001 - modul bozuksa araya girme KAPALI (eski kural gercek hoparlorde kendini kesiyordu)
+            log.exception("akilli soz kesme yuklenemedi; araya girme bu oturumda kapali")
+            return _NoBarge()
+    return BargeDetector()
+
+
+class _NoBarge:
+    """Akilli algilayici yuklenemezse: hic kesme yok (JARVIS konusurken mikrofon gonderilmez, kendini kesmez)."""
+    vad = None
+    consecutive = 0
+
+    def reset(self) -> None:
+        pass
+
+    def inspect(self, *_a, **_k) -> tuple[bool, bool]:
+        return False, False
 
 
 class MicStall(Exception):
@@ -425,17 +451,26 @@ class BargeGate:
     LIMIT yalnizca bir seyler ters giderse JARVIS sonsuza kadar susmasin diye var.
     """
 
-    LIMIT = 2.5   # kesme sonrasi en fazla bu kadar susar; 45 sn susmak kullaniciyi takili birakiyordu
+    LIMIT = 4.0   # kesme sonrasi en fazla bu kadar susar (gercek denemede sunucu onayi 0,25-3,1 sn surdu; 45 sn susmak kullaniciyi takili birakiyordu)
+    HEARD_LIMIT = 15.0  # kesmeden sonra sunucu kullanicinin sozunu yaziya dokduyse (gercek araya girme) eski cevap bu kadar susturulur:
+                        # onay ('interrupted') gec gelirse kesilen cevabin kalan sesi 2,5 sn sonra GERI GELIYORDU
 
     def __init__(self):
         self.deadline = 0.0
+        self.started = 0.0
 
     @property
     def active(self) -> bool:
         return self.deadline > 0
 
     def start(self, now: float) -> None:
+        self.started = now
         self.deadline = now + self.LIMIT
+
+    def heard(self, now: float) -> None:
+        """Kesme sonrasi kullanicinin sozu yaziya dokuldu: kesme gercek, eski cevabi cevap sonuna/onaya kadar sustur."""
+        if self.active:
+            self.deadline = max(self.deadline, self.started + self.HEARD_LIMIT)
 
     def release(self) -> None:
         self.deadline = 0.0
@@ -934,13 +969,22 @@ class Core:
             async def send_mic():
                 from collections import deque
 
-                preroll: deque[bytes] = deque(maxlen=10)   # ~300 ms: soz kesmede ilk heceler kaybolmasin
-                detector = BargeDetector()
+                preroll: deque[bytes] = deque(maxlen=34)   # ~1 sn: soz kesmede ilk heceler kaybolmasin (gonderilen: ilk kanittan 150 ms once)
+                detector = make_barge_detector(self.settings, self.aec)
                 if detector.vad is None:
                     log.warning("WebRTC VAD yok; yanlis soz kesmeyi onlemek icin yerel bolme kapali")
                 stats = {"t": time.monotonic(), "speech": [], "gated": 0, "barge": 0}
                 cut_at = -1e9   # son yerel soz kesme ani
                 v3_loud = 0     # V3 kurali icin ardisik yuksek parca sayaci
+                gated = {"on": False}
+
+                async def flush_lead(n: int):
+                    # On tampondan yalniz kullanicinin sozunun basladigi yerden (ilk kanit karesi - 150 ms) gonder;
+                    # tamamini gondermek JARVIS'in kendi yanki kalintisini sunucuya 'kullanici sozu' diye tasiyordu.
+                    n = max(0, min(len(preroll), n))
+                    for chunk in list(preroll)[len(preroll) - n:]:
+                        await send(chunk)
+                    preroll.clear()
 
                 async def send(chunk: bytes):
                     await asyncio.wait_for(session.send_realtime_input(
@@ -968,11 +1012,21 @@ class Core:
                     level = rms(data)
                     now = time.monotonic()
                     barge.suppress(now)
+                    # Hoparlore son yazilan ses mikrofona ~0,2-0,9 sn sonra varir (bu laptopta 430 ms olculdu): o kuyruk da yankidir.
+                    tail = ((getattr(detector, "delay_ms", None) or 450) / 1000.0 + 0.15) if self.aec is not None else 0.0
+                    speaking = speaker.busy() or bool(speaker.last_audio and now - speaker.last_audio < tail)
                     # Soz kesildikten sonra mikrofon kesintisiz aksin: hoparlor susturuldu, yanki yok.
-                    if not speaker.busy() or barge.active or now - cut_at < 0.4:
+                    if not speaking or barge.active or now - cut_at < 0.4:
                         speaker.set_duck(False)
+                        if gated["on"] and preroll:
+                            # JARVIS tam susarken kullanici konusmaya baslamissa ilk kelimesi on tamponda: kaybetme.
+                            lead = getattr(detector, "lead_frames", None)
+                            await flush_lead(lead() if callable(lead) else getattr(detector, "consecutive", 0))
+                        gated["on"] = False
                         preroll.clear()
                         detector.reset()
+                        if hasattr(detector, "idle"):     # kare saati + (JARVIS susarken) oda gurultu tabani
+                            detector.idle(level, now, learn=not speaking)
                         if level > 300:
                             stats["speech"].append(level)
                         await send(data)
@@ -1006,8 +1060,9 @@ class Core:
                             stats["gated"] += 1
                     else:
                         aec_ready = self.aec is not None and self.aec.far_frames >= 20
+                        gated["on"] = True
                         if self.settings.get("local_barge", False):
-                            duck, cut = detector.inspect(data, self.mic_level, level, aec_ready)
+                            duck, cut = detector.inspect(data, self.mic_level, level, aec_ready, raw=raw, now=now)
                         else:
                             duck, cut = False, False   # yerel kesme kapali: JARVIS kendi sesinde susmaz
                         speaker.set_duck(duck)
@@ -1018,14 +1073,16 @@ class Core:
                             if turn["open"]:
                                 barge.start(now)
                             stats["barge"] += 1
-                            log.info("kullanici sozu kesti: temiz=%.0f ham=%.0f oran=%.2f cevap=%s",
-                                     level, self.mic_level, level / max(1, self.mic_level),
-                                     "suruyordu" if turn["open"] else "bitmisti")
+                            log.info("kullanici sozu kesti: temiz=%.0f ham=%.0f oran=%.2f gecikme=%s cevap=%s %s",
+                                     level, self.mic_level, level / max(1, self.mic_level), getattr(detector, "delay_ms", None),
+                                     "suruyordu" if turn["open"] else "bitmisti", getattr(detector, "last_cut_info", ""))
                             speaker.clear()
+                            lead = getattr(detector, "first_evidence_frames", None)
                             detector.reset()
+                            gated["on"] = False
                             self.emit("status", "DİNLİYOR")
-                            while preroll:
-                                await send(preroll.popleft())
+                            # En az 600 ms: hoparlorde AEC cift konusmada kullanicinin ilk hecelerini zayiflatiyor, kanit gec basliyor.
+                            await flush_lead(max(lead + 5, 20) if lead else len(preroll))
                             await send(data)
                         else:
                             preroll.append(data)
@@ -1059,6 +1116,7 @@ class Core:
                                     self.emit("status", "DİNLİYOR")
                                 it = getattr(sc, "input_transcription", None)
                                 if it and getattr(it, "text", None):
+                                    barge.heard(time.monotonic())        # kesme gercek: eski cevap geri gelmesin
                                     if not health["pending_since"]:
                                         health["pending_since"] = time.monotonic()
                                     self.emit("text", ("user", it.text))  # gosterimde gurultu ayrica elenir

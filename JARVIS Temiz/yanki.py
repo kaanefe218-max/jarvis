@@ -29,6 +29,13 @@ class EchoCanceller:
         self._far = np.zeros(0, dtype=np.int16)
         self._near = bytearray()
         self.far_frames = 0
+        import time
+        self.clock = time.monotonic      # far yazim zamani (testte sanal saat verilir)
+        try:  # araya girme algilayicisi icin hoparlore giden sesin zaman damgali gecmisi (soz_kesme.py)
+            import soz_kesme
+            self.history = soz_kesme.FarHistory()
+        except Exception:  # noqa: BLE001 - yoksa eski algilayici kullanilir
+            self.history = None
         with self._lock:
             self.apm.set_stream_delay_ms(self.delay_ms)
 
@@ -40,6 +47,8 @@ class EchoCanceller:
             return
         n = int(round(x.size * RATE / 24000))
         y = np.interp(np.linspace(0, x.size - 1, n), np.arange(x.size), x).astype(np.int16)
+        if self.history is not None:
+            self.history.add(y, self.clock())
         with self._lock:
             buf = np.concatenate([self._far, y])
             k = buf.size // FRAME
