@@ -182,6 +182,23 @@ class AramaSinirlamasi(unittest.TestCase):
         self.assertEqual(self.a.keywords("YouTube'da Amerika'da en çok izlenen"), "YouTube Amerika izlenen")
 
 
+class KendiniAnaliz(unittest.TestCase):
+    """Canli test 2026-11-28: 'kendini analiz et' -> model neural_durum(hatalar) cagirip 'her sey saat gibi' dedi; ikinci denemede
+    neural_gorev'e 'sistemini analiz et ve sorunlari raporla' gitti ve web ARASTIRMASI sanildi."""
+
+    def test_sistemini_analiz_evrim_sayilir(self):
+        from neural import plan
+        for g in ("sistemini analiz et ve sorunları raporla", "sistemindeki sorunları bul", "kendini analiz et",
+                  "sistemindeki hataları tespit et ve çözüm geliştir"):
+            self.assertIn("evrim", plan.classify(g)[1], g)
+        self.assertEqual(plan.classify("yapay zeka ajanları konusunda araştırma")[1], ["arastirma"])
+
+    def test_durum_cevabi_kapsamini_soyler(self):
+        src = (ROOT / "neural" / "ses.py").read_text(encoding="utf-8")
+        self.assertIn("genel sağlık", src)
+        self.assertIn("ANLIK GERÇEK durumu ('kendini analiz et", src)
+
+
 class BugunNeYaptin(unittest.TestCase):
     def setUp(self):
         import gelisim_rapor

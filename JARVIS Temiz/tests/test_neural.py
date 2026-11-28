@@ -771,7 +771,7 @@ class SesliYonetim(Base):
         self.assertIn("Araştırma", ses.neural_durum("gecmis"))
         self.assertIn("Kod Geliştirme Uzmanı", ses.neural_durum("ajan", "geliştirici ajan"))
         self.assertIn("AI Stüdyo ekibi", ses.neural_durum("dept", "stüdyo ekibi"))
-        self.assertIn("Hata durumunda ajan yok", ses.neural_durum("hatalar"))
+        self.assertIn("hata durumunda ajan yok", ses.neural_durum("hatalar"))   # 2026-11-28: kapsam cumlesi eklendi
         self.assertIn("Başarısız olan", ses.neural_durum("neden"))
         opened = []
         ses.UI_OPEN = opened.append

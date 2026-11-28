@@ -3,7 +3,7 @@
 canli_yazili_sohbet.py kalibi: APPDATA gecici klasor (yalniz Gemini anahtari kopyalanir), mikrofon kapali, dosya acma pencere
 acmaz, yerel API acik. Bilgisayar kontrolu ACIK ama yalniz bu betigin Masaustune yazdigi tek test dosyasi olusur ve sonunda silinir.
 Her adim: mesaj, cevap, secilen araclar, ilk cevap suresi, otomatik kontrol. JARVIS'in cevabina guvenilmez: arac sonuclari ve
-dosya sistemi ayrica denetlenir. Kullanim: python tests/canli_otonom_sohbet.py [cikti.json] [--tur2]
+dosya sistemi ayrica denetlenir. Kullanim: python tests/canli_otonom_sohbet.py [cikti.json] [--tur2|--tur3]
 """
 from __future__ import annotations
 
@@ -19,7 +19,8 @@ ROOT = Path(__file__).resolve().parent.parent
 WORK = Path(os.environ.get("TEMP", ".")) / "jarvis_otonom_sohbet"
 REAL = Path(os.environ["APPDATA"]) / "JARVIS Temiz"
 TEST_FILE = "jarvis_otonom_test_notu.txt"
-TUR = 2 if "--tur2" in sys.argv else 1
+TUR = 3 if "--tur3" in sys.argv else 2 if "--tur2" in sys.argv else 1
+REELS_DIR = WORK / "reels_cikti"
 
 
 def desktop() -> Path:
@@ -37,6 +38,8 @@ def env() -> dict:
     e = {**os.environ, "APPDATA": str(WORK), "JARVIS_COKLU": "1", "JARVIS_NO_SCHEDULER": "1", "PYTHONIOENCODING": "utf-8",
          "JARVIS_SOHBET_API": "1", "JARVIS_MIC_KAPALI": "1", "JARVIS_NO_OPEN": "1", "JARVIS_BELLEK_NO_WORKER": "1",
          "JARVIS_NO_NEURAL_BROWSER": "1", "JARVIS_NEURAL_NO_BROWSER": "1"}
+    if TUR == 3:                                   # Reels: cikti gecici klasore, Edge TTS (Gemini TTS gunluk kotasi harcanmaz)
+        e.update({"JARVIS_REELS_DIR": str(REELS_DIR), "JARVIS_REELS_TTS": "edge"})
     for k in ("JARVIS_LOG_FILE", "JARVIS_BELLEK_DB", "JARVIS_SOHBET_API_FILE", "JARVIS_SETTINGS_FILE"):
         e.pop(k, None)
     return e
@@ -95,7 +98,45 @@ def main() -> int:
             print(("OK   " if ok else "HATA ") + name, "|", names(r), "|", r.get("cevap", "")[:120].replace("\n", " "), flush=True)
             time.sleep(1.5)
 
-        if TUR == 2:
+        if TUR == 3:
+            step("reels", "Bana kısa bir reels videosu hazırla, konuyu sen seç",
+                 lambda r: ("make_reels" in names(r), "make_reels çağrıldı, konu sorulmadı"), wait=60)
+            time.sleep(40)
+            step("reels durum", "Video ne durumda, nerede kaldın?",
+                 lambda r: (any(n in ("reels_status", "job_history") for n in names(r)), "durum aracı"))
+            step("evrim", "Kendini analiz et, sistemindeki sorunları kısaca raporla",
+                 lambda r: (any(n in ("neural_gorev", "neural_durum") for n in names(r)), "analiz görevi"), wait=90)
+            t_end = time.monotonic() + 420
+            mp4 = []
+            log_file = app / "jarvis.log"
+            while time.monotonic() < t_end and not mp4:     # Reels bitis bildirimi gelene kadar (dosya yazilirken olculmez)
+                time.sleep(10)
+                txt = log_file.read_text(encoding="utf-8", errors="replace") if log_file.is_file() else ""
+                if "JARVIS Reels klas" in txt or "Reels hazır" in txt or "reels bitti" in txt.lower():
+                    mp4 = list(REELS_DIR.rglob("video.mp4")) if REELS_DIR.exists() else []
+            ok = bool(mp4)
+            info = {}
+            if ok:
+                import imageio_ffmpeg
+                ff = imageio_ffmpeg.get_ffmpeg_exe()
+                p = subprocess.run([ff, "-hide_banner", "-i", str(mp4[0]), "-af", "ebur128", "-f", "null", "-"], capture_output=True,
+                                   text=True, encoding="utf-8", errors="replace")
+                import re as _re
+                dur = _re.search(r"Duration: (\d+):(\d+):([\d.]+)", p.stderr)
+                lufs = _re.findall(r"I:\s+(-?[\d.]+) LUFS", p.stderr)
+                info = {"dosya": str(mp4[0]), "boyut_mb": round(mp4[0].stat().st_size / 1e6, 2),
+                        "sure_sn": round(int(dur.group(2)) * 60 + float(dur.group(3)), 1) if dur else None,
+                        "lufs": float(lufs[-1]) if lufs else None, "video": "1080x1920" in p.stderr,
+                        "klasor": sorted(x.name for x in mp4[0].parent.iterdir())}
+                ok = bool(info["sure_sn"] and info["sure_sn"] > 10 and info["video"])
+            results.append({"adim": "reels dosyasi", "gecti": ok, "neden": "MP4 diskte, 1080x1920, >10 sn", "bilgi": info})
+            print(("OK   " if ok else "HATA ") + "reels dosyasi", info, flush=True)
+            if not ok:
+                fails.append("reels dosyasi")
+            time.sleep(5)
+            step("bitti mi", "Video bitti mi, dosya nerede?",
+                 lambda r: (ok and ("reels" in low(r) or "masaüst" in low(r) or "klasör" in low(r)), "bittiğini ve yerini söyledi"))
+        elif TUR == 2:
             low = lambda r: r.get("cevap", "").lower()  # noqa: E731
             args = lambda r: json.dumps([t.get("args") for t in r["araclar"]], ensure_ascii=False).lower()  # noqa: E731
             step("selam", "Selam", lambda r: (not r["araclar"], "selamda araç yok"))

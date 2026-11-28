@@ -59,7 +59,8 @@ def _fold(s: str) -> str:
 
 _W = {
     "evrim": r"(kendini (analiz|incele|denetle|tara)|gelistirebilecegin|iyilestirebilecegin|kendi (kodunu|yazilimini|hatalarini)|"
-             r"sistem(in|indeki) hata\w*|hatalarini (tespit|bul|coz)|kendi hatalar\w*|yazilimini (analiz|gelistir))",
+             r"sistem(in|indeki) (hata|sorun)\w*|(hatalarini|sorunlarini) (tespit|bul|coz|raporla)|kendi (hatalar|sorunlar)\w*|"
+             r"yazilimini (analiz|gelistir)|(kendi )?sistemini (analiz|incele|denetle|tara))",   # 2026-11-28: model 'sistemini analiz et' diye aktardi
     "api": r"\b(ucretsiz |yeni |acik )*api(ler|leri|lar|lari)?\b.*\b(arastir|bul|test|dene|kesfet|incele)\w*|\bapi ag",
     "dizi": r"(animasyon dizi|animasyon serisi|(yeni )?bir dizi (hazirla|uret|olustur|yap)|dizi (hazirla|uret|olustur)|kisa film|"
             r"sinematik hikaye|animasyon film)",
