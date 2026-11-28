@@ -1,9 +1,94 @@
-# JARVIS Otonom Geliştirme Raporu — 28 Kasım 2026
+# JARVIS Otonom Geliştirme Raporu — 28-29 Kasım 2026
 
 Dal: `gelistirme/otonom-gelistirme` (worktree `C:\Users\kaane\jarvis-calisma\otonom`), taban `0430e48` (`gelistirme/yeni-ozellikler`).
 Ana dala birleştirme ve push YAPILMADI; inceleme için hazır.
 
 ## Kısa özet
+- 29 Kasım (ses turu): laptopa dokunma, sürtünme, klavye ve rüzgâr gibi sesler artık JARVIS'in sesini kısmıyor ve kesmiyor.
+  JARVIS artık bir sesi "kullanıcı" saymak için insan sesine özgü perdeyi (sesli harf titreşimi) arıyor; kısa darbeleri ve tek
+  karelik sesleri yok sayıyor. Ölçüm: gerçek cihaz kayıtlarına karıştırılan 17 mekanik sesin önceden 16'sı tepki tetikliyordu
+  (3'ü JARVIS'i tamamen susturdu), şimdi hiçbiri. Gerçek kullanıcı sözü yine her seferinde yakalanıyor.
+- Türkçe algılama araştırıldı: JARVIS'in mikrofon işlemesi (yankı engelleme + gürültü bastırma) Türkçeyi bozmuyor (ölçüldü).
+  Gerçek kullanımdaki hataların kaynağı Google'ın yazıya dökmesi ve konuşma duraklamasında cümlenin bölünmesi; bunlar Gemini
+  tarafında, kullanıcıyla gerçek sesle denenmeden değiştirilmedi.
+- GitHub'da 27 açık kaynak proje incelendi (yıldız, lisans, bakım). Yeni bağımlılık eklenmedi: ölçümler mevcut sistemin bu
+  sorunları çözdüğünü gösterdi; gerekçeler aşağıda.
+- 28 Kasım turunda 11 hata düzeltilmişti (kendi yankısıyla susma, "yarın" hatırlatıcı/hava, ajan sonucu, araştırma...).
+
+## Güncel durum
+- 29 Kasım ses turu bitti ve ana dala (`gelistirme/yeni-ozellikler`) birleştirildi. Tam paket: **1279 testin hepsi geçti**
+  (kısa TEMP ile, 21 dk). JARVIS'i yeniden açınca devreye girer.
+- Gerçek sesle (kendi sesin, laptopa dokunma) denenmesi gerekenler: `tests/EVDE_YAPILACAK_TESTLER.md` §8.
+
+## 29 Kasım ses turu — ayrıntı
+### Ses sisteminde gerçekte ne çalışıyor (kodda doğrulandı)
+| Teknoloji | Durum |
+|---|---|
+| VAD | Var: yerelde WebRTC VAD (söz kesme adayı), sunucuda Gemini otomatik VAD (START/END LOW, sessizlik 800 ms, ön dolgu 300 ms) |
+| AEC | Var: WebRTC AEC (livekit APM), gecikme ölçülür |
+| Gürültü bastırma (NS) | Var: WebRTC NS (APM içinde) |
+| Otomatik kazanç (AGC) | Kapalı (bilinçli) |
+| Konuşmacı doğrulama / ayrıştırma | YOK (kayıt/onay gerektirir; kullanıcı zorunlu kayıt istemedi) |
+| Darbe/geçici gürültü ayırma | YENİ: perde (otokorelasyon) + hızlı sönme elemesi |
+| Ön tampon (pre-roll) | Var: ~1 sn, kesmede ilk kanıttan 150 ms önceden |
+| İki aşamalı söz kesme | Var ve iyileştirildi: aşama 1 kısma (≥2 kanıt/95 ms), aşama 2 kesme (600 ms'de ≥5 kanıt) + beklemeli kesme |
+| Yanlış tetiklenmede devam | Var: doğrulanmayan kesmede kaldığı yerden sürer (gerçek kullanımda 29.11 01:03:21 görüldü) |
+
+### Ölçümler (önce → sonra)
+- Mekanik gürültüde tepki: 16/17 → 0/17; yanlış kesme 3 → 0; yanlış kısma 19 → 0 (gerçek cihaz kayıtları + sentetik
+  sürtünme/darbe/klavye/rüzgâr; gerçek gövde dokunuşu kayıtlarda yok, EVDE §8).
+- Gerçek kullanıcı (hoparlörden vekil ses) yakalama: 2/2 → 2/2; kesme gecikmesi 0,68/0,55 sn → 0,80/0,55 sn.
+- JARVIS'in kendi yankısıyla tek karelik hafif kısma: 2 → 0.
+- Ek işlem maliyeti: 0,03 ms/kare (kare 30 ms).
+- 3-4 ms tepki hedefi: teknik olarak mümkün değil. Mikrofon karesi 30 ms; hoparlör→mikrofon gecikmesi bu laptopta 200-430 ms;
+  güvenilir karar en az 2 kare (60 ms) ister. Daha kısa eşik yankı ve darbelerle yanlış tetikler.
+- Türkçe kelime hata oranı (yerel faster-whisper ile, 10 cümle × normal/hızlı × temiz/gürültülü): ham 7,9-10,1 %, JARVIS işleme
+  sonrası 5,6-11,2 %; fark ölçüm gürültüsü içinde (1 kelime ≈ %1). Hataların çoğu yazım farkı ("dokuzda" ↔ "9'da").
+- Gerçek kullanım dökümü (29.11 01:03-01:07, 18 söz): çoğu doğru; hatalar "AI Shorts Stüdyo" → "Art Art Shore Stüdyo",
+  bir cümlenin "…yapar mısın bir" diye duraklamada bölünmesi (sunucu VAD'ı).
+
+### Hoparlörle sentetik canlı deneme (29.11 01:18-01:24)
+- Üç denemede de Gemini oturumu hoparlörden çalınan kullanıcı sesini hiç yazıya dökmedi (mikrofon tepesi 1100-5500).
+- Aynı durum dünkü doğrulanmış kodda da oldu → sorun kodda değil, ortamda (gece ses seviyesi/cihaz ya da Google tarafı).
+  Bu yüzden bu tur hoparlörlü canlı sonuç YOK; doğrulama gerçek cihaz kayıtlarıyla yapıldı.
+
+### GitHub araştırması (29.11.2026, GitHub API: yıldız | son güncelleme | lisans)
+| Proje | Yıldız | Güncelleme | Lisans | Karar |
+|---|---|---|---|---|
+| snakers4/silero-vad | 10,8 bin | 2026-11-26 | MIT | Ertelendi: perde+sönme elemesi ölçülen sorunu 0'a indirdi; Silero modeli indirme + gerçek kayıtla kıyas ister |
+| livekit/livekit (+APM) | 22,4 bin | 2026-11-28 | Apache-2.0 | Zaten kullanılıyor (AEC/NS) |
+| xiph/rnnoise | 6,0 bin | 2025-02 | BSD-3 | Reddedildi: WebRTC NS zaten var, Türkçe ölçümde NS sorun çıkarmadı |
+| Rikorose/DeepFilterNet | 5,1 bin | 2026-11-06 | MIT/Apache | Reddedildi: torch/ağır, gerçek zamanlı CPU yükü; ölçülen ihtiyaç yok |
+| speechbrain/speechbrain | 12,0 bin | 2026-11-25 | Apache-2.0 | Reddedildi (şimdilik): konuşmacı doğrulama kayıt (enrollment) ister + torch |
+| pyannote/pyannote-audio | 10,8 bin | 2026-11-24 | MIT | Reddedildi: ayrıştırma çevrimdışı/ağır, HF anahtarı ister |
+| SYSTRAN/faster-whisper | 27,1 bin | 2026-11-25 | MIT | Zaten kurulu (Studio); bu turda ölçüm aracı olarak kullanıldı |
+| ggml-org/whisper.cpp | 55,6 bin | 2026-11-26 | MIT | Gerek yok (faster-whisper var); Gemini ASR'yi değiştirmek kural dışı |
+| livekit/agents | 15,4 bin | 2026-11-28 | Apache-2.0 | Fikir: iki aşamalı kesme zaten benzer; çerçeve değiştirilmez |
+| pipecat-ai/pipecat | 17,5 bin | 2026-11-28 | BSD-2 | Fikir kaynağı; ikinci ses altyapısı kurulmaz |
+| pipecat-ai/smart-turn | 1,7 bin | 2026-11-09 | BSD-2 | Aday (sonraki): cümle-sonu tahmini, cümle bölünmesine çare olabilir; Gemini VAD'ını elle yönetmeyi gerektirir → gerçek mikrofon denemesi şart |
+| TEN-framework/ten-framework | 11,2 bin | 2026-11-28 | Apache+şart | Reddedildi: ayrı ajan çerçevesi |
+| dscripka/openWakeWord | 3,0 bin | 2025-12 | Apache-2.0 | Gerek yok (sürekli dinleme; uyandırma kelimesi istenmedi) |
+| wiseman/py-webrtcvad | 2,5 bin | 2024-07 | MIT | Kullanılıyor |
+| ricky0123/vad | 2,1 bin | 2026-09 | ISC | Tarayıcı içindir, uygun değil |
+| langchain-ai/langgraph | 45,5 bin | 2026-11-26 | MIT | Reddedildi (Neural V9 kararı: ağır bağımlılık) |
+| microsoft/autogen | 62,0 bin | — | arşivlendi | Reddedildi: arşivlenmiş |
+| crewAIInc/crewAI | 61,3 bin | 2026-11-28 | MIT | Reddedildi: litellm vb. ağır, mevcut ajan motoru var |
+| OpenHands | — | — | MIT | Reddedildi: Docker + ayrı ajan; JARVIS içine uygun değil |
+| browser-use/browser-use | 122,3 bin | 2026-11-28 | MIT | Ertelendi: Playwright + LLM; ücretsiz Gemini kotasıyla güvenilir değil |
+| microsoft/playwright-python | 15,1 bin | 2026-11-27 | Apache-2.0 | Ertelendi (T9: gerçek masaüstünde test gerekir) |
+| mem0ai/mem0 | 69,6 bin | 2026-11-27 | Apache-2.0 | Reddedildi (önceki karar: FTS5 hafıza yeterli, yazma başına LLM çağrısı) |
+| letta-ai/letta | 25,6 bin | 2026-10-18 | Apache-2.0 | Reddedildi: sunucu tabanlı |
+| modelcontextprotocol/python-sdk | 25,0 bin | 2026-11-17 | MIT | Ertelendi (Neural: MCP istemcisi onay bekliyor) |
+| public-apis/public-apis | 501,9 bin | 2026-11-27 | MIT | Zaten kullanılıyor (api_ag kaynak listesi) |
+| FFmpeg | 68,3 bin | 2026-11-28 | LGPL/GPL | Zaten kullanılıyor |
+| ComfyUI | — | — | GPL-3 | Onay bekliyor (≈10+ GB model indirme, Dizi Stüdyosu) |
+
+### Bu turda değişen dosyalar
+`soz_kesme.py` (perde şartı `voicing`, `VOICE_MIN`, hızlı sönme `DECAY_MAX`, kısma `DUCK_NEED=2`/`DUCK_SPAN`), yeni
+`tests/test_mekanik_gurultu.py`, `tests/ses_altyapisi_hash.json` (bilinçli güncelleme). Geri dönüş etiketi
+`geri-donus-ses-iyilestirme-oncesi` (= `3bb0fac`).
+
+## Önceki tur özeti (28 Kasım)
 - En önemli düzeltme: JARVIS bazen kendi sesini kullanıcı sanıp cümlesini yarıda kesiyordu. 28 Kasım gece kullanımında bu 2 kez
   oldu. Artık böyle bir kesmede cevabı atmıyor; kısa bir süre durup kesme doğrulanmazsa kaldığı yerden devam ediyor. Gerçek araya
   girme eskisi gibi çalışıyor; gerçek Gemini'yle denendi ve iki araya girmenin ikisi de yakalandı.
@@ -17,7 +102,7 @@ Ana dala birleştirme ve push YAPILMADI; inceleme için hazır.
 - JARVIS ile 4 tur gerçek konuşma yapıldı (yazılı test kanalı + gerçek Gemini Live, 41 adım). Bulunan 6 sorun düzeltildi ve
   yeniden denendi.
 
-## Güncel durum
+## 28 Kasım turunun durumu
 - Bitti. Bütün düzeltmeler ayrı commit'lerde, dal `gelistirme/otonom-gelistirme` (15+ commit). Kullanıcının çalışan JARVIS'i (ana klasör, dal
   `gelistirme/yeni-ozellikler`) DEĞİŞMEDİ; yeni davranışlar dal birleştirilince gelir.
 - Son tam paket: 1276 testten 1275'i geçti; kalan 1 kararsız testin nedeni de düzeltildi.

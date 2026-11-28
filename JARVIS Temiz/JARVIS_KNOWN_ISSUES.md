@@ -52,3 +52,7 @@
 | 48 | `test_gunluk.Render` (5 test) tam pakette kırmızı | **Nedeni bulundu (2026-11-28)** | Çok uzun TEMP yolu → 260 karakter sınırı, ffmpeg yazamıyor (kod 0, çıktı yok). Tam paketi KISA TEMP ile çalıştır (ör. `C:\Users\kaane\jt`). Ürün: 260+ karakterli yollarda Studio render'ı aynı nedenle başarısız olur |
 | 49 | Boşta arayüz CPU ≈%36-40 tek çekirdek (12 çekirdekte ≈%3), ölçüm tam paket koşarken | Ölçüldü | Çekirdek çizimi korunan alan; ayrı, ölçümlü iş |
 | 50 | Mikrofon kapalıyken Gemini Live oturumu 2 dk'da bir "client inactivity" (1008) ile kapanıyor | **Zararsızlaştırıldı (2026-11-28)** | Sessiz yeniden bağlanma (devam anahtarıyla); bağlantı yine 2 dk'da bir yenilenir |
+| 51 | Laptopa dokunma/sürtünme/klavye/rüzgâr JARVIS'in sesini kısıyor ya da kesiyordu (kullanıcı şikâyeti; sentetik ölçümde 16/17) | **İyileştirildi (2026-11-29)** | Perde şartı + hızlı sönme elemesi + kısma ≥2 kanıt: 0/17. Gerçek dokunuş kaydı yok → EVDE §8b |
+| 52 | Arka plandaki başka insan sesi (TV, oda) kullanıcı sanılabilir | Sınır | Konuşmacı doğrulama kayıt (enrollment) ister; yapılmadı |
+| 53 | Sunucu VAD'ı düşünme duraklamasında cümleyi bölebiliyor (gerçek kullanım 29.11 01:04:42 '…yapar mısın bir') | Açık (#35) | Aday çözüm pipecat-ai/smart-turn (yerel cümle-sonu modeli) ama Gemini VAD'ını elle yönetmek gerekir → gerçek mikrofonla deney şart |
+| 54 | Gemini yazıya dökme özel adları bozabiliyor ('AI Shorts Stüdyo' → 'Art Art Shore Stüdyo') | Sınır | Gemini Live özel sözlük desteklemiyor; JARVIS'in mikrofon işlemesi Türkçeyi bozmuyor (ölçüldü) |

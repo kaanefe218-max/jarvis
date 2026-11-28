@@ -199,3 +199,11 @@ Otomatik testler ve sentetik sesle gerçek Gemini denemesi geçti; aşağıdakil
 - [ ] "Ajan ekibinle ... araştır" → bitince JARVIS sonucu SESLİ söylemeli.
 - [ ] "Bugün ne yaptın?" → bu geliştirme raporunu kısaca anlatmalı.
 - Geri dönüş: dalı birleştirmemek yeterli; birleştirildiyse `git checkout geri-donus-otonom-gelistirme-oncesi -- "JARVIS Temiz"`.
+
+### 8b. Dokunma / çevre sesi (2026-11-29; sentetik ölçümde 0 tepki, gerçek dokunuş kayıtlarda YOK)
+- [ ] JARVIS uzun konuşurken laptop kasasına parmakla dokun, sürt, hafifçe vur: ses KISILMAMALI, JARVIS susmamalı.
+- [ ] Konuşurken klavyede hızlı yaz, mouse tıkla, masaya vur: aynı.
+- [ ] Yanında TV/YouTube'da biri konuşurken JARVIS'i dinle: (bilinen sınır) insan sesi olduğu için kısma olabilir; ne sıklıkta?
+- [ ] Sen normal sesle "dur" ya da yeni soru: JARVIS ≈1 sn içinde susmalı; ilk kelimen kaybolmamalı (log: `kullanici sozu kesti`).
+- [ ] Kısık sesle araya gir: yakalanıyor mu? Kaçarsa log'daki `kullanici sozu kesti` satırı hiç çıkmıyorsa yaz.
+- Sorun olursa iz için: ortam değişkeni `JARVIS_SOZ_KESME_IZ=C:\Users\kaane\iz.jsonl` ile JARVIS'i aç; dosyayı geliştiriciye ver.
