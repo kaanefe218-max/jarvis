@@ -155,18 +155,36 @@ def list_timers(**_) -> str:
         f"{int(max(0, t['due'] - now) // 60)} dakika kaldı" for t in d["timers"])
 
 
+_DAY_WORDS = (("obur gun", 2), ("öbür gün", 2), ("ertesi gun", 2), ("yarindan sonra", 2), ("yarından sonra", 2),
+              ("yarin", 1), ("yarın", 1), ("bugun", 0), ("bugün", 0))
+
+
 def _parse_when(at: str) -> dt.datetime:
-    """'SS:DD' (bugun, gectiyse yarin) ya da 'GG.AA SS:DD' (bu yil; gectiyse gelecek yil). Hatada ValueError."""
-    s = (at or "").strip()
+    """'SS:DD' (bugun, gectiyse yarin), 'yarin SS:DD' / 'bugun SS:DD' / 'obur gun SS:DD' ya da 'GG.AA[.YYYY] SS:DD'
+    (bu yil; gectiyse gelecek yil). Hatada ValueError.
+    Neden (2026-11-28 canli test): 'yarin dortte hatirlat' -> model yalniz '16:00' gonderebiliyordu, hatirlatici BUGUN kuruluyordu."""
+    s = " ".join((at or "").strip().lower().replace("saat", " ").split())
     now = dt.datetime.now()
+    for word, days in _DAY_WORDS:
+        if s.startswith(word):
+            hh, mm = (int(x) for x in s[len(word):].strip().replace(".", ":").split(":"))
+            return (now + dt.timedelta(days=days)).replace(hour=hh, minute=mm, second=0, microsecond=0)
     if " " in s and "." in s:
-        when = dt.datetime.strptime(f"{s} {now.year}", "%d.%m %H:%M %Y")
+        d, t = s.split(" ", 1)
+        if d.count(".") == 2:
+            return dt.datetime.strptime(f"{d} {t}", "%d.%m.%Y %H:%M")
+        when = dt.datetime.strptime(f"{d} {t} {now.year}", "%d.%m %H:%M %Y")
         if when <= now:
             when = when.replace(year=now.year + 1)
         return when
     hh, mm = (int(x) for x in s.split(":"))
     when = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
     return when + dt.timedelta(days=1) if when <= now else when
+
+
+def _day_label(when: dt.datetime) -> str:
+    diff = (when.date() - dt.date.today()).days
+    return {0: "bugün ", 1: "yarın ", 2: "öbür gün "}.get(diff, "")
 
 
 def set_reminder(text: str = "", at: str = "", **_) -> str:
@@ -181,7 +199,7 @@ def set_reminder(text: str = "", at: str = "", **_) -> str:
         d["reminders"].append({"id": uuid.uuid4().hex[:8], "text": text, "due": due.timestamp()})
         _save(d)
     _ensure_thread()
-    return f"Hatırlatıcı kuruldu: {due.strftime('%d.%m %H:%M')} için."
+    return f"Hatırlatıcı kuruldu: {_day_label(due)}{due.strftime('%d.%m %H:%M')} için (kullanıcıya bu günü söyle)."
 
 
 def list_all() -> dict:
@@ -282,7 +300,7 @@ DECLARATIONS = [
     {"name": "set_reminder", "description": "Belirli bir saatte hatırlatır. 'saat 15:30'da beni uyar' gibi isteklerde kullan.",
      "parameters": {"type": "OBJECT", "properties": {
          "text": {"type": "STRING", "description": "Hatırlatılacak şey"},
-         "at": {"type": "STRING", "description": "Saat, SS:DD biçiminde"}},
+         "at": {"type": "STRING", "description": "'SS:DD' (bugun). Baska gun: 'yarin SS:DD' ya da 'GG.AA SS:DD'; kullanici 'yarin' dediyse MUTLAKA 'yarin SS:DD'"}},
          "required": ["text", "at"]}},
     {"name": "list_reminders", "description": "Hatırlatıcıları sesli söyler.",
      "parameters": {"type": "OBJECT", "properties": {}}},

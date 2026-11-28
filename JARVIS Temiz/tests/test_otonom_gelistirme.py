@@ -40,6 +40,37 @@ class OturumDevamAnahtari(unittest.TestCase):
         self.assertLess(i, j)
 
 
+class HatirlaticiGunu(unittest.TestCase):
+    """Canli test 2026-11-28: 'yarin dortte hatirlat' bugun 16:00'a kuruluyordu (arac yalniz SS:DD aliyordu)."""
+
+    def setUp(self):
+        import notlar
+        self.n = notlar
+        self._df = notlar.DATA_FILE
+        notlar.DATA_FILE = Path(_TMP) / f"n{os.getpid()}_{id(self)}.json"
+
+    def tearDown(self):
+        self.n.DATA_FILE = self._df
+
+    def test_yarin_ve_obur_gun(self):
+        import datetime as dt
+        today = dt.date.today()
+        self.assertEqual(self.n._parse_when("yarın 16:00").date(), today + dt.timedelta(days=1))
+        self.assertEqual(self.n._parse_when("yarin saat 09:30").hour, 9)
+        self.assertEqual(self.n._parse_when("öbür gün 10:00").date(), today + dt.timedelta(days=2))
+        self.assertEqual(self.n._parse_when("bugün 23:59").date(), today)
+        self.assertEqual(self.n._parse_when("01.02.2030 08:15"), dt.datetime(2030, 2, 1, 8, 15))
+        self.assertEqual(self.n._parse_when("25.12 09:30").month, 12)          # eski bicim aynen
+
+    def test_cevap_gunu_soyler(self):
+        r = self.n.set_reminder("Dişçi", "yarın 16:00")
+        self.assertIn("yarın", r)
+        self.assertIn("16:00", r)
+        self.assertIn("anlayamadım", self.n.set_reminder("x", "yarın saçma"))
+        desc = next(d for d in self.n.DECLARATIONS if d["name"] == "set_reminder")["parameters"]["properties"]["at"]["description"]
+        self.assertIn("yarin SS:DD", desc)
+
+
 class BugunNeYaptin(unittest.TestCase):
     def setUp(self):
         import gelisim_rapor
