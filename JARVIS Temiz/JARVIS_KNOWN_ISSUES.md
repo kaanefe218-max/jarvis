@@ -49,5 +49,6 @@
 | 45 | 1008 "session not found or expired" sonrası 3.8-live'dan 3.1'e geçiş | **Çözüldü (2026-11-28)** | `jarvis.stale_resume` |
 | 46 | "Yarın" hatırlatıcısı bugüne kuruluyordu; "yarın hava" şu anki havayı veriyordu | **Çözüldü (2026-11-28)** | `notlar._parse_when`, `hava.get_weather(gun=)` |
 | 47 | Art arda araştırmada DuckDuckGo bot sayfası (202 'anomaly'); Vikipedi sahte tarayıcı kimliğine 429 → "internet yok" | **Çözüldü (2026-11-28)** | DDG 90 sn dinlenir, Vikipedi dürüst kimlik + anahtar kelime. DDG engeli sürdükçe aramalar yalnız Vikipedi'ye düşer (kalite düşük) |
-| 48 | `test_gunluk.Render` (5 test) tam pakette kırmızı, tek başına yeşil | Kararsız (ortam) | ffmpeg "moov atom not found": aynı anda başka ağır iş (canlı ses testi) koşarken görüldü |
+| 48 | `test_gunluk.Render` (5 test) tam pakette kırmızı | **Nedeni bulundu (2026-11-28)** | Çok uzun TEMP yolu → 260 karakter sınırı, ffmpeg yazamıyor (kod 0, çıktı yok). Tam paketi KISA TEMP ile çalıştır (ör. `C:\Users\kaane\jt`). Ürün: 260+ karakterli yollarda Studio render'ı aynı nedenle başarısız olur |
 | 49 | Boşta arayüz CPU ≈%36-40 tek çekirdek (12 çekirdekte ≈%3), ölçüm tam paket koşarken | Ölçüldü | Çekirdek çizimi korunan alan; ayrı, ölçümlü iş |
+| 50 | Mikrofon kapalıyken Gemini Live oturumu 2 dk'da bir "client inactivity" (1008) ile kapanıyor | **Zararsızlaştırıldı (2026-11-28)** | Sessiz yeniden bağlanma (devam anahtarıyla); bağlantı yine 2 dk'da bir yenilenir |

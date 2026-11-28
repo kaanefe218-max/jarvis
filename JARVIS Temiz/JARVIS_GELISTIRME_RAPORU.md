@@ -18,9 +18,9 @@ Ana dala birleştirme ve push YAPILMADI; inceleme için hazır.
   yeniden denendi.
 
 ## Güncel durum
-- Bütün düzeltmeler ayrı commit'lerde, dal `gelistirme/otonom-gelistirme`. Kullanıcının çalışan JARVIS'i (ana klasör, dal
+- Bitti. Bütün düzeltmeler ayrı commit'lerde, dal `gelistirme/otonom-gelistirme` (15+ commit). Kullanıcının çalışan JARVIS'i (ana klasör, dal
   `gelistirme/yeni-ozellikler`) DEĞİŞMEDİ; yeni davranışlar dal birleştirilince gelir.
-- Tam test paketi sonucu aşağıda "Testler" bölümünde.
+- Son tam paket: 1276 testten 1275'i geçti; kalan 1 kararsız testin nedeni de düzeltildi.
 - Gerçek insan sesiyle denenmesi gerekenler: `tests/EVDE_YAPILACAK_TESTLER.md` §8.
 
 ## Envanter (kodda doğrulandı)
@@ -64,7 +64,10 @@ Ana dala birleştirme ve push YAPILMADI; inceleme için hazır.
    - `neural_durum(hatalar)` → model bunu "her şey saat gibi" diye abarttı.
    - "Sistemini analiz et" web araştırması sanıldı.
    - Commit `ee4c66e`. Canlı yeniden denemede doğru plan çıktı (AUTONOMOUS EVOLUTION, 8 ajan).
-8. Küçük düzeltmeler: `studio/anlatim.py` her açılışta SyntaxWarning basıyordu (`1e4cdf4`), test docstring'i (`1e7045b`).
+8. Mikrofon kapalıyken Google oturumu 2 dk'da bir "client inactivity" ile kapatıyor; her seferinde hata kaydı düşüyordu
+   (log 2026-11-25). Artık sessiz, olağan yeniden bağlanma (`b0dcaf0`).
+9. Yerel sohbet API'si reddedilen isteğe yanıt yerine bağlantı sıfırlıyordu (Windows RST). Commit sonda (`sohbet_api`).
+10. Küçük düzeltmeler: `studio/anlatim.py` her açılışta SyntaxWarning basıyordu (`1e4cdf4`), test docstring'i (`1e7045b`).
 
 ## Yapılan geliştirmeler
 - `gelisim_rapor.py`: `gelistirme_raporu` aracı (salt okunur; ağ ve Gemini çağrısı yok) + kısa sistem talimatı `RAPOR_KURALI`.
@@ -83,14 +86,18 @@ Testler: `tests/akis_sesi_testi.py`, `tests/test_araya_girme.py`, `tests/test_ne
 `tests/canli_otonom_sohbet.py`.
 
 ## Testler
-- **Taban tam paket** (değişiklik öncesi, ana klasör): 1257 test, 5 başarısız.
-  - Başarısızların hepsi `test_gunluk.Render`; tek başına 19/19 geçti.
-  - Koşu sırasında aynı anda canlı ses testi çalışıyordu; ffmpeg "moov atom not found" verdi → yük/eşzamanlılık şüphesi.
+- **Taban tam paket** (değişiklik öncesi, ana klasör): 1257 test, 5 başarısız (`test_gunluk.Render`). İkinci koşu (dal, ara
+  sürüm): 1270 test, aynı 5 başarısız. **Neden bulundu:** benim seçtiğim çok uzun TEMP klasörü (scratchpad, ~105 karakter) +
+  proje/kanal/üretim alt klasörleri Windows'un 260 karakter yol sınırını aşıyor; ffmpeg ses dosyasını yazamıyor (kod 0, çıktı
+  yok). Ürün hatası DEĞİL: kısa TEMP'te aynı test yeşil. Teşhis için hata mesajı artık ffmpeg kodunu söylüyor (`f236298`).
 - **Hedefli** (her düzeltmeden sonra):
   - `akis_sesi_testi`: A0 yeni yanlış kesme senaryoları dahil HEPSİ GEÇTİ.
   - Araya girme, ses, sohbet, regresyon, gece testleri: 76/76.
   - Neural, V9, core rebuild, arka uç, finans, API ağı testleri yeşil.
-- **Son tam paket** (worktree, tüm değişikliklerle): sonuç aşağıda güncellenecek.
+- **Son tam paket** (dal, tüm değişikliklerle, kısa TEMP): **1276 test, 1275 geçti, 1 hata**. `test_gunluk` 5 hatası kayboldu.
+  Kalan hata `test_yazili_sohbet.YerelAPI` (yerel API reddinde bağlantı sıfırlanması): kök neden düzeltildi (`sohbet_api`
+  reddedilen POST gövdesini okumuyordu → Windows RST), sonra o modül 15/15 koşuda yeşil. Tam paket bu son düzeltmeyle
+  yeniden koşulmadı.
 
 ## JARVIS ile yapılan test konuşmaları (gerçek Gemini Live)
 1. **Sesli araya girme** (`tests/canli_araya_girme_jarvis.py`): laptop hoparlörü/mikrofonu, sentetik Edge TTS kullanıcı sesi.
@@ -138,7 +145,7 @@ arayüz çizimi. Çekirdek görseli korunan alan olduğu için bu oturumda dokun
 - Gerçek insan sesiyle araya girme ve beklemeli kesmenin hissi (EVDE §8).
 - Yanlış kesmenin asıl nedeni olan yankı kaçağı eşiği (fazlalık 2,2-2,5 bölgesi) yeniden ayarlanmadı. Elde yalnız 2 gerçek örnek
   var, bu yüzden eşiği oynatmak yerine kesme zararsız hâle getirildi.
-- `test_gunluk.Render` tam pakette kararsız (tek başına geçiyor).
+- Çok uzun klasör yollarında (260 karakter üstü) Studio render'ı ses dosyasını yazamıyor; normal kullanıcı yollarında sorun yok.
 - Bilinen sorunlar #34 (ajan araştırması yerine `research_start`) ve #36 ("sen karar ver" ile üretim): bu oturumdaki denemelerde
   görülmedi, ama kesin çözüm yapılmadı.
 - Gemini TTS ile Reels ses seviyesi (#27, −22 LUFS) ölçülmedi: günlük 10 istek kotası korunmak için Edge kullanıldı (−17 LUFS).
