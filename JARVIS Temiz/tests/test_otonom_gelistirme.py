@@ -33,6 +33,11 @@ class OturumDevamAnahtari(unittest.TestCase):
         self.assertFalse(jarvis.stale_resume("1011 Internal error encountered."))
         self.assertFalse(jarvis.stale_resume(""))
 
+    def test_mikrofon_kapaninca_bekleyen_kesme_birakilir(self):
+        src = (ROOT / "jarvis.py").read_text(encoding="utf-8")
+        i = src.index("if self.muted:")
+        self.assertIn("speaker.resume()", src[i:i + 500])        # hold edilen hoparlor mute'ta sonsuza dek susmasin
+
     def test_ana_dongu_model_degistirmeden_once_bakar(self):
         src = (ROOT / "jarvis.py").read_text(encoding="utf-8")
         i = src.index("if self.resume_handle and stale_resume(msg):")

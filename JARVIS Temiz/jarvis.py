@@ -1127,6 +1127,9 @@ class Core:
                         speaker.set_duck(False)
                         detector.reset()
                         preroll.clear()
+                        if barge.pending:          # mikrofon kapandi: bekleyen kesme dogrulanamaz, JARVIS sonsuza dek susmasin
+                            barge.release()
+                            speaker.resume()
                         continue
                     raw = data   # V3 kurali ham mikrofon seviyesine bakar (AEC oncesi)
                     if self.aec is not None:
