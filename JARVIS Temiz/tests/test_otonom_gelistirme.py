@@ -116,6 +116,72 @@ class NeuralSesliBildirim(unittest.TestCase):
         self.assertIn("except TypeError:", src)
 
 
+class AramaSinirlamasi(unittest.TestCase):
+    """2026-11-28 olculdu: DDG art arda aramada 202 + 'anomaly' sayfasi; Vikipedi sahte tarayici kimligine 429 -> arastirma
+    'internet baglantisini kontrol et' diyordu."""
+
+    class _Resp:
+        def __init__(self, body):
+            self.body = body.encode("utf-8")
+            self.status = 200
+
+        def read(self, *_a):
+            return self.body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def setUp(self):
+        import arastirma
+        self.a = arastirma
+        arastirma._ddg_block["until"] = 0.0
+
+    def tearDown(self):
+        self.a._ddg_block["until"] = 0.0
+
+    def test_ddg_bot_sayfasi_dinlendirilir_ve_dogru_mesaj(self):
+        from unittest import mock
+        seen = []
+
+        def fake(req, timeout=0):
+            seen.append(req.full_url)
+            if "duckduckgo" in req.full_url:
+                return self._Resp("<html>anomaly-modal challenge</html>")
+            return self._Resp('{"query": {"search": []}}')
+        with mock.patch("urllib.request.urlopen", fake), mock.patch.dict(sys.modules, {"tavily_ara": None}):
+            self.assertEqual(self.a.web_search("kuantum bilgisayar"), [])
+            self.assertTrue(self.a.search_blocked())
+            n = sum("duckduckgo" in u for u in seen)
+            self.a.web_search("baska soru")
+            self.assertEqual(sum("duckduckgo" in u for u in seen), n)          # dinlenirken DDG'ye istek yok
+            self.assertIn("sınırlıyor", self.a.lookup("baska soru"))
+            with self.assertRaises(RuntimeError) as cm:
+                self.a.gather("baska soru", None, None)
+            self.assertIn("sınırlıyor", str(cm.exception))
+
+    def test_vikipedi_durust_kimlik_ve_anahtar_kelime(self):
+        from unittest import mock
+        import json as _json
+        import urllib.parse as up
+        uas, qs = [], []
+
+        def fake(req, timeout=0):
+            uas.append(req.get_header("User-agent"))
+            q = up.parse_qs(up.urlparse(req.full_url).query)["srsearch"][0]
+            qs.append(q)
+            hits = [{"title": "Kuantum hesaplama"}] if len(q.split()) <= 4 else []
+            return self._Resp(_json.dumps({"query": {"search": hits}}))
+        with mock.patch("urllib.request.urlopen", fake):
+            r = self.a.wiki_search("Kuantum bilgisayarların son durumu hakkında ne biliyorsun")
+        self.assertEqual(r[0]["title"], "Kuantum hesaplama (Vikipedi tr)")
+        self.assertTrue(all("Mozilla" not in u for u in uas))
+        self.assertEqual(len(qs), 2)                                          # once tam cumle, sonra anahtar kelimeler
+        self.assertEqual(self.a.keywords("YouTube'da Amerika'da en çok izlenen"), "YouTube Amerika izlenen")
+
+
 class BugunNeYaptin(unittest.TestCase):
     def setUp(self):
         import gelisim_rapor

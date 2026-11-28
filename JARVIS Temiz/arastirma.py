@@ -25,6 +25,12 @@ from typing import Callable, Optional
 log = logging.getLogger("jarvis.arastirma")
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+# Vikipedi sahte tarayici kimligini bot sayip 429 veriyor (2026-11-28 olculdu: ayni sorgu durust kimlikle 200). Iletisim bilgisi YOK (gizlilik).
+WIKI_UA = "JARVIS-Temiz/1.0 (kisisel masaustu asistan; python-urllib)"
+DDG_REST = 90.0          # DuckDuckGo bot sayfasi (202 + 'anomaly') verince bu kadar sn ona istek atilmaz
+_ddg_block = {"until": 0.0}
+_STOP = {"ve", "ile", "bir", "bu", "su", "şu", "o", "da", "de", "mi", "mı", "ne", "nasil", "nasıl", "hakkinda", "hakkında", "icin", "için",
+         "en", "cok", "çok", "son", "olan", "gibi", "kadar", "daha", "the", "of", "in", "and", "a", "an", "to", "for", "on", "about"}
 MAX_PAGE_BYTES = 700_000
 PAGE_CHARS = 5000
 
@@ -68,6 +74,8 @@ def _clean(s: str) -> str:
 
 
 def ddg_search(query: str, n: int = 8) -> list[dict]:
+    if time.monotonic() < _ddg_block["until"]:
+        raise RuntimeError("duckduckgo dinleniyor (bot sayfasi)")
     req = urllib.request.Request("https://html.duckduckgo.com/html/?" + urllib.parse.urlencode({"q": query, "kl": "tr-tr"}),
                                  headers={"User-Agent": UA})
     with urllib.request.urlopen(req, timeout=10) as r:
@@ -81,26 +89,46 @@ def ddg_search(query: str, n: int = 8) -> list[dict]:
             url = "https:" + url
         if url.startswith("http") and "duckduckgo.com/y.js" not in url:
             out.append({"title": _clean(title) or url, "uri": url})
+    if not out and "anomaly" in page.lower():
+        # Art arda aramada DDG 202 + bot dogrulama sayfasi veriyor (2026-11-28): sonuc yok sanilip 'internet yok' deniyordu.
+        _ddg_block["until"] = time.monotonic() + DDG_REST
+        log.info("duckduckgo bot sayfasi verdi; %d sn dinlendiriliyor", DDG_REST)
+        raise RuntimeError("duckduckgo istekleri sinirliyor")
     return out[:n]
 
 
+def keywords(query: str, k: int = 4) -> str:
+    """Uzun Turkce cumleden arama kelimeleri: kesme ekli sozcuk koku ('YouTube'da' -> 'YouTube'), dolgu kelimeleri atilir."""
+    words = []
+    for w in re.findall(r"[\w'’]+", query or ""):
+        w = re.split(r"['’]", w)[0]
+        if len(w) > 2 and w.lower() not in _STOP and w.lower() not in (x.lower() for x in words):
+            words.append(w)
+    return " ".join(words[:k])
+
+
 def wiki_search(query: str, n: int = 5) -> list[dict]:
-    """Yedek: Vikipedi (tr, sonra en) arama sonuclari."""
+    """Yedek: Vikipedi (tr, sonra en) arama sonuclari. Uzun cumle sonuc vermezse anahtar kelimelerle yeniden dener."""
+    import json
     out = []
+    short = keywords(query)
     for lang in ("tr", "en"):
-        url = f"https://{lang}.wikipedia.org/w/api.php?" + urllib.parse.urlencode(
-            {"action": "query", "list": "search", "srsearch": query, "format": "json", "srlimit": n})
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": UA})
-            with urllib.request.urlopen(req, timeout=8) as r:
-                import json
-                for it in json.loads(r.read().decode())["query"]["search"]:
-                    out.append({"title": it["title"] + f" (Vikipedi {lang})",
-                                "uri": f"https://{lang}.wikipedia.org/wiki/" + urllib.parse.quote(it["title"].replace(" ", "_"))})
-        except Exception:  # noqa: BLE001
-            continue
-        if out:
-            break
+        for q in dict.fromkeys([query, short]):
+            if not q:
+                continue
+            url = f"https://{lang}.wikipedia.org/w/api.php?" + urllib.parse.urlencode(
+                {"action": "query", "list": "search", "srsearch": q, "format": "json", "srlimit": n})
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": WIKI_UA})
+                with urllib.request.urlopen(req, timeout=8) as r:
+                    for it in json.loads(r.read().decode())["query"]["search"]:
+                        out.append({"title": it["title"] + f" (Vikipedi {lang})",
+                                    "uri": f"https://{lang}.wikipedia.org/wiki/" + urllib.parse.quote(it["title"].replace(" ", "_"))})
+            except Exception as exc:  # noqa: BLE001
+                log.info("vikipedi aramasi olmadi (%s): %s", lang, exc)
+                continue
+            if out:
+                return out[:n]
     return out[:n]
 
 
@@ -112,6 +140,11 @@ def web_search(query: str, n: int = 8) -> list[dict]:
     except Exception as exc:  # noqa: BLE001
         log.info("ddg basarisiz: %s", exc)
     return wiki_search(query, n)
+
+
+def search_blocked() -> bool:
+    """Arama motoru su an bizi sinirliyor mu (kullaniciya 'internet yok' yerine dogru sebep soylemek icin)."""
+    return time.monotonic() < _ddg_block["until"]
 
 
 # ---------------------------------------------------------------- sayfa metni
@@ -178,7 +211,8 @@ def gather(query: str, cancel: Optional[threading.Event], progress: Optional[Pro
         progress("web'de aranıyor", 8)
     found = _cancellable(lambda: web_search(query, 8), cancel)
     if not found:
-        raise RuntimeError("Arama sonucu bulunamadı (internet bağlantısını kontrol et).")
+        raise RuntimeError("Arama motoru şu an istekleri sınırlıyor; birkaç dakika sonra tekrar dene." if search_blocked()
+                           else "Arama sonucu bulunamadı (internet bağlantısını kontrol et).")
     _check(cancel)
     cands = found[: k + 3]
     out: list[dict] = []
@@ -267,6 +301,8 @@ def lookup(query: str, k: int = 3) -> str:
         log.info("web_lookup basarisiz: %s", exc)
         return "İnternete şu an ulaşamadım."
     if not found:
+        if search_blocked():
+            return "Arama motoru şu an istekleri sınırlıyor; sonuç alamadım. Uydurma, kullanıcıya biraz sonra tekrar denemeyi söyle."
         return "Bu konuda web'de bir sonuç bulamadım."
     # Sesli sohbette bekleme kisa olmali: ilk sayfalar paralel cekilir, en fazla ~4 sn beklenir, yetisenler kullanilir.
     ex = ThreadPoolExecutor(max_workers=4)
