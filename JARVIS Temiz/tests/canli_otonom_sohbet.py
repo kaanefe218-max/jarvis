@@ -98,6 +98,7 @@ def main() -> int:
             print(("OK   " if ok else "HATA ") + name, "|", names(r), "|", r.get("cevap", "")[:120].replace("\n", " "), flush=True)
             time.sleep(1.5)
 
+        low = lambda r: r.get("cevap", "").lower()  # noqa: E731
         if TUR == 3:
             step("reels", "Bana kısa bir reels videosu hazırla, konuyu sen seç",
                  lambda r: ("make_reels" in names(r), "make_reels çağrıldı, konu sorulmadı"), wait=60)

@@ -184,3 +184,18 @@ Sentetik sesle gerçek Gemini Live'da geçti; gerçek ses/oda/hoparlörle denenm
 - [ ] Uzun cümleyi duraklayarak söyle: JARVIS cümle ortasında atılıyor mu? (#35)
 - [ ] Görev sürerken (rakip analizi) JARVIS'i Görev Yöneticisi'nden kapat → açınca "nerede kalmıştık" → işin yarıda kaldığını söylemeli, kendiliğinden tekrar başlatmamalı.
 - Geri dönüş: `git checkout geri-donus-core-rebuild-oncesi -- "JARVIS Temiz"`.
+
+## 8. Otonom geliştirme (2026-11-28, dal `gelistirme/otonom-gelistirme`) — gerçek ses/hoparlörle
+Otomatik testler ve sentetik sesle gerçek Gemini denemesi geçti; aşağıdakiler GERÇEK insan sesi ve kulak gerektirir.
+- [ ] **Beklemeli söz kesme (en önemlisi):** Kulaklıksız, JARVIS'e uzun bir şey anlattır ve SUSARAK dinle. JARVIS kendi kendine
+      kesilirse en fazla ~1,5 sn durup KALDIĞI YERDEN devam etmeli (eskiden cümlenin kalanı kayboluyordu). Log'da
+      `soz kesme dogrulanmadi (...) JARVIS kaldigi yerden devam ediyor` satırı görünmeli.
+- [ ] Gerçekten araya gir ("dur, başka bir şey soracağım"): JARVIS hemen susmalı ve geri GELMEMELİ. Log'da
+      `sunucu soz kesmeyi onayladi` ya da `soz kesme dogrulandi (...)` olmalı.
+- [ ] Çok kısa araya girme ("hı", öksürük): JARVIS kısa duraksayıp devam etmeli; ardından "dur" dersen kesilmeli.
+- [ ] Kesmeden sonra JARVIS'in sözünün başı/sonu yutuluyor mu, duraksama rahatsız edici mi? (kulakla değerlendir)
+- [ ] "Yarın saat dokuzda ... hatırlat" → panelde/`notlar.json`'da YARININ tarihi olmalı.
+- [ ] "Yarın İstanbul'da hava nasıl?" → "yarın tahmini: en yüksek/en düşük" demeli (şu anki havayı değil).
+- [ ] "Ajan ekibinle ... araştır" → bitince JARVIS sonucu SESLİ söylemeli.
+- [ ] "Bugün ne yaptın?" → bu geliştirme raporunu kısaca anlatmalı.
+- Geri dönüş: dalı birleştirmemek yeterli; birleştirildiyse `git checkout geri-donus-otonom-gelistirme-oncesi -- "JARVIS Temiz"`.

@@ -109,7 +109,7 @@ class Derleme(unittest.TestCase):
 
 class VeriYalitimi(unittest.TestCase):
     def test_testler_gercek_appdata_dosyalarina_yazmaz(self):
-        """Test sirasinda iceri alinmis modullerin dosya yollari GERCEK %APPDATA%\JARVIS Temiz altinda olmamali (kullanici verisi korunur)."""
+        r"""Test sirasinda iceri alinmis modullerin dosya yollari GERCEK %APPDATA%\JARVIS Temiz altinda olmamali (kullanici verisi korunur)."""
         import importlib
         real = (Path(os.environ.get("APPDATA") or Path.home()) / "JARVIS Temiz").resolve()
         importlib.import_module("ajan")
