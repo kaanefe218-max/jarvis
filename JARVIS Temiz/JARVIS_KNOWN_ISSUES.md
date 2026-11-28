@@ -45,3 +45,9 @@
 | 41 | `test_neural.SenaryoC_KendiniOnarma` zamanlamaya bağlı kararsızdı (5'te 1) | **Çözüldü (2026-11-28)** | Test anlık ajan durumu yerine olay kaydına bakıyor (10/10) |
 | 42 | Görev yürütücüsü gerçek limit mesajıyla denenemedi: bu bilgisayardaki `claude` CLI oturum açmamış | Doğrulanamadı | Kullanıcı bir kez `claude` → `/login`; sahte CLI testleri geçiyor |
 | 43 | Tam paket koşusu sırasında `%TEMP%` altındaki test klasörleri dışarıdan silinebiliyor (252 sahte hata) | Ortam | Tam paketi özel TEMP ile çalıştır |
+| 44 | Hoparlörde yankı kaçağı ara sıra "kullanıcı sözü" sayılıyor (gerçek log 2026-11-28 02:42:18 / 03:38:19; fazlalık 2,2-2,3) ve JARVIS'in cevabı yarıda siliniyordu | **Zararsızlaştırıldı (2026-11-28, dal `gelistirme/otonom-gelistirme`)** | Beklemeli kesme: doğrulanmayan kesmede 1,5 sn (cevap bitmişse 3 sn) durup kaldığı yerden sürer. Eşik ayarı yapılmadı (yalnız 2 gerçek örnek); EVDE §8 |
+| 45 | 1008 "session not found or expired" sonrası 3.8-live'dan 3.1'e geçiş | **Çözüldü (2026-11-28)** | `jarvis.stale_resume` |
+| 46 | "Yarın" hatırlatıcısı bugüne kuruluyordu; "yarın hava" şu anki havayı veriyordu | **Çözüldü (2026-11-28)** | `notlar._parse_when`, `hava.get_weather(gun=)` |
+| 47 | Art arda araştırmada DuckDuckGo bot sayfası (202 'anomaly'); Vikipedi sahte tarayıcı kimliğine 429 → "internet yok" | **Çözüldü (2026-11-28)** | DDG 90 sn dinlenir, Vikipedi dürüst kimlik + anahtar kelime. DDG engeli sürdükçe aramalar yalnız Vikipedi'ye düşer (kalite düşük) |
+| 48 | `test_gunluk.Render` (5 test) tam pakette kırmızı, tek başına yeşil | Kararsız (ortam) | ffmpeg "moov atom not found": aynı anda başka ağır iş (canlı ses testi) koşarken görüldü |
+| 49 | Boşta arayüz CPU ≈%36-40 tek çekirdek (12 çekirdekte ≈%3), ölçüm tam paket koşarken | Ölçüldü | Çekirdek çizimi korunan alan; ayrı, ölçümlü iş |

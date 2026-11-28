@@ -428,6 +428,15 @@ Yeni özellik değil; canlı testteki "unutuyor / selamda iş başlatıyor / rap
 - `router.dispatch` hataları "BAŞARISIZ (işlem yapılmadı…)" ile başlar (`ajan.py` tanır). `jarvis.DURUSTLUK_KURALI` (REELS_RULE hâlâ en sonda).
 - Testler `tests/test_core_rebuild.py`; canlı (elle) `tests/canli_core_senaryo.py` (gerçek araçlar, geçici hafıza; masaüstü testi kendi kalıntısını siler), `tests/canli_baglam_olcum.py [trigger]`.
 
+## Otonom geliştirme (2026-11-28; dal `gelistirme/otonom-gelistirme`, etiket `geri-donus-otonom-gelistirme-oncesi`; rapor `JARVIS_GELISTIRME_RAPORU.md`)
+- **Beklemeli söz kesme** (ses kodu, hash bilinçli güncellendi): yerel kesmede `Speaker.hold()` (kuyruk ATILMAZ), `BargeGate.pending`. Kesinleştiren: sunucu `interrupted`, kullanıcı sözü yazısı, (cevap bitmişken) yeni ses, ya da yankı kuyruğundan (gecikme+150 ms, ≥0,6 sn) sonra mikrofonda ≥5 kare gerçek ses (`jarvis.barge_voice`). Hiçbiri yoksa `CONFIRM_WAIT` 1,5 sn (cevap bitmişse 3 sn) sonra `resume()`: log `soz kesme dogrulanmadi ... kaldigi yerden devam`. Mikrofon kapatılınca bekleme bırakılır. Neden: gerçek log'da 2 yanlış kesme (fazlalık 2,2-2,3, sunucu onayı yok).
+- `jarvis.stale_resume`: 1008 "session not found/expired" model hatası DEĞİL (eskiden 3.1'e geçiyordu).
+- `notlar._parse_when` "yarın/bugün/öbür gün SS:DD", "GG.AA.YYYY"; `hava.get_weather(gun=yarin)` wttr.in 3 günlük tahmin.
+- Neural motoru bildirime `origin` verir; `App._neural_notify` sesli ("ses") görevin sonucunu `say_text` ile söyler.
+- `arastirma`: Vikipedi'ye dürüst UA (`WIKI_UA`; sahte Mozilla'ya 429), uzun cümlede `keywords()`, DDG 202 "anomaly" → 90 sn dinlenme + "arama motoru sınırlıyor" mesajı.
+- `gelisim_rapor.py` → `gelistirme_raporu` ("Bugün ne yaptın?"): bu raporu salt okunur özetler; `RAPOR_KURALI` talimatta (REELS_RULE yine en sonda).
+- Canlı (elle): `tests/canli_otonom_sohbet.py [--tur2|--tur3]` (geçici APPDATA; tur3 gerçek Reels, Edge TTS, ffprobe/LUFS). Testler `tests/test_otonom_gelistirme.py`.
+
 ## Eski projeler (dokunma, sadece referans)
 `..\JARVIS V3 gelistirme` (Alp Ünlü'nün V3'ü + 18 özellik; tkinter, Gemini Live, `actions/` modülleri; bu
 klasör onun `.venv`'ini kullanıyor). `..\OpenJarvis-gelistirilmis` (Stanford OpenJarvis tabanlı web arayüzlü
