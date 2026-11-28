@@ -35,7 +35,8 @@ SIM_MAX = 0.55              # bu benzerlikte ve ustunde kare 'JARVIS'in kendi ya
 NEED = 5                    # pencere icinde gereken kanit karesi
 WINDOW = 20                 # 600 ms
 SPAN = 0.20                 # ilk-son kanit arasi en az (sn)
-DUCK_NEED = 1               # bu kadar kanitta hoparlor kisilir (kesme degil)
+DUCK_NEED = 2               # son DUCK_SPAN icinde bu kadar kanitta hoparlor kisilir (kesme degil)
+DUCK_SPAN = 0.095           # (sn) govde darbesi 1-2 karede soner, sesli harf surer: tek kare/tek darbe kismaz (2026-11-28)
 DUCK_HOLD = 0.6             # tam kisma bu kadar surer (sn)
 DUCK_HOLD_SOFT = 0.35       # tek kanitta hafif kisma suresi
 DUCK_SOFT = 0.45            # hafif kisma kazanci (~-7 dB); tam kisma 0.18
@@ -45,6 +46,12 @@ SIM_LOW = 0.40              # bu benzerligin altinda (hoparlore hic benzemiyor) 
 EXCESS_LOW = 1.0            # ... fazlalik bu kadar yeter (gercek Gemini sesiyle olculdu; 0 = kapali)
 RATIO_MIN = 0.28            # temiz/ham: AEC'nin bastiramadigi pay
 EXCESS_MIN = 2.0            # temiz ses, beklenen yanki seviyesinin en az bu kati olmali (kacak: ortanca 0,6; kullanici: 30)
+# INSAN SESI SARTI (2026-11-28, kullanici: 'laptopa dokununca JARVIS sesini kisiyor'): gercek cihaz kayitlarina karistirilan
+# govde surtunmesi/darbe/klavye/ruzgar seslerinin 17'den 16'si kisma ya da kesme tetikliyordu (VAD bunlari konusma sayabiliyor,
+# hoparlore benzemedikleri icin yanki da sayilmiyorlardi). Sesli harfte perde vardir: 80-400 Hz otokorelasyon tepesi kullanici
+# karelerinde ort. 0,79 (alt %10: 0,57); darbe/surtunme/tik perdesizdir. Bu esigin altindaki kare kanit sayilmaz.
+VOICE_MIN = 0.45
+DECAY_MAX = 0.45            # onceki kanit karesinin bu katindan hizla sonen kare (govde darbesi) kanit sayilmaz
 DEFAULT_RANGE = (150, 900)  # far yazimi -> mikrofon gecikmesi bilinmiyorken aranan aralik (ms)
 _EDGES = np.geomspace(150, 4000, 21)
 _FREQS = np.fft.rfftfreq(512, 1 / RATE)
@@ -59,6 +66,24 @@ def bands(x: np.ndarray) -> np.ndarray:
 
 
 _SILENT = (bands(np.zeros(FRAME, np.float32)), True)
+
+
+_LAGS = np.arange(RATE // 400, RATE // 80)     # 80-400 Hz perde araligi (ornek)
+
+
+def voicing(x: np.ndarray) -> float:
+    """30 ms karede normalize otokorelasyon tepesi (80-400 Hz): sesli harf ~0,6-0,95; darbe, surtunme, tik, fan < 0,4."""
+    x = np.asarray(x, np.float64)
+    x = x - x.mean()
+    e = float(np.dot(x, x))
+    if e <= 1e-6:
+        return 0.0
+    n = len(x)
+    f = np.fft.rfft(x, 2 * n)
+    ac = np.fft.irfft(f * np.conj(f))[:n]
+    c2 = np.concatenate([[0.0], np.cumsum(x[::-1] ** 2)])[::-1]      # c2[k] = sum(x[k:]**2)
+    tail = c2[_LAGS]
+    return float(np.max(ac[_LAGS] / (np.sqrt(e * tail) + 1e-9)))
 
 
 class FarHistory:
@@ -156,6 +181,8 @@ class EchoAwareBargeDetector:
         self._n = 0
         self._t0: float | None = None
         self.last_sim: float | None = None
+        self.last_voice: float | None = None
+        self._prev_ev_level = 0.0
         self.coupling: float | None = None   # ham mikrofon / far seviyesi (yanki yolu kazanci)
         self.last_excess: float | None = None
         self.first_evidence_frames = 0    # kesme anindaki ilk kanit karesinin kac kare once oldugu (on tampon icin)
@@ -286,9 +313,15 @@ class EchoAwareBargeDetector:
             self.hist.clear()
             return False, False
         ratio = clean_level / max(raw_level, 1)
-        cand = voiced and clean_level > max(500, 3 * max(self.noise, self.idle_floor)) and ratio >= RATIO_MIN
+        cand0 = cand = voiced and clean_level > max(500, 3 * max(self.noise, self.idle_floor)) and ratio >= RATIO_MIN
+        self.last_voice = None
+        if cand and VOICE_MIN:
+            self.last_voice = voicing(x)
+            cand = self.last_voice >= VOICE_MIN          # perdesiz (darbe/surtunme/klavye) kare kanit degil
+        if cand and DECAY_MAX and self._prev_ev_level and clean_level < DECAY_MAX * self._prev_ev_level:
+            cand = False                                   # hizla sonen tek vurus (rezonansli darbe perdeli gorunebilir)
         fl = self.far_level(t)
-        if fl is not None and fl > 300 and not cand:      # yanki yolu kazancini ogren (yalniz JARVIS'in sesi varken)
+        if fl is not None and fl > 300 and not cand0:     # yanki yolu kazancini ogren (yalniz JARVIS'in sesi varken)
             g = raw_level / fl
             self.coupling = g if self.coupling is None else 0.98 * self.coupling + 0.02 * g
         self.last_excess = (clean_level / max(self.coupling * fl, 50.0)) if (fl is not None and self.coupling) else None
@@ -307,13 +340,15 @@ class EchoAwareBargeDetector:
                 ev = bool(EXCESS_LOW and sim is not None and sim < SIM_LOW and self.last_excess >= EXCESS_LOW)
         if self.features is not None:
             self.features.append((t, cand, self.last_sim if cand else None, ratio, raw_level, clean_level, self.last_excess))
+        self._prev_ev_level = clean_level if ev else 0.0
         self.hist.append((t, ev))
         ts = [a for a, e in self.hist if e]
-        if len(ts) >= DUCK_NEED and ev:
+        recent = [a for a in ts if t - a <= DUCK_SPAN]
+        if len(recent) >= DUCK_NEED and ev:
             # JARVIS'i kisa sure kis: yanki duser, AEC cift konusmada kullanicinin sesini bastirmayi birakir, kanit hizla
             # birikir (gercek Gemini sesiyle olculdu: 0 dB kullanici 3,5 -> 1,5 sn; -8 dB kullanici kaciyordu -> 2-3 sn).
             # Tek kanit: hafif (~-7 dB, kisa); >=2 kanit: tam kisma. Yanlis tek kanit (yanki kacagi) sesi hafifce dalgalandirir.
-            strong = len(ts) >= 2
+            strong = len(ts) >= 3
             self._duck_until = max(self._duck_until, t + (DUCK_HOLD if strong else DUCK_HOLD_SOFT))
             self.duck_level = 0.18 if strong or (self.duck_level == 0.18 and t < self._duck_until) else DUCK_SOFT
         duck = t < self._duck_until
