@@ -33,6 +33,11 @@ class OturumDevamAnahtari(unittest.TestCase):
         self.assertFalse(jarvis.stale_resume("1011 Internal error encountered."))
         self.assertFalse(jarvis.stale_resume(""))
 
+    def test_hareketsizlik_kapanmasi_hata_sayilmaz(self):
+        src = (ROOT / "jarvis.py").read_text(encoding="utf-8")
+        i = src.index('if "client inactivity" in str(exc).lower():')
+        self.assertLess(i, src.index('log.exception("oturum hatasi")'))   # traceback'ten once, sessiz yeniden baglanti
+
     def test_mikrofon_kapaninca_bekleyen_kesme_birakilir(self):
         src = (ROOT / "jarvis.py").read_text(encoding="utf-8")
         i = src.index("if self.muted:")

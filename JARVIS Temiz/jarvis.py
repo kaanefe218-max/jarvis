@@ -1007,6 +1007,12 @@ class Core:
                         mic = reopen_mic(pa, mic)
                         self.emit("text", ("sys", "Mikrofon yenilendi."))
                         continue
+                    if "client inactivity" in str(exc).lower():
+                        # Mikrofon kapaliyken Google oturumu ~2 dk'da bir kapatiyor (log 2026-11-25 20:44-20:53): bu bir hata degil,
+                        # devam anahtariyla sessizce yeniden baglan (eskiden her seferinde traceback + Sistem panelinde hata).
+                        log.info("oturum hareketsizlikten kapandi (mikrofon kapali olabilir); ayni modelle yeniden baglaniliyor")
+                        await asyncio.sleep(0.3)
+                        continue
                     log.exception("oturum hatasi")
                     if is_auth_error(exc):
                         self.emit("bad_key", str(exc))
