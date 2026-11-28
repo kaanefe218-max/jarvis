@@ -66,7 +66,8 @@ class Derleme(unittest.TestCase):
                  "yt_dlp", "av", "requests", "scenedetect", "torch", "onnxruntime", "winsound", "win32ui", "comtypes", "pycaw", "keyboard", "mss",
                  "pyautogui", "pynput", "win32com", "wmi", "yaml", "certifi", "tzdata", "nvidia", "soundfile", "scipy", "pygame",
                  "openai", "httpx", "websockets", "pyperclip", "bs4", "lxml", "duckduckgo_search", "ddgs", "tkinterdnd2", "ollama",
-                 "_winapi", "msvcrt", "winreg", "kokoro_onnx"}
+                 "_winapi", "msvcrt", "winreg", "kokoro_onnx",
+                 "evren_api"}   # 2026-11-28 bilincli: %LOCALAPPDATA%\EVREN-Claude\ (dis klasor), gorev_yurutucu istege bagli yukler; yoksa EVREN gecisi kapali
         unknown = {}
         for p in py_files():
             tree = ast.parse(p.read_text(encoding="utf-8"))
