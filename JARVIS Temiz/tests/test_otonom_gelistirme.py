@@ -13,7 +13,7 @@ _TMP = tempfile.mkdtemp(prefix="jarvis_otonom_")
 for _k, _v in (("JARVIS_LOG_FILE", "j.log"), ("JARVIS_BELLEK_DB", "b.db"), ("JARVIS_BELLEK_PENDING", "p.json"), ("JARVIS_PCLOG_FILE", "pc.jsonl"),
                ("JARVIS_PERF_FILE", "perf.jsonl"), ("JARVIS_SETTINGS_FILE", "a.json"), ("JARVIS_YT_FILE", "yt.dpapi"),
                ("JARVIS_PROJE_DIR", "kanallar"), ("JARVIS_GEMINI_KEY_FILE", "k.dpapi"), ("JARVIS_ANAHTAR_FILE", "an.dpapi"),
-               ("JARVIS_ANAHTAR_DURUM_FILE", "ad.json")):
+               ("JARVIS_ANAHTAR_DURUM_FILE", "ad.json"), ("JARVIS_SOHBET_API_FILE", "sohbet_api.json")):
     os.environ.setdefault(_k, os.path.join(_TMP, _v))     # gercek %APPDATA% verisine dokunma (VeriYalitimi)
 os.environ.setdefault("JARVIS_BELLEK_NO_WORKER", "1")
 os.environ.setdefault("JARVIS_NO_SOUND", "1")
