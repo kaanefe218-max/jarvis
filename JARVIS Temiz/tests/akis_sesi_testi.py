@@ -18,9 +18,11 @@ NEW = b"\x02\x00" * 2400   # 0.1 sn "yeni cevap"
 class FakeStream:
     def __init__(self):
         self.written = bytearray()
+        self.times = []   # her yazimin zamani (bekleme bosluklarini olcmek icin)
 
     def write(self, part):
         self.written += part
+        self.times.append(time.monotonic())
         time.sleep(len(part) / 2 / jarvis.OUT_RATE)   # gercek zamanli calma
 
 
@@ -145,6 +147,7 @@ def run(script, cut_time, mic=None, lead=None):
     w = bytes(pa.stream.written)
     run.session = session
     run.pa_written = w
+    run.pa_times = list(pa.stream.times)
     return w.count(b"\x01\x00") / jarvis.OUT_RATE, w.count(b"\x02\x00") / jarvis.OUT_RATE, session.sent
 
 
@@ -256,16 +259,39 @@ sent_hi, played_hi = run_v3(3000)
 check("H V3 esik ustu ses: kesme oldu, eski ses durdu", sent_hi > 40 and played_hi < 1.0,
       f"{sent_hi} parca gonderildi, eski ses {played_hi:.2f} sn")
 
-# --- A: uzun cevap suruyor, kullanici 0.5 sn'de kesiyor; sunucu ONAY VERMIYOR, eski ses 3 sn daha akiyor,
-#        sonra turn_complete ve yeni cevap geliyor.
+# --- A0: YANLIS KESME (gercek log 2026-11-28 02:42:18 / 03:38:19: JARVIS'in kendi yankisi). Yerel kesme 0.5 sn'de; sunucu onaylamiyor,
+#         kullanicinin sozu yok, mikrofon sessiz. JARVIS BEKLEME (CONFIRM_WAIT) sonunda KALDIGI YERDEN surmeli, cevabin kalani atilmamali.
+script = [(0.0 + i * 0.005, Msg(OLD)) for i in range(40)]           # 4 sn ses, cok hizli geliyor (cevap sunucuda 0.3'te biter)
+script += [(0.3, Msg(turn_complete=True)), (6.5, Msg())]
+old, new, sent = run(script, 0.5)
+ts = run.pa_times
+gaps = [b - a for a, b in zip(ts, ts[1:])]
+check("A0 yanlis kesmede cevabin kalani atilmadi (kaldigi yerden surdu)", old > 3.8, f"eski ses {old:.2f} sn / 4.00")
+check("A0 bekleme suresince hoparlor durdu", gaps and max(gaps) > jarvis.BargeGate.CONFIRM_WAIT_DONE - 0.6,
+      f"en uzun bosluk {max(gaps) if gaps else 0:.2f} sn")
+script = [(0.0 + i * 0.02, Msg(OLD)) for i in range(40)] + [(1.9, Msg(OLD)), (2.0, Msg(turn_complete=True)), (6.5, Msg())]
+old, new, sent = run(script, 0.5)
+gaps = [b - a for a, b in zip(run.pa_times, run.pa_times[1:])]
+check("A0 cevap sunucuda surerken yanlis kesme: CONFIRM_WAIT sonra devam", old > 4.0 and gaps and
+      jarvis.BargeGate.CONFIRM_WAIT - 0.4 < max(gaps) < jarvis.BargeGate.CONFIRM_WAIT + 0.6,
+      f"eski ses {old:.2f} sn / 4.10, en uzun bosluk {max(gaps) if gaps else 0:.2f} sn")
+
+# --- A: uzun cevap suruyor, kullanici 0.5 sn'de kesiyor ve KONUSMAYI SURDURUYOR (yanki kuyrugundan sonra mikrofonda gercek ses);
+#        sunucu ONAY VERMIYOR, eski ses 3 sn daha akiyor, sonra turn_complete ve yeni cevap geliyor.
 script = [(0.0 + i * 0.02, Msg(OLD)) for i in range(60)]            # 6 sn ses, 1.2 sn'de (hizli) geliyor
 script += [(1.3 + i * 0.1, Msg(OLD)) for i in range(30)]            # kesmeden sonra 3 sn daha eski ses
 script += [(4.4, Msg(turn_complete=True))]
 script += [(4.6 + i * 0.02, Msg(NEW)) for i in range(10)]           # 1 sn yeni cevap
 script += [(4.9, Msg(turn_complete=True))]
-old, new, sent = run(script, 0.5)
+_orig_voice = jarvis.barge_voice
+jarvis.barge_voice = lambda d, c, lvl: True
+try:
+    old, new, sent = run(script, 0.5)
+finally:
+    jarvis.barge_voice = _orig_voice
 check("A eski cevap kesildikten sonra en fazla LIMIT kadar sustu", old < 0.5 + jarvis.BargeGate.LIMIT + 0.2,
       f"eski ses {old:.2f} sn calindi (0.5 sn kesmeden once, LIMIT {jarvis.BargeGate.LIMIT} sn susturma)")
+check("A kullanici konusmayi surdurunce kesilen cevap geri gelmedi", old < 0.7, f"eski ses {old:.2f} sn")
 check("A yeni cevap tam calindi", abs(new - 1.0) < 0.05, f"yeni ses {new:.2f} sn / 1.00")
 after = [t for t in sent if 0.5 <= t <= 0.5 + jarvis.BargeGate.LIMIT]
 check("A kesmeden sonra susturma suresince mikrofon kesintisiz gitti", len(after) > 70,

@@ -268,6 +268,7 @@ class Speaker:
         # Bu yuzden sinir sadece guvenlik icin (2 dk). Eskiden 3 sn idi ve cumle ortasindan ses atiyordu.
         self._max_queued_bytes = OUT_RATE * 2 * 120
         self._closed = False
+        self._held = False
         self.level = 0.0
         self.last_audio = 0.0
         self._gain = 1.0
@@ -300,8 +301,17 @@ class Speaker:
     def set_duck(self, enabled: bool, level: float = 0.18) -> None:
         self._target_gain = max(0.05, min(1.0, float(level))) if enabled else 1.0
 
+    def hold(self) -> None:
+        """Calmayi oldugu yerde durdur, kuyrugu ATMA (beklemeli soz kesme: kesme dogrulanmazsa resume() kaldigi yerden calar)."""
+        self._held = True
+        self.level = 0.0
+
+    def resume(self) -> None:
+        self._held = False
+
     def clear(self) -> None:
         self._gen += 1
+        self._held = False
         self._target_gain = self._gain = 1.0
         self.last_audio = 0.0
         self.level = 0.0
@@ -313,7 +323,7 @@ class Speaker:
                 self._queued_bytes = 0
 
     def busy(self) -> bool:
-        return not self.q.empty() or time.monotonic() - self.last_audio < 0.25
+        return self._held or not self.q.empty() or time.monotonic() - self.last_audio < 0.25
 
     def _run(self) -> None:
         while True:
@@ -324,10 +334,16 @@ class Speaker:
                 self._queued_bytes = max(0, self._queued_bytes - len(data))
             gen = self._gen
             # kucuk parcalarla yaz ki soz kesme hemen etkili olsun
-            for i in range(0, len(data), 2048):
+            i = 0
+            while i < len(data):
                 if gen != self._gen:
                     break
+                if self._held:              # beklemeli kesme: yeri kaybetmeden bekle
+                    self.level = 0.0
+                    time.sleep(0.01)
+                    continue
                 part = data[i:i + 2048]
+                i += 2048
                 gain = self._gain
                 target = self._target_gain
                 if gain != 1.0 or target != 1.0:
@@ -366,6 +382,27 @@ def rms(pcm: bytes) -> float:
 
     a = array.array("h", pcm[: n * 2])
     return math.sqrt(sum(x * x for x in a[::4]) / max(1, len(a[::4])))
+
+
+def stale_resume(msg: str) -> bool:
+    """Gemini Live hatasi suresi dolmus/bulunamayan OTURUM (devam anahtari) mi? Model bulunamadi (404) ile karistirilmamali."""
+    m = (msg or "").lower()
+    return ("session not found" in m or "session expired" in m or "not found or expired" in m
+            or ("1008" in m and "requested entity was not found" in m))
+
+
+def barge_voice(detector, clean: bytes, level: float) -> bool:
+    """Beklemeli kesmede (hoparlor susmusken) bu mikrofon karesi gercek konusma mi: VAD + oda tabaninin belirgin ustu."""
+    vad = getattr(detector, "vad", None)
+    if vad is None or len(clean) != CHUNK * 2:
+        return False
+    floor = max(float(getattr(detector, "noise", 80.0) or 80.0), float(getattr(detector, "idle_floor", 0.0) or 0.0))
+    if level <= max(500.0, 3.0 * floor):
+        return False
+    try:
+        return bool(vad.is_speech(clean, IN_RATE))
+    except Exception:  # noqa: BLE001
+        return False
 
 
 class BargeDetector:
@@ -455,27 +492,66 @@ class BargeGate:
     HEARD_LIMIT = 15.0  # kesmeden sonra sunucu kullanicinin sozunu yaziya dokduyse (gercek araya girme) eski cevap bu kadar susturulur:
                         # onay ('interrupted') gec gelirse kesilen cevabin kalan sesi 2,5 sn sonra GERI GELIYORDU
 
+    # BEKLEMELI KESME (2026-11-28, gercek kullanim log'u): yerel kesmelerin bir kismi JARVIS'in kendi yankisiydi (sunucu onaylamadi,
+    # kullanici 8-9 sn sonra konustu: 02:42:18, 03:38:19) ve cevabin kalani atiliyordu (2026-11-24 'cumlenin yarisinda susuyor').
+    # Artik yerel kesme once BEKLER: hoparlor durur ama kuyruk atilmaz. Sunucu onayi / kullanici sozunun yazisi / yanki kuyrugundan
+    # sonra mikrofonda suren gercek ses kesmeyi kesinlestirir; hicbiri gelmezse CONFIRM_WAIT sonunda JARVIS kaldigi yerden surer.
+    CONFIRM_WAIT = 1.5        # cevap sunucuda suruyorken (onay genelde 0,15-0,75 sn'de gelir)
+    CONFIRM_WAIT_DONE = 3.0   # cevap sunucuda bitmisken (onay gelmez; yazi 1,8-3,9 sn surdu, yeni cevap da kesinlestirir)
+
     def __init__(self):
         self.deadline = 0.0
         self.started = 0.0
+        self.pending = False      # yerel kesme henuz dogrulanmadi (hoparlor bekletiliyor)
+        self.turn_done = False    # eski cevap sunucuda bitti (turn_complete)
+        self.voice = 0            # bekleme sirasinda yanki kuyrugundan sonra duyulan gercek ses karesi
+        self.wait = self.CONFIRM_WAIT
 
     @property
     def active(self) -> bool:
         return self.deadline > 0
 
-    def start(self, now: float) -> None:
+    def start(self, now: float, turn_open: bool = True) -> None:
         self.started = now
         self.deadline = now + self.LIMIT
+        self.pending = True
+        self.turn_done = not turn_open
+        self.wait = self.CONFIRM_WAIT if turn_open else self.CONFIRM_WAIT_DONE
+        self.voice = 0
+
+    def wait_over(self, now: float) -> bool:
+        return self.pending and now - self.started >= self.wait
+
+    def confirm(self, now: float) -> None:
+        """Kesme gercek: eski cevap sunucuda bittiyse kapi tamamen acilir (gelecek ses yeni cevaptir), yoksa onaya kadar susturur."""
+        self.pending = False
+        if self.turn_done:
+            self.release()
 
     def heard(self, now: float) -> None:
         """Kesme sonrasi kullanicinin sozu yaziya dokuldu: kesme gercek, eski cevabi cevap sonuna/onaya kadar sustur."""
         if self.active:
-            self.deadline = max(self.deadline, self.started + self.HEARD_LIMIT)
+            if self.pending:
+                self.confirm(now)
+            if self.active:
+                self.deadline = max(self.deadline, self.started + self.HEARD_LIMIT)
+
+    def finished(self) -> None:
+        """Sunucu eski cevabi bitirdi (turn_complete). Beklemedeyken kapi acilmaz: karar bekleme sonunda verilir."""
+        if self.pending:
+            self.turn_done = True
+        else:
+            self.release()
 
     def release(self) -> None:
         self.deadline = 0.0
+        self.pending = False
+        self.turn_done = False
+        self.voice = 0
 
     def suppress(self, now: float) -> bool:
+        if self.pending:
+            return False          # bekleme: gelen ses kuyruga eklenir (hoparlor bekletildigi icin duyulmaz)
         if self.active and now >= self.deadline:
             self.release()
             log.warning("kesme onayi/cevap sonu gelmedi; %.1f sn sonra ses susturma kaldirildi", self.LIMIT)
@@ -964,6 +1040,12 @@ class Core:
                     if search and ("tool" in msg or "search" in msg or "unsupported" in msg):
                         search = False  # model aramayi desteklemiyorsa onsuz devam et
                         continue
+                    if self.resume_handle and stale_resume(msg):
+                        # 1008 'BidiGenerateContent session not found or expired': model DEGIL devam anahtari gecersiz
+                        # (eskiden 'not found' dalina dusup 3.8'den 3.1'e geciyordu: log 2026-11-23/25, canli test 2026-11-28).
+                        log.info("oturum devam anahtari gecersiz; ayni modelle (%s) yeni oturum aciliyor", model)
+                        self.resume_handle = None
+                        continue
                     if "not found" in msg or "not supported" in msg or "404" in msg:
                         nxt = next_model(model)
                         if nxt:
@@ -1055,6 +1137,20 @@ class Core:
                     barge.suppress(now)
                     # Hoparlore son yazilan ses mikrofona ~0,2-0,9 sn sonra varir (bu laptopta 430 ms olculdu): o kuyruk da yankidir.
                     tail = ((getattr(detector, "delay_ms", None) or 450) / 1000.0 + 0.15) if self.aec is not None else 0.0
+                    if barge.pending:
+                        # Beklemeli kesme: hoparlor durdu. Yanki kuyrugu gectikten sonra mikrofonda gercek ses suruyorsa kesme gercek.
+                        if now - barge.started >= max(tail, 0.6) and barge_voice(detector, data, level):
+                            barge.voice += 1
+                        if barge.voice >= 5:
+                            speaker.clear()
+                            barge.confirm(now)
+                            log.info("soz kesme dogrulandi (kullanici konusmayi surduruyor)")
+                        elif barge.wait_over(now):
+                            barge.release()
+                            speaker.resume()
+                            stats["resumed"] = stats.get("resumed", 0) + 1
+                            log.info("soz kesme dogrulanmadi (onay/ses yok, buyuk olasilikla yanki): JARVIS kaldigi yerden devam ediyor")
+                            self.emit("status", "KONUŞUYOR")
                     speaking = speaker.busy() or bool(speaker.last_audio and now - speaker.last_audio < tail)
                     # Soz kesildikten sonra mikrofon kesintisiz aksin: hoparlor susturuldu, yanki yok.
                     if not speaking or barge.active or now - cut_at < 0.4:
@@ -1081,6 +1177,7 @@ class Core:
                             cut_at = now
                             if turn["open"]:
                                 barge.start(now)
+                                barge.confirm(now)     # V3 kurali eski davranis: beklemesiz kesme
                             stats["barge"] += 1
                             log.info("kullanici sozu kesti (v3): ham=%.0f esik=%s", raw_lvl,
                                      self.settings.get("barge_in_level", 2800))
@@ -1109,15 +1206,14 @@ class Core:
                         speaker.set_duck(duck, getattr(detector, "duck_level", 0.18))
                         if cut:
                             cut_at = now
-                            # Cevap sunucuda hala aciksa kalan sesini sustur. Zaten bittiyse
-                            # susturma: gelecek ilk ses yeni cevaptir, onu yutmamak gerek.
-                            if turn["open"]:
-                                barge.start(now)
+                            # Beklemeli kesme: hoparlor durur, kuyruk atilmaz; dogrulanmazsa kaldigi yerden surer (BargeGate notu).
+                            # Cevap sunucuda bittiyse gelecek ilk ses yeni cevaptir: onu yutmamak icin suppress beklemede ses atmaz.
+                            barge.start(now, turn_open=turn["open"])
                             stats["barge"] += 1
                             log.info("kullanici sozu kesti: temiz=%.0f ham=%.0f oran=%.2f gecikme=%s cevap=%s %s",
                                      level, self.mic_level, level / max(1, self.mic_level), getattr(detector, "delay_ms", None),
                                      "suruyordu" if turn["open"] else "bitmisti", getattr(detector, "last_cut_info", ""))
-                            speaker.clear()
+                            speaker.hold()
                             lead = getattr(detector, "first_evidence_frames", None)
                             detector.reset()
                             gated["on"] = False
@@ -1132,10 +1228,10 @@ class Core:
                     if now - stats["t"] > 60:
                         sp = sorted(stats["speech"]) or [0]
                         log.info("mikrofon%s: konusma ~%d (en yuksek %d) | "
-                                 "susturulan %d, soz kesme %d", " (AEC+VAD)" if self.aec else "",
+                                 "susturulan %d, soz kesme %d (dogrulanmayip devam %d)", " (AEC+VAD)" if self.aec else "",
                                  sp[len(sp) // 2], sp[-1],
-                                 stats["gated"], stats["barge"])
-                        stats.update(t=now, speech=[], gated=0, barge=0)
+                                 stats["gated"], stats["barge"], stats.get("resumed", 0))
+                        stats.update(t=now, speech=[], gated=0, barge=0, resumed=0)
 
             async def receive():
                 try:
@@ -1157,6 +1253,9 @@ class Core:
                                     self.emit("status", "DİNLİYOR")
                                 it = getattr(sc, "input_transcription", None)
                                 if it and getattr(it, "text", None):
+                                    if barge.pending:
+                                        speaker.clear()                  # bekleyen kesme dogrulandi: eski cevabin kalani atilir
+                                        log.info("soz kesme dogrulandi (kullanici sozu yaziya dokuldu)")
                                     barge.heard(time.monotonic())        # kesme gercek: eski cevap geri gelmesin
                                     if not health["pending_since"]:
                                         health["pending_since"] = time.monotonic()
@@ -1169,7 +1268,7 @@ class Core:
                                     bellek.note("jarvis", ot.text)
                                 if getattr(sc, "turn_complete", False):
                                     turn["open"] = False
-                                    barge.release()
+                                    barge.finished()
                                     health["pending_since"] = 0.0
                                     self.emit("turn_end", None)
                                     bellek.turn_end()
@@ -1208,8 +1307,13 @@ class Core:
                             if data:
                                 health["pending_since"] = 0.0   # sunucu yasiyor (ses sustursak bile)
                                 # Ayni mesajda turn_complete/interrupted geldiyse bu ses o cevabin sonudur.
-                                if not (sc is not None and (getattr(sc, "turn_complete", False)
-                                                            or getattr(sc, "interrupted", False))):
+                                end_msg = sc is not None and (getattr(sc, "turn_complete", False) or getattr(sc, "interrupted", False))
+                                if barge.pending and barge.turn_done and not end_msg:
+                                    # eski cevap bitmisken yeni ses: sunucu kullaniciyi duyup yeni cevap veriyor -> kesme gercek
+                                    speaker.clear()
+                                    barge.release()
+                                    log.info("soz kesme dogrulandi (yeni cevap geldi)")
+                                if not end_msg:
                                     turn["open"] = True
                                 if not barge.suppress(time.monotonic()) and time.monotonic() >= self.silence_until:
                                     speaker.play(data)

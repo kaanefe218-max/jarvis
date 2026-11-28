@@ -223,6 +223,60 @@ class Arayuz(unittest.TestCase):
         g2.start(100.0)
         self.assertFalse(g2.suppress(100.0 + jarvis.BargeGate.LIMIT + 0.1))   # kimse duyulmadiysa (yanlis kesme) LIMIT sonunda acilir
 
+    def test_beklemeli_kesme_dogrulanmazsa_devam(self):
+        """Gercek log 2026-11-28: dogrulanmayan yerel kesme (yanki) cevabi atmamali; bekleme sonunda kapi acilir."""
+        g = jarvis.BargeGate()
+        g.start(100.0, turn_open=True)
+        self.assertTrue(g.pending)
+        self.assertFalse(g.suppress(100.2))                      # bekleme: gelen ses kuyruga (hoparlor bekletiliyor)
+        self.assertFalse(g.wait_over(100.0 + g.CONFIRM_WAIT - 0.1))
+        self.assertTrue(g.wait_over(100.0 + g.CONFIRM_WAIT + 0.01))
+        g.finished()                                             # turn_complete beklemede kapiyi acmaz
+        self.assertTrue(g.pending)
+        g2 = jarvis.BargeGate()
+        g2.start(100.0, turn_open=False)
+        self.assertFalse(g2.wait_over(100.0 + g2.CONFIRM_WAIT + 0.1))   # cevap bitmisse daha uzun bekler
+        g2.confirm(100.5)                                        # eski cevap bitmis + kesme gercek: yeni cevap yutulmasin
+        self.assertFalse(g2.active)
+        g3 = jarvis.BargeGate()
+        g3.start(100.0, turn_open=True)
+        g3.heard(100.4)                                          # soz yaziya dokuldu: kesme kesin, eski cevap susturulur
+        self.assertFalse(g3.pending)
+        self.assertTrue(g3.suppress(103.0))
+
+    def test_hoparlor_bekletme_yeri_korur(self):
+        import time
+
+        class S:
+            def __init__(self):
+                self.out = bytearray()
+
+            def write(self, p):
+                self.out += p
+                time.sleep(len(p) / 2 / jarvis.OUT_RATE)
+
+        class PA:
+            def __init__(self):
+                self.s = S()
+
+            def open(self, **_k):
+                return self.s
+
+        pa = PA()
+        sp = jarvis.Speaker(pa)
+        sp.play(b"\x01\x00" * 24000)                             # 1 sn
+        time.sleep(0.3)
+        sp.hold()
+        time.sleep(0.1)
+        n = len(pa.s.out)
+        time.sleep(0.4)
+        self.assertLessEqual(len(pa.s.out) - n, 4096)            # bekletilirken calmadi
+        self.assertTrue(sp.busy())
+        sp.resume()
+        time.sleep(1.2)
+        self.assertEqual(len(pa.s.out), 48000)                   # kaldigi yerden, eksiksiz calindi
+        sp.close()
+
     def test_kare_saati_sessizlikten_sonra_geride_kalmaz(self):
         """inspect() yalniz JARVIS konusurken cagrilir; aradaki sessizlik saati geride birakmamali (gercek denemede 45 sn kaymisti)."""
         d = soz_kesme.EchoAwareBargeDetector(None)
