@@ -25,7 +25,8 @@ DECLARATIONS = [
         "description": ("Hava durumunu sesli ozetler. 'hava nasıl', 'yarın hava', 'Ankara'da hava' gibi isteklerde "
                         "kullan. Yer soylenmezse bulunulan konum kullanilir."),
         "parameters": {"type": "OBJECT", "properties": {
-            "location": {"type": "STRING", "description": "Sehir ya da ilce adi (istege bagli)"}}},
+            "location": {"type": "STRING", "description": "Sehir ya da ilce adi (istege bagli)"},
+            "gun": {"type": "STRING", "description": "bugun (varsayilan) | yarin | obur gun. Kullanici 'yarin' dediyse MUTLAKA yarin"}}},
     },
 ]
 
@@ -37,7 +38,36 @@ def _fetch(target: str) -> dict:
         return json.loads(r.read().decode("utf-8"))
 
 
-def get_weather(location: str = "", **_) -> str:
+def _day_index(gun) -> int:
+    g = str(gun or "").strip().lower()
+    if g in ("1", "2"):
+        return int(g)
+    if any(w in g for w in ("obur", "öbür", "ertesi", "yarindan sonra", "yarından sonra")):
+        return 2
+    return 1 if g.startswith(("yarin", "yarın")) else 0
+
+
+def _forecast(payload: dict, idx: int) -> str:
+    """wttr.in 'weather' dizisinden o gunun ozeti (en yuksek/dusuk, ogle durumu, yagis olasiligi); yoksa ''."""
+    days = payload.get("weather") or []
+    if idx >= len(days):
+        return ""
+    d = days[idx]
+    hourly = d.get("hourly") or []
+    noon = next((h for h in hourly if str(h.get("time")) in ("1200", "1500")), hourly[len(hourly) // 2] if hourly else {})
+    desc = ((noon.get("weatherDesc") or [{}])[0]).get("value", "").strip().lower()
+    rain = max((int(h.get("chanceofrain") or 0) for h in hourly), default=0)
+    parts = []
+    if d.get("maxtempC") and d.get("mintempC"):
+        parts.append(f"en yüksek {d['maxtempC']}, en düşük {d['mintempC']} derece")
+    if desc:
+        parts.append(f"gün ortası {desc}")
+    if hourly:
+        parts.append(f"yağış olasılığı en çok yüzde {rain}")
+    return ", ".join(parts)
+
+
+def get_weather(location: str = "", gun: str = "", **_) -> str:
     target = (location or "").strip()
     label = target
     if not target:
@@ -54,6 +84,15 @@ def get_weather(location: str = "", **_) -> str:
     except Exception as exc:  # noqa: BLE001
         log.warning("hava durumu alinamadi: %s", exc)
         return "Hava durumu bilgisi şu anda alınamadı."
+    label = label or "Bulunduğun konum"
+    idx = _day_index(gun)
+    if idx:
+        # Neden (2026-11-28 canli test): 'yarin Istanbul'da hava' -> arac SU ANKI havayi dondu, JARVIS onu 'yarin' diye anlatti.
+        fc = _forecast(payload, idx)
+        name = "yarın" if idx == 1 else "öbür gün"
+        if not fc:
+            return f"{label} için {name} tahmini alınamadı; şu anki havayı yarın diye söyleme."
+        return f"{label} için {name} hava tahmini: {fc}."
 
     cur = (payload.get("current_condition") or [{}])[0]
     temp = cur.get("temp_C")
@@ -71,7 +110,8 @@ def get_weather(location: str = "", **_) -> str:
         parts.append(f"nem yüzde {humidity}")
     if not parts:
         return "Hava durumu bilgisi şu anda alınamadı."
-    return f"{label or 'Bulunduğun konum'} için hava durumu: " + ", ".join(parts) + "."
+    today = _forecast(payload, 0)
+    return f"{label} için şu anki hava: " + ", ".join(parts) + "." + (f" Bugün: {today}." if today else "")
 
 
 def kind_of(code) -> str:
