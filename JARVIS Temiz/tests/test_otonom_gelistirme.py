@@ -71,6 +71,51 @@ class HatirlaticiGunu(unittest.TestCase):
         self.assertIn("yarin SS:DD", desc)
 
 
+class HavaYarin(unittest.TestCase):
+    """Canli test 2026-11-28: 'yarin Istanbul'da hava' -> su anki hava donuyor, JARVIS onu 'yarin' diye anlatiyordu."""
+    PAYLOAD = {"current_condition": [{"temp_C": "15", "FeelsLikeC": "14", "humidity": "81", "weatherDesc": [{"value": "Overcast"}]}],
+               "weather": [
+                   {"maxtempC": "16", "mintempC": "10", "hourly": [{"time": "1200", "chanceofrain": "20", "weatherDesc": [{"value": "Cloudy"}]}]},
+                   {"maxtempC": "12", "mintempC": "7", "hourly": [{"time": "0", "chanceofrain": "10", "weatherDesc": [{"value": "Clear"}]},
+                                                                  {"time": "1200", "chanceofrain": "85", "weatherDesc": [{"value": "Light rain"}]}]}]}
+
+    def test_yarin_tahmini(self):
+        from unittest import mock
+        import hava
+        with mock.patch.object(hava, "_fetch", lambda t: self.PAYLOAD):
+            r = hava.get_weather("Istanbul", gun="yarın")
+            self.assertIn("yarın hava tahmini", r)
+            self.assertIn("en yüksek 12", r)
+            self.assertIn("yüzde 85", r)
+            self.assertIn("light rain", r)
+            self.assertNotIn("15 derece", r)                      # su anki hava yarin diye verilmez
+            s = hava.get_weather("Istanbul")
+            self.assertIn("şu anki hava: 15 derece", s)
+            self.assertIn("en yüksek 16", s)
+            self.assertIn("alınamadı", hava.get_weather("Istanbul", gun="öbür gün"))   # 3. gun yok: uydurmaz
+        desc = hava.DECLARATIONS[0]["parameters"]["properties"]["gun"]["description"]
+        self.assertIn("yarin", desc)
+
+
+class NeuralSesliBildirim(unittest.TestCase):
+    """Canli test 2026-11-28: neural_gorev 'bitince haber verecegim' dedi, sonuc yalniz ekrana yazildi."""
+
+    def test_sesli_gorev_sonucu_soylenir(self):
+        import queue
+        from types import SimpleNamespace
+        said = []
+        app = SimpleNamespace(events=queue.Queue(), core=SimpleNamespace(say_text=said.append))
+        jarvis.App._neural_notify(app, "🧠 Neural: \"Araştırma\" tamamlandı. özet", origin="ses")
+        jarvis.App._neural_notify(app, "🧠 Neural: \"Studio\" tamamlandı.", origin="jarvis")   # Studio kendisi soyler: tekrar yok
+        self.assertEqual(said, ["Neural: \"Araştırma\" tamamlandı. özet"])
+        self.assertEqual(app.events.qsize(), 2)
+
+    def test_motor_kaynagi_iletir_eski_imza_da_calisir(self):
+        src = (ROOT / "neural" / "motor.py").read_text(encoding="utf-8")
+        self.assertIn("self.notify(text, origin=t.origin)", src)
+        self.assertIn("except TypeError:", src)
+
+
 class BugunNeYaptin(unittest.TestCase):
     def setUp(self):
         import gelisim_rapor
