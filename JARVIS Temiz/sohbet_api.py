@@ -107,18 +107,29 @@ class SohbetAPI:
                 self.end_headers()
                 self.wfile.write(body)
 
+            def _deny(self, code: int, obj: dict) -> bool:
+                # Reddedilen POST'un govdesi okunmadan baglanti kapaninca Windows TCP RST gonderiyor, istemci yaniti degil
+                # 'baglanti sifirlandi' aliyordu (tam pakette test_jeton_host_origin_govde_denetimi kararsizdi, 2026-11-28).
+                if self.command == "POST":
+                    try:
+                        n = int(self.headers.get("Content-Length") or 0)
+                    except ValueError:
+                        n = 0
+                    if 0 < n <= 1 << 20:
+                        self.rfile.read(n)
+                self.close_connection = True
+                self._send(code, obj)
+                return False
+
             def _guard(self) -> bool:
                 host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
                 if host not in ("127.0.0.1", "localhost"):
-                    self._send(403, {"hata": "host"})
-                    return False
+                    return self._deny(403, {"hata": "host"})
                 if self.headers.get("Origin"):
-                    self._send(403, {"hata": "origin"})       # tarayicidan gelen istek (CSRF) kabul edilmez
-                    return False
+                    return self._deny(403, {"hata": "origin"})       # tarayicidan gelen istek (CSRF) kabul edilmez
                 tok = self.headers.get("X-Jarvis-Token") or ""
                 if not hmac.compare_digest(tok.encode(), api.token.encode()):
-                    self._send(401, {"hata": "jeton"})
-                    return False
+                    return self._deny(401, {"hata": "jeton"})
                 return True
 
             def do_GET(self):  # noqa: N802
