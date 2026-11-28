@@ -507,8 +507,12 @@ class Engine:
         if self.notify and t.origin != "sim":
             msg = (f"🧠 Neural: \"{t.title}\" " + ("tamamlandı" + (" (bazı adımlar eksik)" if partial else "") + f". {summary}"
                                                     if t.state == "tamamlandi" else f"tamamlanamadı: {t.error}"))
+            text = gizli.temizle(msg, 300)
             try:
-                self.notify(gizli.temizle(msg, 300))
+                try:
+                    self.notify(text, origin=t.origin)   # kaynak: sesli istenen gorevin sonucu sesli de soylenir (App)
+                except TypeError:
+                    self.notify(text)
             except Exception:  # noqa: BLE001
                 log.debug("bildirim", exc_info=True)
 

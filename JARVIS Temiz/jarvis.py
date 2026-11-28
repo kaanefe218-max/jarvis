@@ -1841,11 +1841,22 @@ class App:
         try:
             import neural
             eng = neural.engine()
-            eng.notify = lambda text: (self.events.put(("text", ("sys", text))), sesler.play("ok"))
+            eng.notify = self._neural_notify
             return eng
         except Exception:  # noqa: BLE001
             log.exception("neural motoru baslatilamadi")
             return None
+
+    def _neural_notify(self, text: str, origin: str = "") -> None:
+        """Neural gorev bitti: ekrana yaz; SESLI istenen gorevse (origin 'ses') sonucu sesli de soylet.
+        Neden (2026-11-28 canli test): arac 'bitince haber verecegim' diyordu ama sonuc yalniz ekrana yaziliyordu."""
+        self.events.put(("text", ("sys", text)))
+        sesler.play("ok")
+        if origin == "ses" and getattr(self, "core", None) is not None:
+            try:
+                self.core.say_text(text.replace("🧠 ", ""))
+            except Exception:  # noqa: BLE001
+                log.exception("neural sonucu sesli soylenemedi")
 
     def _on_escape(self):
         """Esc: Sistem ekrani aciksa cekirdek ekranina doner; degilse (eskisi gibi) JARVIS'i kapatir."""
