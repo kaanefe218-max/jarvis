@@ -3,7 +3,7 @@
 * JARVIS küçültüldüğünde ana pencere gizlenir, bu küçük pencere masaüstünün köşesinde kalır; konuşma/görevler/Neural arka planda sürer.
 * Çerçevesiz (`overrideredirect`), Windows'ta siyahı saydam yapar (`-transparentcolor`), konumlandırılabilir (sürükle),
   isteğe bağlı üstte kalır, çift tıklayınca ana pencereye döner.
-* Düşük kaynak: ~1.600 parçacık (numpy) + ince çember, boşta 20 kare/sn, uykuda 5 kare/sn (yalnız çember). GPU kullanmaz.
+* Düşük kaynak: ~900 parçacık (numpy) + ince çember, boşta ~15 kare/sn, uykuda 5 kare/sn (yalnız çember). GPU kullanmaz.
 * Görev ilerlemesi YALNIZ çemberde (buz mavisi yay); tamamlanınca çember kısa yeşil olur ve kristal çing çalar (`ses_fx`).
 * `render()` saf fonksiyondur (ekransız test edilir).
 """
@@ -22,7 +22,7 @@ from . import ses_fx, yol
 
 log = logging.getLogger("jarvis.mavi.mini")
 SIZE = 168
-N = 1600
+N = 900
 ELECTRIC, NEON, ICE, GREEN, RED = (0, 140, 255), (53, 198, 255), (184, 234, 255), (48, 255, 165), (255, 64, 95)
 _rng = np.random.default_rng(7)
 _v = _rng.normal(size=(N, 3))
@@ -34,12 +34,12 @@ SPIN = {"idle": 0.35, "listening": 0.45, "speaking": 0.55, "thinking": 1.2, "dee
 
 
 def render(size: int, t: float, state: str, voice: float = 0.0, ring: Optional[dict] = None, drawn: float = 1.0, ok: bool = False) -> Image.Image:
-    """Tek kare. state: çekirdek durumu; ring: halka özeti ({doluluk, belirsiz, aktif}); drawn: çember çizilmişlik 0-1; ok: yeşil."""
-    ss = 2
-    S = size * ss
-    img = Image.new("RGB", (S, S), (0, 0, 0))
+    """Tek kare. state: çekirdek durumu; ring: halka özeti ({doluluk, belirsiz, aktif}); drawn: çember çizilmişlik 0-1; ok: yeşil.
+    Parçacıklar 1x (hızlı), yalnız ince çember 2x süper örneklemeyle çizilir (düşük CPU)."""
+    S = size
     cx = cy = S / 2
     R = S * 0.30
+    arr = np.zeros((S, S, 3), np.float32)
     if state != "sleep":
         a = t * SPIN.get(state, 0.35)
         ca, sa = math.cos(a), math.sin(a)
@@ -50,25 +50,24 @@ def render(size: int, t: float, state: str, voice: float = 0.0, ring: Optional[d
         rad = breathe * (1 + voice * 0.14 * np.sin(PH * 6 + t * 13)) if voice > 0.01 else breathe
         if state == "error":
             rad = rad * (1 + 0.02 * np.sin(PH * 11 + t * 40))
-        px = (cx + x * R * rad).astype(int)
-        py = (cy + y * R * rad).astype(int)
+        px = np.rint(cx + x * R * rad).astype(int)
+        py = np.rint(cy + y * R * rad).astype(int)
         depth = 0.5 + 0.5 * z
         base = np.array(RED if state == "error" else GREEN if state == "success" else ELECTRIC, float)
         alt = np.array(RED if state == "error" else GREEN if state == "success" else NEON, float)
-        col = np.where((COLK < 0.55)[:, None], base, alt)
-        col = col * (0.45 + 0.55 * depth)[:, None] * 1.25
-        arr = np.zeros((S, S, 3), np.float32)
-        ok_idx = (px >= 1) & (px < S - 1) & (py >= 1) & (py < S - 1)
-        for dx, dy in ((0, 0), (1, 0), (0, 1), (1, 1)):                  # 2x2 = 1 px'e inecek nokta
-            np.add.at(arr, (py[ok_idx] + dy, px[ok_idx] + dx), col[ok_idx])
-        img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGB")
-    d = ImageDraw.Draw(img)
-    rr = S * 0.44
-    box = (cx - rr, cy - rr, cx + rr, cy + rr)
+        col = np.where((COLK < 0.55)[:, None], base, alt) * (0.55 + 0.45 * depth)[:, None] * 1.6
+        ok_idx = (px >= 0) & (px < S) & (py >= 0) & (py < S)
+        np.add.at(arr, (py[ok_idx], px[ok_idx]), col[ok_idx])
+    img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGB")
+    ss = 2
+    big = Image.new("RGB", (S * ss, S * ss), (0, 0, 0))
+    d = ImageDraw.Draw(big)
+    rr = S * ss * 0.44
+    c2 = S * ss / 2
+    box = (c2 - rr, c2 - rr, c2 + rr, c2 + rr)
     ring_col = GREEN if ok else ELECTRIC
     if drawn > 0.001:
-        end = -90 + 360 * min(1.0, drawn)
-        d.arc(box, -90, end, fill=ring_col, width=max(2, ss * 2 - 1))                 # saat 12'den saat yönünde
+        d.arc(box, -90, -90 + 360 * min(1.0, drawn), fill=ring_col, width=max(2, ss * 2 - 1))          # saat 12'den saat yönünde
     r = ring or {}
     if drawn > 0.99 and r.get("aktif"):
         fill = float(r.get("doluluk") or 0.0)
@@ -80,7 +79,8 @@ def render(size: int, t: float, state: str, voice: float = 0.0, ring: Optional[d
             d.arc(box, a0, a0 + 60, fill=ice, width=ss * 3)
     elif ok and drawn > 0.99:
         d.arc(box, -90, 270, fill=tuple(int(c * 0.6) for c in GREEN), width=ss * 3)
-    return img.resize((size, size), Image.LANCZOS)
+    ring_img = big.resize((S, S), Image.BILINEAR)
+    return Image.fromarray(np.maximum(np.asarray(img), np.asarray(ring_img)), "RGB")
 
 
 class MiniCore:
@@ -217,7 +217,7 @@ class MiniCore:
             img = render(SIZE, now - self.t0, state, float((snap.get("seviye") or {}).get("voice", 0.0)), h, 1.0, ok)
             self._img = self._ImageTk.PhotoImage(img)
             self.canvas.itemconfig(self._item, image=self._img)
-            delay = 200 if state == "sleep" else 50                    # uykuda 5 kare/sn, boşta 20 kare/sn
+            delay = 200 if state == "sleep" else 66                    # uykuda 5 kare/sn, boşta ~15 kare/sn
         except Exception:  # noqa: BLE001
             log.debug("mini çizim hatası", exc_info=True)
             delay = 250

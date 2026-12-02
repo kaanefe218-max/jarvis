@@ -51,6 +51,7 @@ export class Genesis {
     // parçacık sayısı: sürekli hedefe yumuşak yaklaşır (kilometre taşları arasında basamak yok)
     const target = countAt(t);
     this.sm += (target - this.sm) * (1 - Math.exp(-dt / 0.045));
+    if (target > 100 && target - this.sm < target * 0.004) this.sm = target;      // asimptot gecikmesi olmasın: kilometre taşı zamanında tamamlanır
     if (t < T.firstParticle - 0.02) this.sm = Math.min(this.sm, target);
     const spread = easeIO(Math.max(0, Math.min(1, (t - T.spreadStart) / (T.spreadEnd - T.spreadStart))));
     this.core.genesis = { count: this.sm, spread };

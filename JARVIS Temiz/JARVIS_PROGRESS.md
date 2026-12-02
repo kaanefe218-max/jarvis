@@ -220,3 +220,12 @@ Kalan: SDXL/ComfyUI/Wan (onaylı indirme), fonem tabanlı dudak senkronu, Kokoro
   Canlı (elle) betikler: `canli_api_testi.py`, `canli_v9_ajanlar.py`, `canli_v9_ses.py`, `canli_v9_arayuz.py`. Sonuçlar `JARVIS_TEST_REPORT.md`.
 - Gerçek bulgular: OSV → venv `pip` 10 açık; Reels ≈ −22 LUFS; 3.8-live bir kez kendiliğinden `make_reels` çağırdı; "robotik ses" ölçümle ayrılamıyor.
 - Kalan: `JARVIS_KNOWN_ISSUES.md` 26-33, `JARVIS_DEVELOPMENT_PLAN.md` §4.
+
+## 2026-12-02 — Electric Blue OS / Fluid Genesis (`mavi/` paketi; dal `claude/relaxed-fermat-y05kxv`)
+- Kapsam: yeni ana arayüz (WebGL 40.000 parçacık çekirdeği, Fluid Genesis açılışı, Pure Ring Progress, organik beyin, video stüdyosu, ayarlar, mini masaüstü
+  çekirdeği, uyku/uyanma, açılış tanılaması, proaktif uyarılar). Gemini ses çekirdeği (`Speaker/BargeDetector/BargeGate/live_config/_session`) DEĞİŞMEDİ (hash testi yeşil).
+- Mimari: `mavi/` = Python adaptörleri + `mavi/web/` (index.html, css, js modülleri; three.js `neural/web/vendor/three` yeniden kullanılır, YENİ BAĞIMLILIK YOK).
+  `jarvis.py` yalnız `App` tarafında 9 kanca (`self._mavi`); tek ortak durum `mavi/durum.py`; halka `mavi/halka.py`.
+- Testler: `tests/test_mavi.py` (73), `tests/test_mavi_app.py` (9, gerçek App+tkinter), `tests/mavi_e2e/suite.js` (57 tarayıcı testi, gerçek Chromium WebGL2/WebAudio),
+  `tests/mavi_e2e/perf.js`, `tests/mavi_olcum.py`. Ayrıntı: `JARVIS_MAVI_RAPOR.md`.
+- Kalan: Windows'ta gerçek Edge gömme, gerçek GPU/mikrofon/hoparlör ve canlı Gemini doğrulaması; uzun (8 dk) video hattı yok.

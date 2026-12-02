@@ -156,9 +156,10 @@ export class Core {
 
   /** Parçacık sayısı: kalite sınırı ve görünürlük uygulanır; yalnız çizilen aralık (drawRange) değişir. */
   setQuality(mode) {
+    const wasAuto = this.qualityMode === 'auto';
     this.qualityMode = mode;
-    const q = mode === 'auto' ? (this.quality || 'yuksek') : mode;
-    this.quality = QUALITY[q] ? q : 'yuksek';
+    if (mode !== 'auto') this.quality = QUALITY[mode] ? mode : 'yuksek';
+    else if (!wasAuto || !this.quality) this.quality = 'yuksek';                 // otomatiğe dönünce yüksekten başlar (otomatik düşüş sürer)
     this.maxCount = QUALITY[this.quality];
     this.geometry.setDrawRange(0, this.maxCount);
     this.slowFrames = 0;
@@ -213,7 +214,9 @@ export class Core {
     let scatterT = 0, jit = c.jitter;
     if (this.state === 'repair') scatterT = 0.28 * (0.5 + 0.5 * Math.sin(this.time * 1.1));      // toparlanan hareketler
     if (this.state === 'error') jit = c.jitter * (0.75 + 0.25 * Math.sin(this.time * 17));
-    this.visK += (this.visT - this.visK) * (1 - Math.exp(-dt / (this.visT ? 0.6 : 0.45)));
+    this.visK += (this.visT - this.visK) * (1 - Math.exp(-dt / (this.visT ? 0.6 : 0.32)));
+    if (this.visT === 0 && this.visK < 0.0015) this.visK = 0;                    // uykuda tüm parçacıklar TAMAMEN kaybolur
+    if (this.visT === 1 && this.visK > 0.9995) this.visK = 1;
     const sleepScatter = (1 - this.visK) * 1.0;
     c.scatter = scatterT;
     // ses genliği: hızlı atak, yavaş bırakma
@@ -239,8 +242,8 @@ export class Core {
   _watch(dt) {
     this.frameMs += (dt * 1000 - this.frameMs) * 0.05;
     if (this.qualityMode !== 'auto' || this.genesis || this.visK < 0.99) return;
-    if (this.frameMs > 24) this.slowFrames++; else this.slowFrames = Math.max(0, this.slowFrames - 2);
-    if (this.slowFrames > 120 && this.quality !== 'dusuk') {
+    if (this.frameMs > 24) this.slowFrames += dt; else this.slowFrames = Math.max(0, this.slowFrames - dt * 2);   // süre tabanlı: çok yavaşta da ~2,5 sn'de tepki
+    if (this.slowFrames > 2.5 && this.quality !== 'dusuk') {
       this.quality = this.quality === 'yuksek' ? 'orta' : 'dusuk';
       this.maxCount = QUALITY[this.quality]; this.geometry.setDrawRange(0, this.maxCount); this.slowFrames = 0;
       if (this.onQuality) this.onQuality(this.quality, this.frameMs);

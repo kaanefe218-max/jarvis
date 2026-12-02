@@ -1820,7 +1820,7 @@ class App:
         try:
             while True:
                 kind, val = self.events.get_nowait()
-                if self._mavi is not None and self._mavi.route(kind, val):
+                if self._mavi is not None and self._mavi.yonlendir(kind, val):
                     continue                                   # Sistem/Studio/kripto/panel olaylari yeni arayuzun icinde gosterilir
                 if kind == "status":
                     self.status = val

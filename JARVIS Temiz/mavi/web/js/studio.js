@@ -66,7 +66,8 @@ class Studio {
     if (want && prev.dataset.src !== want) { prev.dataset.src = want; prev.innerHTML = `<video controls preload="metadata" src="${want}"></video>`; }
     else if (!want && prev.dataset.src !== '') { prev.dataset.src = ''; prev.innerHTML = `<div class="empty" style="text-align:center;padding:30px">${job ? 'Video üretiliyor — bitince gerçek önizleme burada oynatılır.' : 'Önizlenecek gerçek video yok.<br>Üst satırdan bir üretim başlat ya da JARVIS\'e söyle.'}</div>`; }
     // --- aşamalar
-    const stg = I.asamalar && I.asamalar.length ? I.asamalar : STAGES.map((ad) => ({ ad, durum: 'bekliyor' }));
+    const given = Object.fromEntries((I.asamalar || []).map((x) => [x.ad, x]));
+    const stg = STAGES.map((ad) => given[ad] || { ad, durum: 'bekliyor' });                 // 9 aşama her zaman görünür
     $('#st-stages').innerHTML = stg.map((s) => { const [m, c] = MARK[s.durum] || MARK.bekliyor; return `<div class="stage-row ${c}"><span class="ck">${m}</span><span>${esc(s.ad)}${s.detay ? `<br><small style="color:var(--dim)">${esc(s.detay)}</small>` : ''}</span><em>${TXT[s.durum] || ''}</em></div>`; }).join('');
     const ag = I.ajanlar || [];
     $('#st-agents').innerHTML = ag.length ? ag.map((a) => `<div class="stage-row run"><span class="ck">●</span><span>${esc(a.ad)}<br><small style="color:var(--dim)">${esc(a.is || '')}</small></span></div>`).join('') : '<div class="empty">Şu an çalışan stüdyo ajanı yok.</div>';

@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from . import ayarlar_api, durum, komutlar, mini, pencere, sistem, sunucu, uyku, yol
+from . import ayarlar_api, durum, komutlar, mini, pencere, proaktif, sistem, sunucu, uyku, yol
 
 log = logging.getLogger("jarvis.mavi.baglanti")
 DEEP_MODES = ("DEEP", "EVOLUTION", "MULTI")
@@ -61,7 +61,8 @@ class Bridge:
         self._tasks_known: set = set()
         self._user_muted = False
         self._lv = (0.0, 0.0)
-        self.sampler = sistem.Ornekleyici(lambda d: self.state.set(**d))
+        self.watch = proaktif.Watcher()
+        self.sampler = sistem.Ornekleyici(self._sampled)
         self.wake = uyku.Wake(self._woke, uyku.gemini_check, self._wake_allowed)
         self.fell_back = False
         self._seen_error_at = 0.0
@@ -140,8 +141,17 @@ class Bridge:
         if self.mini is not None:
             self.mini.destroy()
 
+    def _sampled(self, d: dict) -> None:
+        self.state.set(**d)
+        if "sistem" in d:                                           # proaktif: yalnız kritik ve nadir uyarı
+            quiet = bool(self.state.data["uyku"] or self.state.data["odak"])
+            for a in self.watch.check(d["sistem"], quiet):
+                self.state.panel("uyari_" + a.kod, a.baslik, [["", a.metin]], "liste", 30)
+                if a.sesli:
+                    self._say(a.metin)
+
     # ------------------------------------------------------------------ App olay kuyruğu
-    def route(self, kind: str, val) -> bool:
+    def yonlendir(self, kind: str, val) -> bool:
         """True dönerse App bu olayı kendi eski arayüzünde işlemez (ör. Sistem/Stüdyo ekranı artık bu arayüzün içinde)."""
         if not self.active:
             return False

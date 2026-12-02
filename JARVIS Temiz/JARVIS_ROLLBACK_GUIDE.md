@@ -49,3 +49,12 @@ sağlam" görünür; kopuksa satır numarası yazılır (biri dosyayı elle değ
 ## 5. Veri yedekleri
 Otomatik günlük yedek: `%APPDATA%\JARVIS Temiz\yedek\otomatik\<tarih>\` (bellek.db, ayarlar, notlar...; API anahtarı yedeklenmez).
 Bozuk JSON/DB otomatik karantina + son yedekten geri yükleme (`saglamlik.py`).
+
+## 6. Electric Blue OS (mavi/) — geri alma (2026-12-02)
+Yeni arayüz `ui_theme: "mavi"` (varsayılan). Çalışan özelliklerin hiçbiri silinmedi; eski arayüzler AYNEN duruyor.
+- **Ayarlardan:** Ayarlar › Genel › "Önceki arayüz" ya da `ayarlar.json` → `"ui_theme": "sade"` (ya da `"atlas"`, `"klasik"`); yeniden açılışta geçerli.
+- **Ortam değişkeni:** `JARVIS_NO_MAVI=1` yeni arayüzü kapatır (eski tema açılır).
+- **Otomatik:** tarayıcı (Edge/Chrome) yoksa, pencereye gömme ya da WebGL başarısızsa JARVIS kendiliğinden sade arayüze döner ("Yeni arayüz açılamadı" yazar).
+- **Kod:** `git revert <mavi commit>` ya da yalnız `jarvis.py` kancalarını kaldır (`self._mavi` geçen 9 yer); `mavi/` klasörü silinse de JARVIS açılır
+  (`from mavi import baglanti` hata verirse eski arayüz).
+- Mini çekirdek konumu: `%APPDATA%\JARVIS Temiz\mavi\mini.json` (silinirse köşeye döner). Tarayıcı profili: `%APPDATA%\JARVIS Temiz\mavi\tarayici`.

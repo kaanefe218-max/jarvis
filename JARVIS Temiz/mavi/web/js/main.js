@@ -169,11 +169,11 @@ function frame(now) {
     app.lay = { cx: a.cx + (b.cx - a.cx) * k, cy: a.cy + (b.cy - a.cy) * k, r: a.r + (b.r - a.r) * k, D: app.diving ? a.D : 5 };
     applyLayout(app.lay);
   }
-  const sleepIdle = app.s.uyku && core.visK < 0.004 && !closing;
+  const sleepIdle = app.s.uyku && core.visK === 0 && !closing;
   if (!sleepIdle) core.update(dt); else core.update(dt * 0.0);
   ring.tick(dt);
   if (!sleepIdle || !app._clearedSleep) {
-    core.render(true);
+    core.render(true); app.renders = (app.renders || 0) + 1;
     app._clearedSleep = sleepIdle;
   }
   app.views[app.view]?.frame?.(dt, now);

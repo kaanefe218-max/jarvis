@@ -462,3 +462,23 @@ Boşluk analizi + plan: `JARVIS_DEVELOPMENT_PLAN.md`; testler/ölçümler: `JARV
 - **Korunan güvenlik katmanı** genişledi (`guvenlik.PROTECTED`): motor, kayit, ajanlar, olay, gizli, denetim, evrim, plan, ses, zeka, eylem_v9, api_ag, yt_yayin + eskiler.
 - Özellik anahtarları `ayarlar.json → "neural"`: `api_ag`, `kalite_kapisi`, `oto_onarim` (bool). Testler: `tests/test_api_ag.py`, `tests/test_v9.py`; canlı (elle): `tests/canli_api_testi.py`, `canli_v9_ajanlar.py`, `canli_v9_ses.py`, `canli_v9_arayuz.py`.
 - Tuzak: Bash heredoc bu ortamda ters bölüleri bozuyor (`\b` → geri silme karakteri); düzenleme betiklerini Write ile dosyaya yaz.
+
+## Electric Blue OS (2026-12-02; `mavi/` paketi; `ui_theme: "mavi"` varsayılan; geri dönüş: `sade`/`atlas`/`klasik`, `JARVIS_NO_MAVI=1`)
+Kullanıcı şartnamesi "JARVIS ELECTRIC BLUE OS — FINAL EDITION / FLUID GENESIS". Gemini Live ses kodu, ajanlar, hafıza, Studio/Reels/Dizi, EVREN, araçlar DEĞİŞMEDİ; yeni arayüz adaptörlerle bağlanır. Ayrıntı ve ölçümler `JARVIS_MAVI_RAPOR.md`.
+| Dosya | Görev |
+|---|---|
+| `mavi/durum.py` | Ortak arayüz durumu (SSE ile yayın): Gemini durum metni + gerçek mikrofon/hoparlör genliği + araç/Neural olayları → 13 çekirdek durumu; geçici konuşma satırları, paneller, odak, uyku |
+| `mavi/halka.py` | Pure Ring Progress: yalnız gerçek olaylardan toplu halka; ilerleme bilinmiyorsa SAHTE yüzde yok (`belirsiz`); biten görev diğerlerini sıfırlamaz; yüzde/çubuk yok |
+| `mavi/baglanti.py` | `jarvis.App` köprüsü: olay kuyruğu (`yonlendir/feed`), Neural `task.*` → halka/derin düşünme, host geri çağrıları (mesaj, mik, kamera, uyku, mini, anahtar, stüdyo verisi), gömme, geri dönüş (`fallback`), tanılama, proaktif uyarı |
+| `mavi/komutlar.py`, `ayarlar_api.py` | Arayüz komutları → mevcut işlevler; beyaz listeli ayarlar; API anahtarları MASKELİ (değer hiçbir yanıtta yok) |
+| `mavi/sunucu.py` | 127.0.0.1 HTTP+SSE (jeton, Host/Origin denetimi, CSP); `/api/media` (yalnız host'un kaydettiği gerçek mp4, Range destekli) |
+| `mavi/tanilama.py` | Açılışta PARALEL, zaman aşımlı gerçek kontroller; "Tüm sistemler aktif, efendim." YALNIZ zorunlular hazırsa; yoksa eksik servis söylenir |
+| `mavi/uyku.py` | Sesle uyandırma: yerel enerji eşiği + hız sınırlı tek Gemini "Jarvis mi?" çağrısı; mikrofon kapalı/izin yoksa HİÇ çalışmaz |
+| `mavi/mini.py` | Gerçek çerçevesiz tkinter mini çekirdek (Windows'ta siyah=saydam), sürükle, çift tık geri; çing `ses_fx` |
+| `mavi/pencere.py` | Edge/Chrome `--app` + Win32 SetParent gömme (neural/pencere ile aynı yöntem, ayrı profil) |
+| `mavi/ses_fx.py` + `web/js/audio.js` | Özgün sentez: kristal çing (523,25/784/1046,5 Hz; 0,22/0,065/0,018; 12 ms; τ 0,16/0,11/0,075; 0,65 sn; %40) ve 48→71 Hz enerji sesi; aynı sabitler testle eşleşir |
+| `mavi/proaktif.py` | Kritik disk/RAM/CPU/pil uyarısı: ardışık örnek şartı + 30 dk bekleme (spam yok) |
+| `mavi/web/js/core.js` | 40.000 parçacıklı GPU çekirdek (three.js Points + shader), parçacık yarıçapı SABİT 0,46 CSS px, 13 durum, kalite: yüksek 40.000 / orta 20.000 / düşük 8.000 (otomatik düşüş) |
+| `mavi/web/js/{genesis,ring,hud,brain,studio,settings,main}.js` | Fluid Genesis zamanlaması, çember, HUD, organik beyin (22 ajan/6 departman: gerçek ajanlara eşleme `brain.js DEPTS`), stüdyo, ayarlar |
+Testler: `tests/test_mavi.py`, `tests/test_mavi_app.py`, tarayıcı: `NODE_PATH=$(npm root -g) node tests/mavi_e2e/suite.js <çıktı klasörü>` (playwright + `/usr/bin/python3.12`). Bu ortamda GPU yok (SwiftShader): FPS gerçek donanımı temsil etmez.
+Bilinen sınırlar: Win32 gömme gerçek Windows'ta doğrulanmadı; 8 dk uzun video hattı yok (arayüzde "yakında"); mini moda geçiş: güç menüsü "Küçült" ya da F10.

@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import numpy as np  # noqa: E402
 
-from mavi import ayarlar_api, durum, halka, komutlar, ses_fx, sistem, sunucu, tanilama  # noqa: E402
+from mavi import ayarlar_api, durum, halka, komutlar, mini, proaktif, ses_fx, sistem, sunucu, tanilama, uyku  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -553,6 +553,151 @@ class SunucuGuvenligi(unittest.TestCase):
         c.close()
         self.assertEqual(got[0]["t"], "snap")
         self.assertTrue(any(g["t"] == "durum" and g["d"].get("model") == "sse-test" for g in got))
+
+
+class Proaktif(unittest.TestCase):
+    def test_normal_deger_uyari_uretmez(self):
+        w = proaktif.Watcher()
+        for _ in range(20):
+            self.assertEqual(w.check({"cpu": 40, "ram": 60, "disk": 70, "pil": 80, "sarj": False}), [])
+
+    def test_kritik_disk_tek_uyari_ve_bekleme(self):
+        t = [0.0]
+        w = proaktif.Watcher(cooldown=1800, clock=lambda: t[0])
+        a = w.check({"disk": 97})
+        self.assertEqual([x.kod for x in a], ["disk"])
+        self.assertTrue(a[0].sesli)
+        for _ in range(50):                                 # sürekli kritik: bekleme süresince tekrar yok (spam yok)
+            t[0] += 10
+            self.assertEqual(w.check({"disk": 97}), [])
+        t[0] += 1800
+        self.assertEqual(len(w.check({"disk": 97})), 1)
+
+    def test_kisa_dalgalanma_uyarmaz(self):
+        w = proaktif.Watcher()
+        self.assertEqual(w.check({"ram": 99}), [])
+        self.assertEqual(w.check({"ram": 99}), [])
+        self.assertEqual(w.check({"ram": 50}), [])           # seri bozuldu
+        self.assertEqual(w.check({"ram": 99}), [])
+        self.assertEqual(w.check({"ram": 99}), [])
+        self.assertEqual(len(w.check({"ram": 99})), 1)
+
+    def test_sessiz_modda_susar_ve_pil_sarjdaysa_uyarmaz(self):
+        w = proaktif.Watcher()
+        self.assertEqual(w.check({"disk": 99}, quiet=True), [])
+        self.assertEqual(w.check({"pil": 5, "sarj": True}), [])
+        self.assertEqual([x.kod for x in w.check({"pil": 5, "sarj": False})], ["pil"])
+
+    def test_olcum_yoksa_uydurma_yok(self):
+        self.assertEqual(proaktif.Watcher().check({"cpu": None, "ram": None, "disk": None, "pil": None}), [])
+
+
+class SesleUyanma(unittest.TestCase):
+    def _speech(self, n_frames, amp=4000):
+        import struct
+        return struct.pack("<%dh" % uyku.FRAME, *([amp, -amp] * (uyku.FRAME // 2)))
+
+    def _quiet(self):
+        import struct
+        return struct.pack("<%dh" % uyku.FRAME, *([20, -20] * (uyku.FRAME // 2)))
+
+    def _run(self, checker, allowed=True, speech_frames=30, quiet_after=40):
+        woke = []
+        w = uyku.Wake(lambda: woke.append(1), checker, lambda: allowed, min_gap=0.0)
+        w.sync = True
+        for _ in range(60):
+            w.feed(self._quiet())
+        for _ in range(speech_frames):
+            w.feed(self._speech(1))
+        for _ in range(quiet_after):
+            w.feed(self._quiet())
+        return w, woke
+
+    def test_sessizlikte_hicbir_istek_yok(self):
+        calls = []
+        w, woke = self._run(lambda wav: calls.append(1) or True, speech_frames=0)
+        self.assertEqual((calls, woke), ([], []))
+
+    def test_soz_ve_evet_cevabi_uyandirir(self):
+        got = []
+        w, woke = self._run(lambda wav: got.append(len(wav)) or True)
+        self.assertEqual(woke, [1])
+        self.assertTrue(got and got[0] > 44)
+
+    def test_hayir_cevabi_uyandirmaz(self):
+        w, woke = self._run(lambda wav: False)
+        self.assertEqual(woke, [])
+        self.assertEqual(w.stats["checked"], 1)
+
+    def test_izin_kapaliysa_hic_kontrol_ve_uyanma_yok(self):
+        calls = []
+        w, woke = self._run(lambda wav: calls.append(1) or True, allowed=False)
+        self.assertEqual((calls, woke), ([], []))
+        self.assertFalse(w.start(), "izin yokken mikrofon akışı AÇILMAZ")
+
+    def test_cok_kisa_ses_gurultu_sayilir(self):
+        calls = []
+        w, woke = self._run(lambda wav: calls.append(1) or True, speech_frames=5)
+        self.assertEqual(calls, [])
+
+    def test_hiz_siniri(self):
+        t = [0.0]
+        woke = []
+        w = uyku.Wake(lambda: woke.append(1), lambda wav: False, lambda: True, min_gap=6.0, max_per_hour=30, clock=lambda: t[0])
+        w.sync = True
+        for i in range(5):
+            for _ in range(30):
+                w.feed(self._speech(1))
+            for _ in range(40):
+                w.feed(self._quiet())
+            t[0] += 1.0                                    # 1 sn arayla: yalnız ilki kontrol edilir
+        self.assertEqual(w.stats["checked"], 1)
+        self.assertGreaterEqual(w.stats["skipped_rate"], 3)
+
+    def test_cevap_ayristirma(self):
+        self.assertTrue(uyku.says_wake_word("EVET"))
+        self.assertTrue(uyku.says_wake_word(" evet."))
+        self.assertFalse(uyku.says_wake_word("Hayır"))
+        self.assertFalse(uyku.says_wake_word("Belki evet"))
+        self.assertFalse(uyku.says_wake_word(""))
+
+
+class MiniCekirdek(unittest.TestCase):
+    def test_render_boyut_ve_durumlar(self):
+        for st in ("idle", "speaking", "thinking", "error", "success", "sleep"):
+            im = mini.render(168, 1.0, st, 0.5, {"aktif": 0}, 1.0, False)
+            self.assertEqual(im.size, (168, 168))
+        sleep_a = np.asarray(mini.render(168, 1.0, "sleep", 0, {"aktif": 0}, 1.0, False)).astype(int)
+        h, w = sleep_a.shape[:2]
+        yy, xx = np.ogrid[:h, :w]
+        inner = (xx - w / 2) ** 2 + (yy - h / 2) ** 2 < (w * 0.40) ** 2
+        self.assertEqual(int(sleep_a[inner].sum()), 0, "uykuda içeride parçacık yok, yalnız çember")
+        self.assertGreater(int(sleep_a[~inner].sum()), 0)
+
+    def test_hata_kirmizi_basari_yesil(self):
+        e = np.asarray(mini.render(168, 1.0, "error", 0, None, 0.0, False)).astype(int)
+        g = np.asarray(mini.render(168, 1.0, "success", 0, None, 0.0, False)).astype(int)
+        self.assertGreater(e[..., 0].sum(), e[..., 2].sum())
+        self.assertGreater(g[..., 1].sum(), g[..., 2].sum())
+
+    def test_ilerleme_yayi_yalniz_halkada_saat_12den(self):
+        a = np.asarray(mini.render(168, 1.0, "sleep", 0, {"aktif": 1, "doluluk": 0.25}, 1.0, False)).astype(int)
+        b = np.asarray(mini.render(168, 1.0, "sleep", 0, {"aktif": 0}, 1.0, False)).astype(int)
+        diff = np.abs(a - b).sum(axis=2) > 30
+        ys, xs = np.nonzero(diff)
+        cx = cy = 84
+        self.assertTrue(len(xs) > 20)
+        self.assertTrue((xs >= cx - 3).all(), "çeyrek dolulukta yay yalnız sağ yarıda (saat 12 → saat 3)")
+        self.assertTrue((ys <= cy + 3).all())
+        r = np.hypot(xs - cx, ys - cy)
+        self.assertLess(float(r.max() - r.min()), 8.0, "ilerleme çemberin üzerinde, ayrı çubuk değil")
+
+    def test_cizim_suresi_dusuk_cpu(self):
+        t0 = time.perf_counter()
+        for i in range(40):
+            mini.render(168, i * 0.05, "thinking", 0.3, {"aktif": 1, "doluluk": 0.5}, 1.0, False)
+        ms = (time.perf_counter() - t0) / 40 * 1000
+        self.assertLess(ms, 40.0, f"mini kare {ms:.1f} ms")
 
 
 if __name__ == "__main__":
