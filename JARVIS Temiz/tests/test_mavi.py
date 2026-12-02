@@ -555,6 +555,31 @@ class SunucuGuvenligi(unittest.TestCase):
         self.assertTrue(any(g["t"] == "durum" and g["d"].get("model") == "sse-test" for g in got))
 
 
+class TemaGecisi(unittest.TestCase):
+    def _run(self, settings):
+        from mavi import baglanti
+        w = {}
+        baglanti.gecis(settings, w.__setitem__)
+        return settings, w
+
+    def test_kayitli_sade_mavi_olur_ve_onceki_saklanir(self):
+        s, w = self._run({"ui_theme": "sade"})
+        self.assertEqual((s["ui_theme"], w["ui_theme"], w["ui_theme_onceki"], w["mavi_gecis"]), ("mavi", "mavi", "sade", True))
+
+    def test_atlas_da_gecer(self):
+        self.assertEqual(self._run({"ui_theme": "atlas"})[0]["ui_theme"], "mavi")
+
+    def test_klasik_bilincli_tercih_korunur(self):
+        s, w = self._run({"ui_theme": "klasik"})
+        self.assertEqual(s["ui_theme"], "klasik")
+        self.assertNotIn("ui_theme", w)
+
+    def test_bir_kerelik(self):
+        s, w = self._run({"ui_theme": "sade", "mavi_gecis": True})
+        self.assertEqual(s["ui_theme"], "sade")
+        self.assertEqual(w, {}, "kullanıcı sonradan eski arayüzü seçtiyse tekrar ezilmez")
+
+
 class Proaktif(unittest.TestCase):
     def test_normal_deger_uyari_uretmez(self):
         w = proaktif.Watcher()

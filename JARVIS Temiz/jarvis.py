@@ -1259,6 +1259,12 @@ class App:
         self.root.overrideredirect(True)
         self.root.bind("<Escape>", lambda _event: self._on_escape())
         self.settings = load_settings()
+        try:   # Electric Blue OS: kayitli eski tema (sade/atlas) yeni varsayilani ezmesin (bir kerelik)
+            import router as _router
+            from mavi import baglanti as _mavi_b
+            _mavi_b.gecis(self.settings, _router.setting_set)
+        except Exception:  # noqa: BLE001
+            log.exception("mavi tema gecisi")
         self._atlas = None            # yeni arayuz cizicisi; None = klasik arayuz
         self._model_name = ""
         if atlas_ui is not None and atlas_ui.enabled(self.settings):

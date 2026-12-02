@@ -324,7 +324,7 @@ class GercekEkran(unittest.TestCase):
         tk.Wm.wm_geometry = tk.Wm.geometry = geo
         real = jarvis.load_settings
         self.addCleanup(setattr, jarvis, "load_settings", real)
-        jarvis.load_settings = lambda: {**real(), "ui_theme": theme}
+        jarvis.load_settings = lambda: {**real(), "ui_theme": theme, "mavi_gecis": True}
         app = jarvis.App()
         self.addCleanup(lambda: app.root.winfo_exists() and app.root.destroy())
         app.root.geometry("1600x900+6000+0")

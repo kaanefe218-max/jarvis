@@ -35,6 +35,21 @@ def wanted(settings: dict) -> bool:
     return theme(settings) == "mavi" and not os.environ.get("JARVIS_NO_MAVI")
 
 
+def gecis(settings: dict, write) -> dict:
+    """Bir kerelik geçiş: kayıtlı eski tema (sade/atlas) yeni varsayılanı ezmesin → mavi. 'klasik' bilinçli tercih sayılır, dokunulmaz.
+    Eski seçim `ui_theme_onceki`de saklanır (Ayarlar › Önceki arayüz ile geri dönülür). `write(anahtar, değer)` ayar dosyasına yazar."""
+    if settings.get("mavi_gecis") or os.environ.get("JARVIS_NO_MAVI"):
+        return settings
+    old = str(settings.get("ui_theme", "")).lower()
+    if old in ("sade", "atlas"):
+        write("ui_theme_onceki", old)
+        write("ui_theme", "mavi")
+        settings["ui_theme"] = "mavi"
+    write("mavi_gecis", True)
+    settings["mavi_gecis"] = True
+    return settings
+
+
 def attach(app, top, bar) -> Optional["Bridge"]:
     try:
         b = Bridge(app, top, bar)
