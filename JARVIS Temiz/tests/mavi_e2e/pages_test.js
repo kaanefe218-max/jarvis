@@ -1,0 +1,20 @@
+const { startHarness, ctl, launch, sleep } = require('./lib');
+(async () => {
+  const out = process.argv[2];
+  const h = await startHarness({ MAVI_ENGINE: '1' });
+  const { browser, page, errors } = await launch(h, { query: '&hiz=8' });
+  await page.waitForFunction(() => window.__mavi && window.__mavi.debug().genesisDone, null, { timeout: 30000 });
+  await sleep(400);
+  await page.click('#settingsBtn'); await sleep(400);
+  await page.screenshot({ path: `${out}/p_menu.png` });
+  console.log('menu items:', await page.$$eval('#menu button', (b) => b.map((x) => x.textContent)));
+  await page.click('#menu button[data-go=studio]'); await sleep(1500);
+  await page.screenshot({ path: `${out}/p_studio.png` });
+  await page.keyboard.press('Escape'); await sleep(1200);
+  await page.click('#settingsBtn'); await page.click('#menu button[data-go=settings]'); await sleep(1500);
+  await page.screenshot({ path: `${out}/p_settings.png` });
+  await page.click('[data-tab=api]'); await sleep(500);
+  await page.screenshot({ path: `${out}/p_api.png` });
+  console.log('errors', JSON.stringify(errors));
+  await browser.close(); h.proc.kill();
+})();

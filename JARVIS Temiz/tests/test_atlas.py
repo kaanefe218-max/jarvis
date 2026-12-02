@@ -43,7 +43,7 @@ class TemaAnahtari(unittest.TestCase):
 
     def test_jarvis_varsayilanlarinda_tema_var(self):
         import jarvis
-        self.assertEqual(jarvis.DEFAULTS["ui_theme"], "sade")
+        self.assertEqual(jarvis.DEFAULTS["ui_theme"], "mavi")      # 2026-12-02: Electric Blue OS varsayılan; sade/atlas/klasik geri dönüş temaları
 
     def test_klasik_ciziminin_kodu_duruyor(self):
         path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "jarvis.py")

@@ -70,7 +70,7 @@ PREFERRED_MODELS = [
     "gemini-2.5-flash-native-audio-preview-12-2025",
     "gemini-2.5-flash-native-audio-preview-09-2025",
 ]
-DEFAULTS = {"ui_theme": "sade",     # "sade" (JARVIS-Ana-Ekran tasarimi: cekirdek + CPU/RAM + hava) | "atlas" (kartli ekran) | "klasik" (eski arayuz)
+DEFAULTS = {"ui_theme": "mavi",     # "mavi" (Electric Blue OS, WebGL) | "sade" (JARVIS-Ana-Ekran tasarimi: cekirdek + CPU/RAM + hava) | "atlas" (kartli ekran) | "klasik" (eski arayuz)
             "idle_fps": 30, "voice": "Charon", "model": "", "api_version": "v1alpha", "barge_in_level": 1800, "echo_start": 2200, "aec": True, "aec_delay_ms": 100, "search": True,
             "local_barge": False,       # False (varsayilan): JARVIS konusurken mikrofon gonderilmez -> kendi sesini asla kesmez, ama araya girilemez.
                                         # True: AEC-temizlenmis mikrofon izlenir, kullanici konusursa ses ANINDA kesilir. GERCEK LAPTOPTA (2026-11-24) hoparlorsuz
@@ -1263,7 +1263,7 @@ class App:
         self._model_name = ""
         if atlas_ui is not None and atlas_ui.enabled(self.settings):
             try:
-                self._atlas = atlas_ui.Atlas(self, minimal=atlas_ui.minimal(self.settings))
+                self._atlas = atlas_ui.Atlas(self, minimal=atlas_ui.minimal(self.settings) or str(self.settings.get("ui_theme")).lower() == "mavi")
             except Exception:  # noqa: BLE001
                 log.exception("atlas arayuzu baslatilamadi; klasik arayuz kullaniliyor")
         self.events: queue.Queue = queue.Queue()
@@ -1377,6 +1377,17 @@ class App:
             self.panel.settings_btn = self.settings_btn
         except Exception:  # noqa: BLE001
             log.exception("kontrol paneli yuklenemedi")
+        # Electric Blue OS (WebGL arayuz): yuklenemezse ya da tarayici/WebGL yoksa onceki arayuz (sade/atlas) aynen kalir
+        self._mavi = None
+        try:
+            from mavi import baglanti as mavi_baglanti
+            if mavi_baglanti.wanted(self.settings):
+                self._mavi = mavi_baglanti.attach(self, top, bar)
+        except Exception:  # noqa: BLE001
+            log.exception("mavi arayuz yuklenemedi; onceki arayuz kullaniliyor")
+
+    def _mavi_active(self) -> bool:
+        return self._mavi is not None and self._mavi.active
 
     # ---- lifecycle
     def start(self):
@@ -1407,6 +1418,12 @@ class App:
         self.root.after(350, lambda: sesler.play("boot"))       # sistem baslatma sesi
         self._request_map(self._map_zoom)
         threading.Thread(target=self._location_loop, daemon=True).start()
+        if self._mavi is not None:
+            try:
+                self._mavi.start()
+            except Exception:  # noqa: BLE001
+                log.exception("mavi arayuz baslatilamadi; onceki arayuz")
+                self._mavi.fallback("başlatma hatası")
         self.root.mainloop()
 
     def _location_loop(self):
@@ -1763,7 +1780,12 @@ class App:
             threading.Thread(target=go, daemon=True).start()
 
     def quit(self):
-        played = sesler.play("shutdown")                       # kapanis sesi (reaktor kapanma); pencere sesin bitmesini bekler
+        if self._mavi is not None:
+            try:
+                self._mavi.stop()
+            except Exception:  # noqa: BLE001
+                pass
+        played = False if self._mavi_active() else sesler.play("shutdown")                       # kapanis sesi (reaktor kapanma); pencere sesin bitmesini bekler
         try:                                                   # JARVIS kapaninca Neural Sistem penceresi acik kalmasin
             from neural import pencere as neural_pencere
             neural_pencere.close()
@@ -1798,6 +1820,8 @@ class App:
         try:
             while True:
                 kind, val = self.events.get_nowait()
+                if self._mavi is not None and self._mavi.route(kind, val):
+                    continue                                   # Sistem/Studio/kripto/panel olaylari yeni arayuzun icinde gosterilir
                 if kind == "status":
                     self.status = val
                     if val == "DİNLİYOR":
@@ -1909,6 +1933,8 @@ class App:
                 self.status = "DİNLİYOR"
                 self._pending_turn_end = False
         self._update_boot()
+        if self._mavi is not None:
+            self._mavi.tick()
         self.clock_lbl.config(text=time.strftime("%H:%M"))
         self._update_status_label()
         try:
@@ -1923,7 +1949,7 @@ class App:
                     self.close_neural()
             except Exception:  # noqa: BLE001
                 pass
-        if not minimized and not neural:        # simge durumunda ya da Sistem ekrani acikken cekirdegi cizme (CPU harcama)
+        if not minimized and not neural and not self._mavi_active():        # simge durumunda ya da Sistem ekrani acikken cekirdegi cizme (CPU harcama)
             try:
                 self.draw()
             except Exception as exc:  # noqa: BLE001 - cizim hatasi mikrofon/konusma dongusunu etkilemesin
@@ -2072,8 +2098,8 @@ class App:
         if all_ready or timed_out:
             self._boot_done_at = time.monotonic()
             self._boot_all_ready = all_ready
-            if all_ready:
-                self.core.request_greeting()      # JARVIS sesli "Sistemler hazır" desin
+            if all_ready and not self._mavi_active():
+                self.core.request_greeting()      # JARVIS sesli "Sistemler hazır" desin (mavi arayuz: gercek tanilamaya gore kendi selami)
 
     def _boot_visible(self) -> bool:
         if self._boot_done_at is None:

@@ -59,7 +59,7 @@ class Derleme(unittest.TestCase):
 
     def test_ucuncu_taraf_bagimliliklar_bilinen_listede(self):
         """Yeni (onaysiz) bagimlilik sessizce eklenmesin: bilinen paketler disinda ust duzey import varsa uyar."""
-        local = {p.stem for p in ROOT.glob("*.py")} | {"studio", "panel", "tests", "neural", "dizi"}
+        local = {p.stem for p in ROOT.glob("*.py")} | {"studio", "panel", "tests", "neural", "dizi", "mavi"}
         std = set(sys.stdlib_module_names)
         known = {"google", "numpy", "PIL", "cv2", "pyaudio", "livekit", "psutil", "win32api", "win32con", "win32gui", "win32process",
                  "win32clipboard", "pythoncom", "pywintypes", "edge_tts", "imageio_ffmpeg", "webrtcvad", "faster_whisper", "ctranslate2",
