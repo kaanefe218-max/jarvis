@@ -17,7 +17,7 @@ KEY = "#010203"            # saydam renk anahtarı (bu renk pencerede görünmez
 SIZE = 190
 N = 240
 COLORS = {"hata": (255, 64, 95), "basari": (48, 255, 165), "uyku": (0, 70, 140)}
-BLUE, NEON, ICE = (0, 140, 255), (53, 198, 255), (184, 234, 255)
+BLUE, NEON, ICE = (63,216,230), (153,255,255), (221,255,255)
 
 
 def _hex(c) -> str:
@@ -73,7 +73,7 @@ class Mini:
         cv.pack()
         c = SIZE / 2
         rr = SIZE * 0.44
-        self.ring = cv.create_oval(c - rr, c - rr, c + rr, c + rr, outline=_hex(BLUE), width=1.4)
+        self.ring = cv.create_oval(c - rr, c - rr, c + rr, c + rr, outline=_hex(NEON), width=1.4)
         self.arc = cv.create_arc(c - rr, c - rr, c + rr, c + rr, start=90, extent=0, style="arc",
                                  outline=_hex(ICE), width=2.6, state="hidden")
         self.dots = [cv.create_rectangle(0, 0, 1, 1, outline="", fill=_hex(BLUE)) for _ in range(N)]
@@ -163,7 +163,7 @@ class Mini:
             if fill != self._fills[i]:
                 self._fills[i] = fill
                 cv.itemconfigure(self.dots[i], fill=fill)
-        ring_col = base or BLUE
+        ring_col = base or NEON
         cv.itemconfigure(self.ring, outline=_hex(ring_col))
         h = d.get("halka") or {}
         if h.get("aktif") and h.get("deger") is not None:

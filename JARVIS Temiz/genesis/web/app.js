@@ -266,7 +266,7 @@ function drawRing(t, g, dt, moving){
 
   const ok = t < S.successUntil ? Math.max(0, Math.min(1, ((t - S.successT0) - 0.38)/0.25)) * (t > S.successUntil - 0.45 ? (S.successUntil - t)/0.45 : 1) : 0;
   const err = Math.max(S.w.hata, 0);
-  const base = mix([0,140,255], ok > 0 ? [48,255,165] : [255,64,95], ok > 0 ? ok : err);
+  const base = mix([153,255,255], ok > 0 ? [48,255,165] : [255,64,95], ok > 0 ? ok : err);
   c.lineCap = 'round';
   c.shadowBlur = 9*DPR; c.shadowColor = `rgba(${base[0]},${base[1]},${base[2]},0.75)`;
   c.strokeStyle = `rgba(${base[0]},${base[1]},${base[2]},${S.sleeping ? 0.75 : 0.92})`;
@@ -274,7 +274,7 @@ function drawRing(t, g, dt, moving){
   c.beginPath(); c.arc(cx, cy, rr, top, top + Math.PI*2*draw); c.stroke();
   if (!S.genDone && draw > 0 && draw < 1) {               // çizen ucun parıltısı
     const a = top + Math.PI*2*draw;
-    c.fillStyle = 'rgba(184,234,255,0.95)'; c.shadowColor = 'rgba(53,198,255,1)'; c.shadowBlur = 14*DPR;
+    c.fillStyle = 'rgba(221,255,255,0.95)'; c.shadowColor = 'rgba(153,255,255,1)'; c.shadowBlur = 14*DPR;
     c.beginPath(); c.arc(cx + rr*Math.cos(a), cy + rr*Math.sin(a), 1.6*DPR, 0, Math.PI*2); c.fill();
   }
   if (!S.genDone || S.closing || S.sleeping) return;
@@ -284,7 +284,7 @@ function drawRing(t, g, dt, moving){
   const inSuccess = t < S.successUntil;
   if (!h && !inSuccess) { ring.shown = 0; ring.value = null; return; }
   if (h && !inSuccess) { ring.value = h.belirsiz ? null : h.deger; ring.indet = !!h.belirsiz; }
-  c.shadowColor = 'rgba(184,234,255,1)'; c.shadowBlur = 14*DPR;
+  c.shadowColor = 'rgba(221,255,255,1)'; c.shadowBlur = 14*DPR;
   c.lineWidth = 2.8*DPR;
   if (ring.value === null || ring.indet) {
     // belirsiz ilerleme: çember üzerinde yumuşak dolaşan ışık (sahte yüzde yok)
@@ -292,13 +292,13 @@ function drawRing(t, g, dt, moving){
     const steps = 18;
     for (let i=0;i<steps;i++){
       const f = i/steps;
-      c.strokeStyle = `rgba(184,234,255,${0.55*f*f})`;
+      c.strokeStyle = `rgba(221,255,255,${0.55*f*f})`;
       c.beginPath(); c.arc(cx, cy, rr, a - len*(1-f), a - len*(1-f) + len/steps + 0.004); c.stroke();
     }
     return;
   }
   ring.shown += (ring.value - ring.shown) * (1 - Math.exp(-dt/(inSuccess ? 0.12 : 0.6)));
-  const okc = ok > 0 ? `rgba(48,255,165,${0.6+0.35*ok})` : 'rgba(184,234,255,0.78)';
+  const okc = ok > 0 ? `rgba(48,255,165,${0.6+0.35*ok})` : 'rgba(221,255,255,0.78)';
   c.strokeStyle = okc;
   c.beginPath(); c.arc(cx, cy, rr, top, top + Math.PI*2*Math.max(0.002, ring.shown)); c.stroke();
 }

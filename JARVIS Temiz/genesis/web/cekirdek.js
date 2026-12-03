@@ -151,9 +151,9 @@ export class Core {
     this.vao = gl.createVertexArray();
     this.setCount(n);
     gl.useProgram(this.prog);
-    gl.uniform3fv(this.u.uColA, hex('#008CFF'));
-    gl.uniform3fv(this.u.uColB, hex('#35C6FF'));
-    gl.uniform3fv(this.u.uColC, hex('#B8EAFF'));
+    gl.uniform3fv(this.u.uColA, hex('#3FD8E6'));
+    gl.uniform3fv(this.u.uColB, hex('#99FFFF'));
+    gl.uniform3fv(this.u.uColC, hex('#DDFFFF'));
     gl.disable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);   // toplamsal (ön çarpılmış)

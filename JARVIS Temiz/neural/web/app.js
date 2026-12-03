@@ -12,8 +12,8 @@ const TOKEN = new URLSearchParams(location.search).get('t') || '';
 const FOCUS = new URLSearchParams(location.search).get('odak') || '';
 const EMBED = new URLSearchParams(location.search).get('gomulu') === '1';   // JARVIS penceresine gömülü
 // Electric Blue OS paleti (Fluid Genesis ana ekranıyla aynı): simsiyah zemin, elektrik mavisi, buz mavisi ilerleme
-const HEX = { bg: 0x000000, panel: 0x04152B, active: 0x35C6FF, idle: 0x3F5F7C, done: 0x30FFA5, err: 0xFF405F, appr: 0xE7BA68, text: 0xB8EAFF, ice: 0xB8EAFF };
-const CSS = { active: '#35C6FF', idle: '#56738C', done: '#30FFA5', err: '#FF405F', appr: '#E7BA68' };
+const HEX = { bg: 0x000000, panel: 0x041A1F, active: 0x99FFFF, idle: 0x3F7A80, done: 0x30FFA5, err: 0xFF405F, appr: 0xE7BA68, text: 0xDDFFFF, ice: 0xDDFFFF };
+const CSS = { active: '#99FFFF', idle: '#5A9298', done: '#30FFA5', err: '#FF405F', appr: '#E7BA68' };
 const GIRIS = new URLSearchParams(location.search).get('giris') === '1';   // ana ekrandan çift tıkla gelindi: çekirdekten dışarı açılış
 // Şartnamedeki görsel organizasyon (Araştırma/Stüdyo/Finans/Yazılım/Kalite/Operasyon) GERÇEK 22 ajana eşlenir; ajanlar silinmez.
 const DEPT_AD = { arastirma: 'Araştırma', studyo: 'Stüdyo', finans: 'Finans', yazilim: 'Yazılım', kalite: 'Kalite', operasyon: 'Operasyon' };
@@ -253,8 +253,8 @@ function initGL() {
   camP = new THREE.PerspectiveCamera(40, 1, 5, 6000); camO = new THREE.OrthographicCamera(-800, 800, 450, -450, -3000, 3000); cam = camP;
   controls = new OrbitControls(cam, glc); controls.enableDamping = true; controls.dampingFactor = 0.09; controls.minDistance = 250; controls.maxDistance = 2600;
   controls.addEventListener('change', () => { interactUntil = performance.now() + 1200; want(); });
-  scene.add(new THREE.AmbientLight(0x5f7f96, 1.25)); const dl = new THREE.DirectionalLight(0xcfe8ff, 1.6); dl.position.set(-300, 500, 900); scene.add(dl);
-  const pl = new THREE.PointLight(0x67dcff, 1.2, 900); pl.position.set(0, 0, 160); scene.add(pl);
+  scene.add(new THREE.AmbientLight(0x5f7f96, 1.25)); const dl = new THREE.DirectionalLight(0xddffff, 1.6); dl.position.set(-300, 500, 900); scene.add(dl);
+  const pl = new THREE.PointLight(0x99ffff, 1.2, 900); pl.position.set(0, 0, 160); scene.add(pl);
   if (S.quality === 'yuksek' || S.quality === 'orta') {              // kontrollü bloom: yalnız gerçekten parlak kısımlar (eşik yüksek)
     try {
       composer = new EffectComposer(renderer); renderPass = new RenderPass(scene, cam); composer.addPass(renderPass);
@@ -286,7 +286,7 @@ function buildWorld() {
     uniforms: { uTime: { value: 0 }, uLvl: { value: 0 }, uPR: { value: renderer.getPixelRatio() }, uGrow: { value: 1 }, uOp: { value: 0.42 }, uCol: { value: new THREE.Color(HEX.active) } } }));
   scene.add(sphere);
   ringMesh = new THREE.Mesh(new THREE.RingGeometry(RING_R - 1.1, RING_R + 1.1, 256), new THREE.ShaderMaterial({ vertexShader: ringVS, fragmentShader: ringFS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    uniforms: { uProg: { value: 0 }, uInd: { value: 0 }, uTime: { value: 0 }, uOn: { value: 0 }, uCol: { value: new THREE.Color(HEX.ice) }, uBase: { value: new THREE.Color(0x008CFF) } } }));
+    uniforms: { uProg: { value: 0 }, uInd: { value: 0 }, uTime: { value: 0 }, uOn: { value: 0 }, uCol: { value: new THREE.Color(HEX.ice) }, uBase: { value: new THREE.Color(0x99FFFF) } } }));
   coreGroup.add(ringMesh);
   const coreHit = new THREE.Mesh(new THREE.CircleGeometry(RING_R + 10, 48), new THREE.MeshBasicMaterial({ visible: false }));
   coreHit.userData = { kind: 'core' }; coreGroup.add(coreHit); pick.push(coreHit);
@@ -319,7 +319,7 @@ function buildWorld() {
     const geo = new THREE.TubeGeometry(curve, ch.tur === 'dal' ? 48 : 96, rad, q.parts > 2000 ? 8 : 5, false);
     const seed = Math.random() * 6, taperV = ch.tur === 'ana' ? 0.45 : 0.55;
     const mat = new THREE.ShaderMaterial({ vertexShader: veinVS, fragmentShader: veinFS, transparent: true, depthWrite: false,
-      uniforms: { uRad: { value: rad }, uSeed: { value: seed }, uTaper: { value: taperV }, uBase: { value: new THREE.Color(0x0f3a62) },
+      uniforms: { uRad: { value: rad }, uSeed: { value: seed }, uTaper: { value: taperV }, uBase: { value: new THREE.Color(0x0f4a52) },
         uCol: { value: new THREE.Color(HEX.active) }, uOn: { value: 0 }, uOp: { value: 0.85 }, uSel: { value: 0 } } });
     const mesh = new THREE.Mesh(geo, mat); mesh.renderOrder = 1; scene.add(mesh);
     const crad = rad * 0.46;                                         // iç, ışık taşıyan damar
@@ -357,7 +357,7 @@ function buildWorld() {
     twig(d.clone().multiplyScalar(RING_R + 8), d, 40 + rc() * 50, 1);
   }
   const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(cap), 3));
-  capLines = new THREE.LineSegments(cg, new THREE.LineBasicMaterial({ color: 0x1f6fae, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false }));
+  capLines = new THREE.LineSegments(cg, new THREE.LineBasicMaterial({ color: 0x2fa8b0, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false }));
   scene.add(capLines);
   const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(64 * 3), 3));
   pg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(64 * 3), 3)); pg.setDrawRange(0, 0);
@@ -681,7 +681,7 @@ function draw2d(now) {
   for (const v of Object.values(vein2d)) {
     v.pts = v.pts || v.curve.getPoints(32);
     const lc = lit2.get(v.ch.id), act = lc != null; g.beginPath(); v.pts.forEach((p, i) => { const [x, y] = P(p); i ? g.lineTo(x, y) : g.moveTo(x, y); });
-    g.strokeStyle = act ? '#' + new THREE.Color(lc).getHexString() : '#2a5a7a'; g.globalAlpha = (S.dim && !act) || (S.dept && DEPT_OF[v.ch.a] !== S.dept && DEPT_OF[v.ch.b] !== S.dept) ? 0.25 : 0.75;
+    g.strokeStyle = act ? '#' + new THREE.Color(lc).getHexString() : '#2a6a72'; g.globalAlpha = (S.dim && !act) || (S.dept && DEPT_OF[v.ch.a] !== S.dept && DEPT_OF[v.ch.b] !== S.dept) ? 0.25 : 0.75;
     g.lineWidth = (v.ch.tur === 'ana' ? 3 : v.ch.tur === 'capraz' ? 2 : 1.3) * Math.max(0.6, s); g.stroke(); g.globalAlpha = 1;
     for (const p of v.packs) { if (now < p.start) continue; const t = Math.min(1, (now - p.start) / p.dur), q = v.curve.getPointAt(p.fwd ? t : 1 - t), [x, y] = P(q);
       g.fillStyle = '#' + p.color.getHexString(); g.shadowColor = g.fillStyle; g.shadowBlur = 14; g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill(); g.shadowBlur = 0; }
@@ -691,8 +691,8 @@ function draw2d(now) {
   const R = CORE_R * s, rot = animTime * 0.06, cr = Math.cos(rot), sr = Math.sin(rot);
   g.fillStyle = CSS.active;
   for (const [x, y, z] of img2d) { const X = x * cr - z * sr, Z = x * sr + z * cr; g.globalAlpha = 0.25 + 0.55 * (Z * 0.5 + 0.5); g.fillRect(cx + X * R, cy - y * R, 1, 1); }
-  g.globalAlpha = 0.5; g.strokeStyle = '#008CFF'; g.lineWidth = 1.2; g.beginPath(); g.arc(cx, cy, RING_R * s, 0, 7); g.stroke();
-  if (ring.onT || ring.on > 0.01) { g.globalAlpha = 0.9; g.strokeStyle = now < ring.greenUntil ? CSS.done : '#B8EAFF'; g.lineWidth = 2; g.beginPath();
+  g.globalAlpha = 0.5; g.strokeStyle = '#99FFFF'; g.lineWidth = 1.2; g.beginPath(); g.arc(cx, cy, RING_R * s, 0, 7); g.stroke();
+  if (ring.onT || ring.on > 0.01) { g.globalAlpha = 0.9; g.strokeStyle = now < ring.greenUntil ? CSS.done : '#DDFFFF'; g.lineWidth = 2; g.beginPath();
     if (ring.indT) { const a0 = -Math.PI / 2 + animTime * 1.4; g.arc(cx, cy, RING_R * s, a0, a0 + 0.7); } else g.arc(cx, cy, RING_R * s, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(ring.progT, 0.001)); g.stroke(); }
   g.globalAlpha = 1;
   for (const a of S.yapi.agents) {
