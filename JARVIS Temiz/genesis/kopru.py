@@ -420,16 +420,18 @@ class Controller:
         try:
             from . import mini
             if self.mini is None:
-                self.mini = mini.Mini(self.app, lambda: self.last_state, self.restore_from_mini)
+                self.mini = mini.Mini(self.app, lambda: self.last_state, self.restore_from_mini, on_quit=self.app.quit)
             self.mini.open(topmost=bool(self.app.settings.get("genesis_mini_topmost", True)))
             if self.active and not self.hidden:
                 self.win.show(False)          # görünmeyen sayfa çizmesin (mini kipte Edge ~%27 → ~0)
             if iconify:                       # çerçevesiz pencere simge durumuna alınamaz: gizlenir, mini çekirdek geri getirir
                 self.app.root.withdraw()
+                self._mini_hid_root = True
         except Exception:  # noqa: BLE001
             log.exception("mini cekirdek acilamadi")
 
     def restore_from_mini(self) -> None:
+        self._mini_hid_root = False
         if self.mini is not None:
             self.mini.close()
         if self.active and not self.hidden:
@@ -458,6 +460,12 @@ class Controller:
         try:
             st = self.app.root.state()
         except Exception:  # noqa: BLE001
+            return
+        # mini'nin gizlediği ana pencere, mini dışarıdan yok edilince (Alt+F4) geri gelir: görünmez JARVIS kalmaz
+        if st == "withdrawn" and getattr(self, "_mini_hid_root", False) and self.phase != "kapanis" \
+                and (self.mini is None or not self.mini.is_open()):
+            log.info("mini cekirdek kapandi; ana pencere geri getiriliyor")
+            self.restore_from_mini()
             return
         # simge durumu (pencere kipinde) → mini çekirdek kendiliğinden; gizli (withdrawn) = menüden açılan mini
         if st == "iconic" and (self.mini is None or not self.mini.is_open()) and self.phase != "kapanis" \
