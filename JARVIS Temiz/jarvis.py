@@ -70,7 +70,7 @@ PREFERRED_MODELS = [
     "gemini-2.5-flash-native-audio-preview-12-2025",
     "gemini-2.5-flash-native-audio-preview-09-2025",
 ]
-DEFAULTS = {"ui_theme": "sade",     # "sade" (JARVIS-Ana-Ekran tasarimi: cekirdek + CPU/RAM + hava) | "atlas" (kartli ekran) | "klasik" (eski arayuz)
+DEFAULTS = {"ui_theme": "genesis",  # "genesis" (Electric Blue OS: WebGL 40k parcacik, gomulu Edge; olmazsa sade) | "sade" | "atlas" | "klasik"
             "idle_fps": 30, "voice": "Charon", "model": "", "api_version": "v1alpha", "barge_in_level": 1800, "echo_start": 2200, "aec": True, "aec_delay_ms": 100, "search": True,
             "local_barge": True,        # True (2026-11-27): JARVIS konusurken mikrofon dinlenir, kullanici konusunca ses kesilir (araya girme).
                                         # 2026-11-24'te eski 'detector' kurali gercek laptop hoparlorunde kendi yankisini kullanici sanip kendini kesmisti;
@@ -897,15 +897,20 @@ class Core:
         self.emit("text", ("sys", "🎬 " + msg))
         self.say_text(msg)
 
-    def request_greeting(self) -> None:
-        """Tum sistemler hazir olunca JARVIS'e sesli 'Sistemler hazir' dedirir."""
+    def request_greeting(self, text: str | None = None) -> None:
+        """Tum sistemler hazir olunca JARVIS'e sesli 'Sistemler hazir' dedirir. `text`: ana ekranin (genesis) gercek
+        tanilamaya gore sectigi cumle ('Tüm sistemler aktif, efendim.' / 'İyi geceler, efendim.' ...)."""
         sess, loop = self.session, self._loop
         if sess is None or loop is None:
             return
         from google.genai import types   # SDK dokumani: turns bir types.Content olmali
-        content = types.Content(role="user", parts=[types.Part(
-            text="Sadece şunu doğal ve sıcak bir sesle, kelimeler arasında kısa duraklamalarla söyle, başka bir şey ekleme: "
-                 "'Hoş geldin kanka... Tüm sistemler hazır. Bugün ne yapıyoruz?'")])
+        if text:
+            prompt = ("SİSTEM BİLDİRİMİ (kullanıcı söylemedi). Sadece şunu doğal ve sakin bir sesle söyle, başka bir şey "
+                      f"ekleme, araç çağırma: '{text}'")
+        else:
+            prompt = ("Sadece şunu doğal ve sıcak bir sesle, kelimeler arasında kısa duraklamalarla söyle, başka bir şey ekleme: "
+                      "'Hoş geldin kanka... Tüm sistemler hazır. Bugün ne yapıyoruz?'")
+        content = types.Content(role="user", parts=[types.Part(text=prompt)])
         asyncio.run_coroutine_threadsafe(
             sess.send_client_content(turns=content, turn_complete=True), loop)
 
@@ -1512,6 +1517,8 @@ def ask_shorts(root):
 
 
 class App:
+    genesis = None      # genesis.kopru.Controller (WebGL ana ekran) ya da None
+
     def __init__(self):
         import tkinter as tk
 
@@ -1532,8 +1539,9 @@ class App:
         self._atlas = None            # yeni arayuz cizicisi; None = klasik arayuz
         self._model_name = ""
         if atlas_ui is not None and atlas_ui.enabled(self.settings):
-            try:
-                self._atlas = atlas_ui.Atlas(self, minimal=atlas_ui.minimal(self.settings))
+            try:   # 'genesis' (WebGL ana ekran) acilamazsa yedek cizici sade ekrandir
+                self._atlas = atlas_ui.Atlas(self, minimal=atlas_ui.minimal(self.settings)
+                                             or str(self.settings.get("ui_theme", "")).lower() == "genesis")
             except Exception:  # noqa: BLE001
                 log.exception("atlas arayuzu baslatilamadi; klasik arayuz kullaniliyor")
         self.events: queue.Queue = queue.Queue()
@@ -1655,6 +1663,17 @@ class App:
             self.panel.settings_btn = self.settings_btn
         except Exception:  # noqa: BLE001
             log.exception("kontrol paneli yuklenemedi")
+        # Electric Blue OS / Fluid Genesis: WebGL ana ekran (gomulu Edge). Olmazsa yukaridaki tkinter ekran calisir.
+        self.genesis = None
+        try:
+            from genesis import kopru as genesis_kopru
+            self.genesis = genesis_kopru.setup(self)
+        except Exception:  # noqa: BLE001
+            log.exception("genesis ana ekrani yuklenemedi")
+
+    def _genesis_on(self) -> bool:
+        g = getattr(self, "genesis", None)
+        return g is not None and not g.failed
 
     # ---- lifecycle
     def start(self):
@@ -1682,7 +1701,10 @@ class App:
         else:
             self._launch(key)
         self.root.after(8, self.tick)
-        self.root.after(350, lambda: sesler.play("boot"))       # sistem baslatma sesi
+        if self._genesis_on():
+            self.genesis.start()                                # acilis sesi/animasyonu sayfada (WebAudio + WebGL)
+        else:
+            self.root.after(350, lambda: sesler.play("boot"))   # sistem baslatma sesi
         self._request_map(self._map_zoom)
         threading.Thread(target=self._location_loop, daemon=True).start()
         self.root.mainloop()
@@ -1911,6 +1933,8 @@ class App:
             self.close_neural()
             return
         sesler.play("open")
+        if self.genesis is not None:
+            self.genesis.hide()                  # WebGL ana ekran gizlenir (gizli sayfa cizim yapmaz)
         host = self._neural_host_frame()
         host.place(in_=self.canvas, x=0, y=0, relwidth=1, relheight=1)
         host.lift()
@@ -1962,6 +1986,8 @@ class App:
         host = getattr(self, "_neural_host", None)
         if host is not None:
             host.place_forget()
+        if self.genesis is not None:
+            self.genesis.show()                  # cekirdek ekrani geri (sayfa 'geri' gecisini oynatir)
         self._neural_mark()
         try:
             self.root.focus_force()
@@ -2052,7 +2078,22 @@ class App:
             threading.Thread(target=go, daemon=True).start()
 
     def quit(self):
-        played = sesler.play("shutdown")                       # kapanis sesi (reaktor kapanma); pencere sesin bitmesini bekler
+        g = getattr(self, "genesis", None)
+        if g is not None and not getattr(self, "_quitting", False) and g.shutdown(self._finish_quit):
+            self._quitting = True                              # sinematik kapanis + "Iyi geceler, efendim." bitince kapanir
+            return
+        self._finish_quit()
+
+    def _finish_quit(self):
+        g = getattr(self, "genesis", None)
+        if g is not None and g.active:
+            played = False
+            try:
+                g.stop()
+            except Exception:  # noqa: BLE001
+                pass
+        else:
+            played = sesler.play("shutdown")                   # kapanis sesi (reaktor kapanma); pencere sesin bitmesini bekler
         try:                                                   # JARVIS kapaninca Neural Sistem penceresi acik kalmasin
             from neural import pencere as neural_pencere
             neural_pencere.close()
@@ -2103,6 +2144,9 @@ class App:
                         self.model_lbl.config(text=val)
                 elif kind == "boot":
                     self._boot[val] = True
+                elif kind == "genesis":            # WebGL ana ekran komutu (sayfa ya da ic olay)
+                    if self.genesis is not None:
+                        self.genesis.command(val)
                 elif kind == "studio_open":
                     self.open_studio()
                 elif kind == "dizi_open":
@@ -2129,6 +2173,8 @@ class App:
                         else:
                             self.panel.hide_all()
                 elif kind == "ui_alpha":          # ekran karesi alinirken JARVIS penceresi kisaca saydam
+                    if self.genesis is not None:
+                        self.genesis.screen_alpha(float(val))   # cekirdek: ekran analizi durumu
                     try:
                         self.root.attributes("-alpha", float(val))
                     except Exception:  # noqa: BLE001
@@ -2167,6 +2213,8 @@ class App:
                         self._map_photo = None
                 elif kind == "text":
                     who, txt = val
+                    if self.genesis is not None:
+                        self.genesis.on_text(who, txt)
                     if who == "sys":
                         self.lines.append(("sys", txt))
                         self.history.append((time.strftime("%H:%M:%S"), "sys", txt))
@@ -2178,6 +2226,8 @@ class App:
                             self._flush("user")
                         self.cur[who] += txt
                 elif kind == "turn_end":
+                    if self.genesis is not None:
+                        self.genesis.on_turn_end()
                     self._flush("user")
                     self._flush("jarvis")
                     self._pending_turn_end = True
@@ -2217,6 +2267,9 @@ class App:
                     self.close_neural()
             except Exception:  # noqa: BLE001
                 pass
+        if self._genesis_on():                   # WebGL ana ekran: tkinter cekirdegi cizilmez, durum sayfaya gider
+            self.genesis.tick()
+            return 250 if minimized else self.genesis.frame_delay()
         if not minimized and not neural:        # simge durumunda ya da Sistem ekrani acikken cekirdegi cizme (CPU harcama)
             try:
                 self.draw()

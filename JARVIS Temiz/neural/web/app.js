@@ -613,6 +613,15 @@ stage.addEventListener('pointerup', (ev) => {
   S.selCh = h.id; S.sel = null; showTab('iletisim'); showVein(h.id);
   refreshVisual();
 });
+// çekirdeğe çift tıklama → JARVIS ana ekranına dön (Fluid Genesis: organik beyinden çıkış)
+stage.addEventListener('dblclick', (ev) => {
+  if (!EMBED) return;
+  const r = stage.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+  let cx = r.width / 2, cy = r.height / 2;
+  if (renderer) { const v = new THREE.Vector3(0, 0, 0).project(cam); cx = (v.x + 1) / 2 * r.width; cy = (1 - v.y) / 2 * r.height; }
+  else { cx += view2d.x; cy += view2d.y; }
+  if (Math.hypot(x - cx, y - cy) < Math.min(r.width, r.height) * 0.12) cmd('home');
+});
 stage.addEventListener('wheel', (ev) => { if (!renderer) { view2d.s = Math.max(0.5, Math.min(3, view2d.s * (ev.deltaY < 0 ? 1.1 : 0.9))); want(); } }, { passive: true });
 function fit(target = null, radius = null) {
   if (!renderer) { view2d = { s: 1, x: 0, y: 0 }; want(); return; }
