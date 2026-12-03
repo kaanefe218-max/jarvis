@@ -5,6 +5,10 @@ DECLARATIONS = [
     {"name": "uyku_modu",
      "description": "Kullanıcı 'uyku moduna geç', 'uyu', 'dinlen' derse çağır. Uykuda yalnız 'JARVIS' denince uyanırsın.",
      "parameters": {"type": "OBJECT", "properties": {}}},
+    {"name": "ekran_gecis",
+     "description": "'ana sayfaya/ana ekrana dön', 'büyüt', 'tam ekran ol' → hedef=ana; 'mini moda geç', 'küçül' → hedef=mini.",
+     "parameters": {"type": "OBJECT", "properties": {"hedef": {"type": "STRING", "enum": ["ana", "mini"]}},
+                    "required": ["hedef"]}},
 ]
 
 
@@ -19,4 +23,16 @@ def uyku_modu(**_) -> str:
     return "Uyku moduna geçiyorum. 'JARVIS' deyince uyanırım. Kullanıcıya kısaca bunu söyle."
 
 
-HANDLERS = {"uyku_modu": uyku_modu}
+def ekran_gecis(hedef: str = "ana", **_) -> str:
+    from . import kopru
+    c = kopru.ACTIVE
+    if c is None or not c.active:
+        return "Bu geçiş yalnız yeni ana ekranda var; şu an kullanılamıyor."
+    if hedef == "mini":
+        c.app.events.put(("genesis", {"action": "mini"}))
+        return "Mini çekirdeğe geçtim. Kullanıcıya kısaca söyle."
+    c.app.events.put(("genesis", {"action": "ana_ekran"}))
+    return "Ana ekrana döndüm. Kullanıcıya kısaca söyle."
+
+
+HANDLERS = {"uyku_modu": uyku_modu, "ekran_gecis": ekran_gecis}

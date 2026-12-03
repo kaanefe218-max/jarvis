@@ -283,7 +283,7 @@ function buildWorld() {
   const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); sg.setAttribute('aPhase', new THREE.BufferAttribute(ph, 1)); sg.setAttribute('aR', new THREE.BufferAttribute(rad, 1));
   sg.boundingSphere = new THREE.Sphere(new THREE.Vector3(), CORE_R * 1.2);
   sphere = new THREE.Points(sg, new THREE.ShaderMaterial({ vertexShader: ptsVS, fragmentShader: ptsFS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    uniforms: { uTime: { value: 0 }, uLvl: { value: 0 }, uPR: { value: renderer.getPixelRatio() }, uGrow: { value: 1 }, uOp: { value: 0.42 }, uCol: { value: new THREE.Color(HEX.active) } } }));
+    uniforms: { uTime: { value: 0 }, uLvl: { value: 0 }, uPR: { value: renderer.getPixelRatio() }, uGrow: { value: 1 }, uOp: { value: 0.42 }, uCol: { value: new THREE.Color(0xB8F4FF) } } }));
   scene.add(sphere);
   ringMesh = new THREE.Mesh(new THREE.RingGeometry(RING_R - 1.1, RING_R + 1.1, 256), new THREE.ShaderMaterial({ vertexShader: ringVS, fragmentShader: ringFS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     uniforms: { uProg: { value: 0 }, uInd: { value: 0 }, uTime: { value: 0 }, uOn: { value: 0 }, uCol: { value: new THREE.Color(HEX.ice) }, uBase: { value: new THREE.Color(0x99FFFF) } } }));

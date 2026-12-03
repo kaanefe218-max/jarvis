@@ -336,6 +336,8 @@ class Controller:
             self._studio_start(body.get("tur"), body.get("metin"), body.get("dk"))
         elif a == "mini":
             self.open_mini(iconify=True)
+        elif a == "ana_ekran":
+            self.go_home()
         elif a == "gorunum":
             self.open_view(body.get("item"))
 
@@ -438,6 +440,19 @@ class Controller:
             self.app.root.focus_force()
         except Exception:  # noqa: BLE001
             pass
+
+    def go_home(self) -> None:
+        """Sesle 'ana sayfaya dön': mini çekirdekten, Sistem ekranından ya da açık görünümden ana çekirdeğe."""
+        try:
+            if getattr(self.app, "_neural_view", False):
+                self.app.close_neural()
+        except Exception:  # noqa: BLE001
+            log.exception("sistem ekranindan donulemedi")
+        try:
+            self.server.event("ana", {})
+        except Exception:  # noqa: BLE001
+            pass
+        self.restore_from_mini()
 
     def _mini_tick(self) -> None:
         try:

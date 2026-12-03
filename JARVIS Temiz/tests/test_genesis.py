@@ -369,6 +369,26 @@ class Denetleyici(unittest.TestCase):
         self.c.on_turn_end()
         self.assertTrue(self.c.builder.sleeping)
 
+    def test_sesle_ana_ekrana_don(self):
+        self.c = kopru.Controller(self.app)
+        self.c.prepare()
+        self.c.start()
+        self.pump()
+        kopru.ACTIVE = self.c
+        calls = []
+        self.c.open_mini = lambda iconify=False: calls.append(("mini", iconify))
+        self.c.restore_from_mini = lambda: calls.append(("ana",))
+        self.app._neural_view = True
+        self.app.close_neural = lambda: (calls.append(("neural_kapat",)), setattr(self.app, "_neural_view", False))
+        from genesis import ses
+        self.assertIn("ekran_gecis", ses.HANDLERS)
+        ses.ekran_gecis(hedef="mini")
+        self.pump()
+        self.assertEqual(calls[-1], ("mini", True))
+        ses.ekran_gecis(hedef="ana")
+        self.pump()
+        self.assertEqual(calls[-2:], [("neural_kapat",), ("ana",)])
+
     def test_sesle_uyku_cevap_bitince_susar(self):
         self.c = kopru.Controller(self.app)
         self.c.prepare()

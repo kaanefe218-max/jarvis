@@ -100,7 +100,7 @@ void main(){
 const FS = `#version 300 es
 precision mediump float;
 in float vA; in float vFront; in float vHeat;
-uniform vec3 uColA, uColB, uColC;   // elektrik mavisi, neon mavi, buz mavisi
+uniform vec3 uColA, uColB, uColC;   // buz mavisi neon: koyu buz, buz, beyaza yakın buz
 uniform vec3 uTint; uniform float uTintW;
 out vec4 o;
 void main(){
@@ -151,9 +151,9 @@ export class Core {
     this.vao = gl.createVertexArray();
     this.setCount(n);
     gl.useProgram(this.prog);
-    gl.uniform3fv(this.u.uColA, hex('#3FD8E6'));
-    gl.uniform3fv(this.u.uColB, hex('#99FFFF'));
-    gl.uniform3fv(this.u.uColC, hex('#DDFFFF'));
+    gl.uniform3fv(this.u.uColA, hex('#5FE4FF'));
+    gl.uniform3fv(this.u.uColB, hex('#B8F4FF'));
+    gl.uniform3fv(this.u.uColC, hex('#F0FFFF'));
     gl.disable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);   // toplamsal (ön çarpılmış)

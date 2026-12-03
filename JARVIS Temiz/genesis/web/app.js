@@ -94,6 +94,7 @@ function onEvent(e){
     case 'ayar_sonuc': panel(e.metin, 'bilgi', {ms: 3500}); api({action:'ayar_al'}); break;
     case 'studyo': renderStudio(e); break;
     case 'gorunum': if (e.ad === 'studyo') openView('studyo'); break;
+    case 'ana': if (S.view) closeView(); break;
   }
 }
 
@@ -263,6 +264,11 @@ function drawRing(t, g, dt, moving){
   if (S.closing) draw = Math.max(0, 1 - ease(((t - S.closeT0) - 0.3)/1.2));
   if (S.zoom > 0) c.globalAlpha = 1 - ease(S.zoom); else c.globalAlpha = 1;
   if (draw <= 0) return;
+  // neon hale: çekirdeğin arkasında yumuşak buz mavisi ışıma (çizgi/bant değil, parçacık büyümez)
+  const ga = (S.sleeping ? 0.05 : 0.16) * draw, gr = R*1.3*DPR;
+  const hg = c.createRadialGradient(cx, cy, R*0.1*DPR, cx, cy, gr);
+  hg.addColorStop(0, 'rgba(110,228,255,0)'); hg.addColorStop(0.58, `rgba(110,228,255,${ga*0.25})`); hg.addColorStop(0.76, `rgba(150,240,255,${ga})`); hg.addColorStop(1, 'rgba(110,228,255,0)');
+  c.shadowBlur = 0; c.fillStyle = hg; c.beginPath(); c.arc(cx, cy, gr, 0, Math.PI*2); c.fill();
 
   const ok = t < S.successUntil ? Math.max(0, Math.min(1, ((t - S.successT0) - 0.38)/0.25)) * (t > S.successUntil - 0.45 ? (S.successUntil - t)/0.45 : 1) : 0;
   const err = Math.max(S.w.hata, 0);
