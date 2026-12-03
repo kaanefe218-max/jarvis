@@ -1903,9 +1903,7 @@ class App:
                 ctypes.windll.user32.SetThreadDpiHostingBehavior(1)
             except Exception:  # noqa: BLE001
                 pass
-            host = self.tk.Frame(self.root, bg=BG, highlightthickness=0, bd=0)
-            self.tk.Label(host, text="NEURAL SYSTEM V9 yükleniyor…", bg=BG, fg="#67DCFF",
-                          font=("Consolas", 11)).place(relx=0.5, rely=0.5, anchor="center")
+            host = self.tk.Frame(self.root, bg="#000000", highlightthickness=0, bd=0)   # gecis siyah: cekirdegin icinden aga
             host.bind("<Configure>", self._neural_resize)
             self._neural_host = host
         return self._neural_host
@@ -1958,10 +1956,9 @@ class App:
                 if pencere.is_embedded():
                     pencere.place(w, h)
                     pencere.show(True)
-                    if focus:
-                        srv.ui({"odak": focus})
+                    srv.ui({"giris": 1, **({"odak": focus} if focus else {})})   # cekirdegin icinden aga acilis
                     return
-                if pencere.embed(parent, srv.url + "&gomulu=1" + odak, w, h):
+                if pencere.embed(parent, srv.url + "&gomulu=1&giris=1" + odak, w, h):
                     return
                 log.warning("Neural ekrani JARVIS'e gomulemedi; ayri pencere deneniyor")
                 self.events.put(("neural_home", None))

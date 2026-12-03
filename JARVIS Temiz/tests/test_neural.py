@@ -700,7 +700,7 @@ class Sunucu(Base):
         self.assertEqual(st, 200)
         self.assertIn("sha256-", csp)
         self.assertIn("connect-src 'self'", csp)
-        for want in (b"NEURAL SYSTEM V9", b"Advanced Intelligence Engine", b"Ana ekran", "ACİL DURDUR".encode("utf-8")):
+        for want in (b"J.A.R.V.I.S.", "organik beyin".encode("utf-8"), b"Ana ekran", "ACİL DURDUR".encode("utf-8")):
             self.assertIn(want, html)
 
     def test_komutlar_ve_arayuz_onayi(self):
@@ -923,8 +923,33 @@ class SistemDugmesi(unittest.TestCase):
                 mock.patch("neural.sunucu.Server.ui", side_effect=lambda self_, msg: sent.append(msg) or 1, autospec=True):
             app.open_neural("dept:finans")                              # zaten gömülü: yeniden açmaz, odak komutu yollar
             self.assertTrue(self.wait(lambda: bool(sent)))
-        self.assertEqual(sent, [{"odak": "dept:finans"}])
+        self.assertEqual(sent, [{"giris": 1, "odak": "dept:finans"}])   # çekirdekten açılış + odak
         app.close_neural()
+
+
+class OrganikBeyinGorunumu(unittest.TestCase):
+    """Sistem ekranı Fluid Genesis şartnamesine uyarlandı (§8): metalik halka/bölme/çekirdek görseli yok, tek çember,
+    ilerleme yalnız çemberde (yüzde/çubuk yok), şartname departman adları GERÇEK 22 ajana eşli."""
+    WEB = Path(__file__).resolve().parent.parent / "neural" / "web"
+
+    def test_sartname_gorunumu(self):
+        import re
+        js = (self.WEB / "app.js").read_text(encoding="utf-8")
+        html = (self.WEB / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn("core.png", js, "çekirdek görseli (metalik halkalı fotoğraf) kullanılmaz")
+        self.assertNotIn("TorusGeometry", js)
+        self.assertNotIn("TubeGeometry(new THREE.CatmullRomCurve3(bp", js, "kürenin içinde bant yok")
+        self.assertNotIn("cur-pct", html + js)
+        self.assertNotIn("cur-bar", html + js)
+        self.assertNotIn("Görev ilerlemesi %", js)
+        self.assertEqual(js.count("new THREE.RingGeometry("), 1, "tek ince çember")
+        from neural import kayit
+        kisa = dict(re.findall(r"(a\d\d): '([^']+)'", js[js.index("const KISA"):js.index("const CORE_R")]))
+        ids = sorted(a.id for a in kayit.AGENTS_LIST if a.id != "core")
+        self.assertEqual(sorted(kisa), ids, "22 ajanın hepsi şartname adına eşli, uydurma ajan yok")
+        dept = js[js.index("const DEPT_AD"):js.index("const KISA")]
+        for d in kayit.DEPARTMENTS:
+            self.assertIn(f"{d.id}:", dept)
 
 
 class GomuluSayfa(Base):

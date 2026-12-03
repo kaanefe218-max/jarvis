@@ -11,12 +11,20 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 const TOKEN = new URLSearchParams(location.search).get('t') || '';
 const FOCUS = new URLSearchParams(location.search).get('odak') || '';
 const EMBED = new URLSearchParams(location.search).get('gomulu') === '1';   // JARVIS penceresine gömülü
-const HEX = { bg: 0x04080E, panel: 0x09131E, active: 0x67DCFF, idle: 0x5D7182, done: 0x69C7A5, err: 0xFF6879, appr: 0xE7BA68, text: 0xD9EBF5 };
-const CSS = { active: '#67DCFF', idle: '#5D7182', done: '#69C7A5', err: '#FF6879', appr: '#E7BA68' };
+// Electric Blue OS paleti (Fluid Genesis ana ekranıyla aynı): simsiyah zemin, elektrik mavisi, buz mavisi ilerleme
+const HEX = { bg: 0x000000, panel: 0x04152B, active: 0x35C6FF, idle: 0x3F5F7C, done: 0x30FFA5, err: 0xFF405F, appr: 0xE7BA68, text: 0xB8EAFF, ice: 0xB8EAFF };
+const CSS = { active: '#35C6FF', idle: '#56738C', done: '#30FFA5', err: '#FF405F', appr: '#E7BA68' };
+const GIRIS = new URLSearchParams(location.search).get('giris') === '1';   // ana ekrandan çift tıkla gelindi: çekirdekten dışarı açılış
+// Şartnamedeki görsel organizasyon (Araştırma/Stüdyo/Finans/Yazılım/Kalite/Operasyon) GERÇEK 22 ajana eşlenir; ajanlar silinmez.
+const DEPT_AD = { arastirma: 'Araştırma', studyo: 'Stüdyo', finans: 'Finans', yazilim: 'Yazılım', kalite: 'Kalite', operasyon: 'Operasyon' };
+const KISA = { a01: 'Web', a02: 'Trend', a03: 'Kaynak', a04: 'Analiz', a05: 'Yayın', a06: 'Senaryo', a07: 'Montaj', a08: 'Ses', a09: 'Görsel',
+  a10: 'Piyasa', a11: 'Kripto', a12: 'Risk', a13: 'Hata', a14: 'Kod', a15: 'Mimar', a16: 'Performans', a17: 'Denetim', a18: 'Test', a19: 'Güvenlik',
+  a20: 'Plan', a21: 'Yürütme', a22: 'Hafıza' };
+const CORE_R = 104, RING_R = 128;                   // çekirdek küre ve TEK ince ışık çemberi (metalik halka / bölme yok)
 const STATUS = { idle: 'idle', active: 'active', retrying: 'active', waiting: 'idle', approval: 'appr', done: 'done', error: 'err' };
 const STATUS_TR = { idle: 'bekliyor', active: 'aktif', retrying: 'yeniden deniyor', waiting: 'kota/sıra bekliyor', approval: 'onay bekliyor', done: 'tamamlandı', error: 'hata' };
 const KIND_COL = { gorev: HEX.active, sonuc: HEX.active, denetim: HEX.done, onay: HEX.appr, hata: HEX.err };
-const QUAL = { yuksek: { pr: 2, parts: 3600, fps: 60, aa: true }, orta: { pr: 1.25, parts: 1800, fps: 45, aa: true }, dusuk: { pr: 1, parts: 700, fps: 30, aa: false } };
+const QUAL = { yuksek: { pr: 2, parts: 11000, fps: 60, aa: true }, orta: { pr: 1.25, parts: 6500, fps: 45, aa: true }, dusuk: { pr: 1, parts: 2600, fps: 30, aa: false } };
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const tm = (ts) => ts ? new Date(ts * 1000).toLocaleTimeString('tr-TR', { hour12: false }) : '–';
@@ -65,7 +73,7 @@ function connect(kanal) {
   es.onopen = () => { if (kanal === 'gercek') { setConn('', 'canlı bağlantı · olay #' + st.lastSeq); scheduleState(); } };
   es.onerror = () => { if (kanal === 'gercek') setConn('warn', 'bağlantı koptu, yeniden bağlanılıyor (eksik olaylar telafi edilecek)…'); };
   es.addEventListener('resync', () => loadState());
-  es.addEventListener('ui', (m) => { try { const d = JSON.parse(m.data); if (d.odak) applyFocus(d.odak); } catch { /* yok say */ } });
+  es.addEventListener('ui', (m) => { try { const d = JSON.parse(m.data); if (d.giris) startIntro(); if (d.odak) applyFocus(d.odak); } catch { /* yok say */ } });
   es.onmessage = (m) => { let ev; try { ev = JSON.parse(m.data); } catch { return; } onEvent(st, ev, kanal); };
 }
 function onEvent(st, ev, kanal) {
@@ -154,7 +162,7 @@ function layout() {
 }
 function curveFor(ch) {
   const A = POS[ch.a].clone(), B = POS[ch.b].clone(), r = rng([...ch.id].reduce((h, c) => h * 31 + c.charCodeAt(0), 7));
-  if (ch.a === 'core') A.copy(B.clone().setZ(0).normalize().multiplyScalar(178));
+  if (ch.a === 'core') A.copy(B.clone().setZ(0).normalize().multiplyScalar(RING_R + 6));
   const mid = A.clone().lerp(B, 0.5), dir = B.clone().sub(A), len = dir.length(), perp = new THREE.Vector3(-dir.y, dir.x, 0).normalize();
   const pts = [A];
   if (ch.tur === 'dal') {   // organik dallanma: aynı departmanın dalları ortak bir gövdeden ayrılır
@@ -173,7 +181,7 @@ function curveFor(ch) {
 
 // ------------------------------------------------------------------ 3D sahne
 const stage = $('#stage'), glc = $('#gl'), c2d = $('#c2d');
-let renderer = null, scene, cam, camP, camO, controls, coreGroup, sphere, band, segs = [], mgrMeshes = {}, specMesh, specIdx = {}, halos = {}, veins = {}, pick = [], packetPts;
+let renderer = null, scene, cam, camP, camO, controls, coreGroup, sphere, ringMesh, capLines, segs = [], mgrMeshes = {}, specMesh, specIdx = {}, halos = {}, veins = {}, pick = [], packetPts;
 const packets = []; const flashes = []; let coreFlashUntil = 0;
 let webgl = true, composer = null, renderPass = null, bloom = null;
 function renderScene() { if (composer) composer.render(); else renderer.render(scene, cam); }
@@ -205,12 +213,27 @@ for(int i=0;i<4;i++){ float d=(vUv.x-uPk[i].x)*uPk[i].z;                  // d<0
 gl_FragColor=vec4(c, clamp(a,0.0,1.0)*uOp);
 #include <colorspace_fragment>
 }`;
-const ptsVS = `attribute float aPhase; uniform float uTime; uniform float uLvl; uniform float uSize; uniform float uPR; varying float vA;
-void main(){ vec3 p=position*(1.0+0.025*uLvl*sin(uTime*3.2+aPhase*6.28)); vec4 mv=modelViewMatrix*vec4(p,1.0);
-float f=dot(normalize((modelViewMatrix*vec4(position,0.0)).xyz),vec3(0.0,0.0,1.0)); vA=0.22+0.78*(f*0.5+0.5);
-gl_PointSize=uSize*uPR*(320.0/-mv.z); gl_Position=projectionMatrix*mv; }`;
-const ptsFS = `uniform vec3 uCol; varying float vA; void main(){ vec2 d=gl_PointCoord-0.5; float r=length(d); if(r>0.5) discard;
-float a=smoothstep(0.5,0.05,r); gl_FragColor=vec4(uCol*(0.55+0.9*a), a*vA);
+// Çekirdek: ana ekrandaki gibi mikro parçacıklı küre. Nokta boyutu SABİT ve küçük (ANGLE'da >1-2 px nokta pahalı, şartname:
+// "parçacıkları büyütme"); görünürlük yalnız parlaklık/opaklıkla. Hareket: yavaş nefes + bağımsız küçük salınım, iş varken iç burgu.
+const ptsVS = `attribute float aPhase; attribute float aR; uniform float uTime; uniform float uLvl; uniform float uPR; uniform float uGrow; varying float vA;
+void main(){ vec3 n=normalize(position); float t=uTime*(0.35+0.9*uLvl);
+float sw=uLvl*0.35*sin(t*1.7+aPhase*6.28);                                     // iş varken iç burgu (çizgi/şerit yok)
+float c=cos(sw), s=sin(sw); vec3 q=vec3(c*n.x-s*n.z, n.y, s*n.x+c*n.z);
+float r=aR*(1.0+0.018*sin(uTime*0.9)+0.012*sin(uTime*2.3+aPhase*12.0)+0.03*uLvl*sin(t*3.1+aPhase*9.0));
+vec4 mv=modelViewMatrix*vec4(q*r*uGrow,1.0);
+float f=dot(normalize((modelViewMatrix*vec4(q,0.0)).xyz),vec3(0.0,0.0,1.0)); vA=(0.28+0.72*(f*0.5+0.5))*(0.55+0.45*aR/${CORE_R}.0);
+gl_PointSize=uPR>1.6?2.0:1.0; gl_Position=projectionMatrix*mv; }`;
+const ptsFS = `uniform vec3 uCol; uniform float uOp; varying float vA; void main(){ gl_FragColor=vec4(uCol*0.9, vA*uOp);
+#include <colorspace_fragment>
+}`;
+// TEK ince çember + görev ilerlemesi: yarı saydam buz mavisi ışık saat 12'den saat yönünde dolar; ilerleme bilinmiyorsa
+// çember üzerinde dolaşan yumuşak ışık (belirsiz). Yüzde/çubuk yok. uCol: tamamlanınca kısa süre yeşil.
+const ringVS = `varying vec2 vP; void main(){ vP=position.xy; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`;
+const ringFS = `uniform float uProg; uniform float uInd; uniform float uTime; uniform float uOn; uniform vec3 uCol; uniform vec3 uBase; varying vec2 vP;
+void main(){ float a=fract(0.25-atan(vP.y,vP.x)/6.2831853);                    // 0 = saat 12, saat yönünde artar
+float base=0.85; float fill=uOn*(1.0-uInd)*smoothstep(uProg+0.004,uProg-0.004,a);
+float h=fract(a-uTime*0.22); float ind=uOn*uInd*(exp(-pow(min(h,1.0-h)*9.0,2.0))*0.9);
+vec3 c=uBase*base*(1.0-0.6*max(fill,ind))+uCol*(fill*0.95+ind); gl_FragColor=vec4(c, clamp(0.55+fill*0.45+ind*0.45,0.0,1.0));
 #include <colorspace_fragment>
 }`;
 
@@ -250,37 +273,32 @@ function buildWorld() {
   if (webgl && !renderer && S.quality !== '2d') initGL();
   if (!renderer) { webgl = false; glc.hidden = true; c2d.hidden = false; $('#c-view').disabled = true; buildLabels(); fit(); want(); return; }
   const q = QUAL[S.quality] || QUAL.yuksek; const HT = haloTex();
-  // --- çekirdek: ana ekran görseli (gorseller/cekirdek_taban.png) + canlı parçacık küre + bant + iç halka + 22 ajan bölmesi
+  // --- çekirdek: ana ekrandaki mikro parçacık küre + TEK ince çember (görev ilerlemesi yalnız burada). Metalik halka/bölme/bant YOK.
   coreGroup = new THREE.Group(); scene.add(coreGroup);
-  const tex = new THREE.TextureLoader().load('/static/core.png', () => want()); tex.colorSpace = THREE.SRGBColorSpace;
-  coreGroup.add(new THREE.Mesh(new THREE.PlaneGeometry(320, 320), new THREE.MeshBasicMaterial({ map: tex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })));
-  const N = q.parts, pos = new Float32Array(N * 3), ph = new Float32Array(N), ga = Math.PI * (3 - Math.sqrt(5));
-  for (let i = 0; i < N; i++) { const y = 1 - (i / (N - 1)) * 2, rr = Math.sqrt(1 - y * y), th = ga * i; pos.set([Math.cos(th) * rr * 60, y * 60, Math.sin(th) * rr * 60], i * 3); ph[i] = (i * 0.618) % 1; }
-  const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); sg.setAttribute('aPhase', new THREE.BufferAttribute(ph, 1));
+  const N = q.parts, pos = new Float32Array(N * 3), ph = new Float32Array(N), rad = new Float32Array(N), rr0 = rng(97);
+  for (let i = 0; i < N; i++) {                      // rastgele yönler, yoğunluk dış kabukta (ana ekran küresinin hissi)
+    const u = rr0() * 2 - 1, th = rr0() * Math.PI * 2, s = Math.sqrt(1 - u * u);
+    pos.set([Math.cos(th) * s, u, Math.sin(th) * s], i * 3); ph[i] = rr0(); rad[i] = CORE_R * (0.55 + 0.45 * Math.pow(rr0(), 0.35));
+  }
+  const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); sg.setAttribute('aPhase', new THREE.BufferAttribute(ph, 1)); sg.setAttribute('aR', new THREE.BufferAttribute(rad, 1));
+  sg.boundingSphere = new THREE.Sphere(new THREE.Vector3(), CORE_R * 1.2);
   sphere = new THREE.Points(sg, new THREE.ShaderMaterial({ vertexShader: ptsVS, fragmentShader: ptsFS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    uniforms: { uTime: { value: 0 }, uLvl: { value: 0 }, uSize: { value: q.parts > 2000 ? 2.0 : 2.8 }, uPR: { value: renderer.getPixelRatio() }, uCol: { value: new THREE.Color(HEX.active) } } }));
+    uniforms: { uTime: { value: 0 }, uLvl: { value: 0 }, uPR: { value: renderer.getPixelRatio() }, uGrow: { value: 1 }, uOp: { value: 0.42 }, uCol: { value: new THREE.Color(HEX.active) } } }));
   scene.add(sphere);
-  const bp = []; for (let i = 0; i < 48; i++) { const a = (i / 48) * Math.PI * 2; bp.push(new THREE.Vector3(Math.cos(a) * 66, Math.sin(a) * 66 * 0.32 + Math.sin(a * 3) * 7, Math.sin(a) * 66)); }
-  band = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(bp, true), 160, 1.3, 6, true), new THREE.MeshBasicMaterial({ color: HEX.active, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false }));
-  band.rotation.z = 0.35; scene.add(band);
-  coreGroup.add(new THREE.Mesh(new THREE.RingGeometry(63.5, 65.2, 128), new THREE.MeshBasicMaterial({ color: HEX.active, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })));
-  coreGroup.add(new THREE.Mesh(new THREE.RingGeometry(148, 172, 128), new THREE.MeshStandardMaterial({ color: 0x1b2a37, metalness: 0.85, roughness: 0.35, transparent: true, opacity: 0.92 })));
-  const n = SEG_ORDER.length, gap = 0.018;
-  SEG_ORDER.forEach((id, i) => {
-    const th0 = Math.PI / 2 - ((i + 1) / n) * Math.PI * 2 + gap, len = (Math.PI * 2) / n - gap * 2;
-    const m = new THREE.Mesh(new THREE.RingGeometry(152, 168, 6, 1, th0, len), new THREE.MeshBasicMaterial({ color: HEX.idle, transparent: true, opacity: 0.9 }));
-    m.position.z = 0.5; m.userData = { kind: 'seg', id }; coreGroup.add(m); segs.push(m); pick.push(m);
-  });
-  // --- yöneticiler (büyük düğüm + halka) ve uzmanlar (instanced)
-  const mg = new THREE.IcosahedronGeometry(17, 3), ring = new THREE.TorusGeometry(27, 0.8, 8, 64);
+  ringMesh = new THREE.Mesh(new THREE.RingGeometry(RING_R - 1.1, RING_R + 1.1, 256), new THREE.ShaderMaterial({ vertexShader: ringVS, fragmentShader: ringFS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uProg: { value: 0 }, uInd: { value: 0 }, uTime: { value: 0 }, uOn: { value: 0 }, uCol: { value: new THREE.Color(HEX.ice) }, uBase: { value: new THREE.Color(0x008CFF) } } }));
+  coreGroup.add(ringMesh);
+  const coreHit = new THREE.Mesh(new THREE.CircleGeometry(RING_R + 10, 48), new THREE.MeshBasicMaterial({ visible: false }));
+  coreHit.userData = { kind: 'core' }; coreGroup.add(coreHit); pick.push(coreHit);
+  // --- ajanlar: organik hücreler (parlak çekirdek + yumuşak hale + kılcal damar uzantıları); kutu/metal düğüm yok
+  const mg = new THREE.SphereGeometry(8.5, 20, 14);
   for (const d of S.yapi.departments) {
     const id = d.yonetici;
-    const mesh = new THREE.Mesh(mg, new THREE.MeshStandardMaterial({ color: HEX.idle, metalness: 0.6, roughness: 0.32, emissive: HEX.idle, emissiveIntensity: 0.18 }));
+    const mesh = new THREE.Mesh(mg, new THREE.MeshStandardMaterial({ color: HEX.idle, metalness: 0.0, roughness: 0.55, emissive: HEX.idle, emissiveIntensity: 0.35 }));
     mesh.position.copy(POS[id]); mesh.userData = { kind: 'ag', id }; scene.add(mesh); mgrMeshes[id] = mesh; pick.push(mesh);
-    const rg = new THREE.Mesh(ring, new THREE.MeshBasicMaterial({ color: HEX.idle, transparent: true, opacity: 0.6 })); rg.position.copy(POS[id]); scene.add(rg); mesh.userData.ring = rg;
   }
   const specs = S.yapi.agents.filter((a) => a.rol === 'uzman');
-  specMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(9.5, 2), new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.55, roughness: 0.35 }), specs.length);
+  specMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(5, 14, 10), new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.0, roughness: 0.6 }), specs.length);
   const mtx = new THREE.Matrix4();
   specs.forEach((a, i) => { mtx.makeTranslation(POS[a.id].x, POS[a.id].y, POS[a.id].z); specMesh.setMatrixAt(i, mtx); specMesh.setColorAt(i, new THREE.Color(HEX.idle)); specIdx[a.id] = i; });
   specMesh.userData = { kind: 'spec', ids: specs.map((a) => a.id) }; scene.add(specMesh); pick.push(specMesh);
@@ -293,7 +311,7 @@ function buildWorld() {
   for (const a of S.yapi.agents) {
     if (a.id === 'core') continue;
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: HT, color: HEX.idle, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }));
-    const s = a.rol === 'yonetici' ? 96 : 52; sp.scale.set(s, s, 1); sp.position.copy(POS[a.id]); sp.userData.base = s; scene.add(sp); halos[a.id] = sp;
+    const s = a.rol === 'yonetici' ? 78 : 42; sp.scale.set(s, s, 1); sp.position.copy(POS[a.id]); sp.userData.base = s; scene.add(sp); halos[a.id] = sp;
   }
   // --- damarlar: her biri GERÇEK bir kanal (kayit.CHANNELS)
   for (const ch of S.yapi.channels) {
@@ -301,7 +319,7 @@ function buildWorld() {
     const geo = new THREE.TubeGeometry(curve, ch.tur === 'dal' ? 48 : 96, rad, q.parts > 2000 ? 8 : 5, false);
     const seed = Math.random() * 6, taperV = ch.tur === 'ana' ? 0.45 : 0.55;
     const mat = new THREE.ShaderMaterial({ vertexShader: veinVS, fragmentShader: veinFS, transparent: true, depthWrite: false,
-      uniforms: { uRad: { value: rad }, uSeed: { value: seed }, uTaper: { value: taperV }, uBase: { value: new THREE.Color(0x1d4562) },
+      uniforms: { uRad: { value: rad }, uSeed: { value: seed }, uTaper: { value: taperV }, uBase: { value: new THREE.Color(0x0f3a62) },
         uCol: { value: new THREE.Color(HEX.active) }, uOn: { value: 0 }, uOp: { value: 0.85 }, uSel: { value: 0 } } });
     const mesh = new THREE.Mesh(geo, mat); mesh.renderOrder = 1; scene.add(mesh);
     const crad = rad * 0.46;                                         // iç, ışık taşıyan damar
@@ -315,6 +333,32 @@ function buildWorld() {
     hit.userData = { kind: 'ch', id: ch.id }; scene.add(hit); pick.push(hit);
     veins[ch.id] = { ch, curve, mesh, mat, cmat, packs: [], on: 0, onT: 0, col: new THREE.Color(HEX.active), colT: new THREE.Color(HEX.active) };
   }
+  // --- ince kılcal damarlar: her hücreden dışarı uzanan, hareketsiz ve soluk uzantılar (yalnız doku; ışık TAŞIMAZ, aktif görünmez).
+  // Tek LineSegments = tek çizim çağrısı.
+  const cap = [], rc = rng(4242);
+  const twig = (from, dir, len, depth) => {
+    let p = from.clone(), d = dir.clone().normalize(); const n = 7;
+    for (let i = 0; i < n; i++) {
+      d.add(new THREE.Vector3((rc() - 0.5) * 0.55, (rc() - 0.5) * 0.55, (rc() - 0.5) * 0.4)).normalize();
+      const q = p.clone().add(d.clone().multiplyScalar(len / n)); cap.push(p.x, p.y, p.z, q.x, q.y, q.z); p = q;
+      if (depth < 2 && i === 3 && rc() < 0.7) twig(p, d.clone().add(new THREE.Vector3((rc() - 0.5) * 1.6, (rc() - 0.5) * 1.6, 0)), len * 0.55, depth + 1);
+    }
+  };
+  for (const a of S.yapi.agents) {
+    if (a.id === 'core') continue;
+    const P0 = POS[a.id], out = P0.clone().setZ(0).normalize(), k = a.rol === 'yonetici' ? 5 : 3;
+    for (let i = 0; i < k; i++) {
+      const ang = (i / k) * Math.PI * 2 + rc() * 1.2, dir = new THREE.Vector3(Math.cos(ang), Math.sin(ang), (rc() - 0.5) * 0.6).add(out.clone().multiplyScalar(0.8));
+      twig(P0, dir, (a.rol === 'yonetici' ? 70 : 46) * (0.7 + rc() * 0.6), 0);
+    }
+  }
+  for (let i = 0; i < 26; i++) {                     // çekirdeğin çevresinde ince saçaklar (çemberin dışından)
+    const ang = rc() * Math.PI * 2, d = new THREE.Vector3(Math.cos(ang), Math.sin(ang), (rc() - 0.5) * 0.5);
+    twig(d.clone().multiplyScalar(RING_R + 8), d, 40 + rc() * 50, 1);
+  }
+  const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(cap), 3));
+  capLines = new THREE.LineSegments(cg, new THREE.LineBasicMaterial({ color: 0x1f6fae, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false }));
+  scene.add(capLines);
   const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(64 * 3), 3));
   pg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(64 * 3), 3)); pg.setDrawRange(0, 0);
   packetPts = new THREE.Points(pg, new THREE.PointsMaterial({ size: 34, map: HT, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true }));
@@ -328,16 +372,17 @@ function buildLabels() {
   const box = $('#labels'); box.innerHTML = '';
   for (const d of S.yapi.departments) {
     const ag = S.yapi.agents.find((a) => a.id === d.yonetici);
-    const el = document.createElement('div'); el.className = 'lbl dept'; el.innerHTML = `${esc(d.ad)}<small>${esc(ag.ad)}</small>`; box.appendChild(el); labels['d:' + d.id] = el;
-    el.title = `${d.ad} — ${ag.ad}`; el.onclick = () => selectAgent(d.yonetici);
-    const o = document.createElement('option'); o.value = d.id; o.textContent = d.ad; $('#c-dept').appendChild(o);
+    const dn = DEPT_AD[d.id] || d.ad;
+    const el = document.createElement('div'); el.className = 'lbl dept'; el.textContent = dn; box.appendChild(el); labels['d:' + d.id] = el;
+    el.title = `${dn} — yönetici: ${ag.ad}`; el.onclick = () => selectAgent(d.yonetici);
+    const o = document.createElement('option'); o.value = d.id; o.textContent = dn; $('#c-dept').appendChild(o);
   }
   for (const a of S.yapi.agents) {
     if (a.id === 'core') continue;
-    const el = document.createElement('div'); el.className = 'lbl ag'; el.textContent = String(a.no).padStart(2, '0'); box.appendChild(el); labels[a.id] = el;
-    el.title = a.ad; el.onclick = () => selectAgent(a.id);
+    const el = document.createElement('div'); el.className = 'lbl ag'; el.textContent = KISA[a.id] || String(a.no).padStart(2, '0'); box.appendChild(el); labels[a.id] = el;
+    el.title = `#${a.no} ${a.ad}`; el.onclick = () => selectAgent(a.id);
   }
-  const c = document.createElement('div'); c.className = 'lbl dept core'; c.textContent = 'JARVIS CORE'; box.appendChild(c); labels.core = c;
+  const c = document.createElement('div'); c.className = 'lbl dept core'; c.textContent = 'J.A.R.V.I.S.'; box.appendChild(c); labels.core = c;
   for (const el of Object.values(labels)) { el._w = el.offsetWidth; el._h = el.offsetHeight; }   // boyut bir kez ölçülür (yazı değişmez)
 }
 const v3 = new THREE.Vector3();
@@ -352,11 +397,11 @@ function placeLabels(project) {
   const w = stage.clientWidth, h = stage.clientHeight, st = vis(), items = [];
   for (const [k, el] of Object.entries(labels)) {
     let p;
-    if (k === 'core') p = new THREE.Vector3(0, -192, 0);
+    if (k === 'core') p = new THREE.Vector3(0, -RING_R - 22, 0);
     else if (k.startsWith('d:')) {            // bölüm adı yöneticinin ÇEKİRDEĞE bakan tarafında (uzmanlar dış tarafta)
       const m = POS[S.yapi.departments.find((x) => x.id === k.slice(2)).yonetici];
-      p = m.clone().add(new THREE.Vector3(-m.x, -m.y, 0).normalize().multiplyScalar(70));
-    } else p = POS[k].clone().add(new THREE.Vector3(0, ROLE[k] === 'yonetici' ? -32 : -20, 0));
+      p = m.clone().add(new THREE.Vector3(-m.x, -m.y, 0).normalize().multiplyScalar(46));
+    } else p = POS[k].clone().add(new THREE.Vector3(0, ROLE[k] === 'yonetici' ? -22 : -15, 0));
     const [x, y, ok] = project(p, w, h);
     if (!k.startsWith('d:') && k !== 'core') {
       const s = STATUS[st.agents[k]?.status] || 'idle';
@@ -450,10 +495,6 @@ function refreshVisual() {
 // her karede: renk/ışık hedefe yumuşakça yaklaşır; çalışan ajan düzenli nabız atar
 function applyVisual(now, dt) {
   const k = Math.min(1, dt * 5), pulse = S.animPaused ? 0 : Math.sin(animTime * 3.4);
-  for (const m of segs) {
-    const a = AV[m.userData.id]; if (!a) continue;
-    m.material.color.copy(a.c); m.material.opacity = fadedOf(m.userData.id) ? 0.3 : 0.92;
-  }
   for (const [id, a] of Object.entries(AV)) {
     a.c.lerp(a.tc, k); a.emi += (a.temi - a.emi) * k; a.halo += (a.thalo - a.halo) * k;
     const beat = a.s === 'active' ? 0.5 + 0.5 * pulse : 0;
@@ -461,7 +502,6 @@ function applyVisual(now, dt) {
     if (mesh) {
       mesh.material.color.copy(a.c); mesh.material.emissive.copy(a.c); mesh.material.emissiveIntensity = a.emi + 0.35 * beat;
       mesh.material.transparent = true; mesh.material.opacity = fadedOf(id) ? 0.3 : 1;
-      mesh.userData.ring.material.color.copy(a.c); mesh.userData.ring.material.opacity = (fadedOf(id) ? 0.2 : 0.6) + 0.25 * beat;
     }
     if (specIdx[id] != null) { const c = a.c.clone().multiplyScalar(1 + 0.45 * beat); specMesh.setColorAt(specIdx[id], c); }
     const sp = halos[id]; sp.material.color.copy(a.c); sp.material.opacity = a.halo * (1 + 0.25 * beat);
@@ -486,17 +526,104 @@ function sendPacket(a, b, color) {
   want();
 }
 
+// ------------------------------------------------------------------ çekirdek çemberi: görev ilerlemesi (yalnız burada; yüzde yok)
+// Toplu ilerleme: aynı iş grubu boyunca biten görev "tam" sayılır; biri bitince diğerlerinin ışığı geri gitmez.
+// İlerleme gerçek değilse (0 bildiren görevler) dolma yerine çember üzerinde dolaşan belirsiz ışık gösterilir.
+const ring = { on: 0, onT: 0, prog: 0, progT: 0, ind: 0, indT: 0, group: new Map(), greenUntil: 0, col: new THREE.Color(HEX.ice) };
+let coreLvl = 0, introUntil = 0, introT0 = 0, introEnd = null;
+const ACTIVE_T = ['kuyrukta', 'calisiyor', 'bekliyor', 'duraklatildi'];
+function ringSync() {
+  if (S.mode !== 'gercek' || S.replay) { ring.group.clear(); ring.onT = 0; return; }
+  const act = (S.real.tasks || []).filter((t) => ACTIVE_T.includes(t.state));
+  for (const t of act) { const g = ring.group.get(t.id) || { p: 0, known: false }; const p = +t.progress || 0; g.p = Math.max(g.p, p); g.known = g.known || p > 0; g.done = false; ring.group.set(t.id, g); }
+  for (const [id, g] of ring.group) if (!act.some((t) => t.id === id)) { g.done = true; g.p = 1; g.ok = (S.real.hist || []).find((x) => x.id === id)?.state === 'tamamlandi'; }
+  if (!act.length) {
+    if (ring.group.size) {                          // grup bitti: çember tamamlanır, başarılıysa kısa yeşil + kristal çing
+      const ok = [...ring.group.values()].some((g) => g.ok);
+      ring.group.clear(); ring.progT = 1; ring.indT = 0;
+      if (ok) { ring.greenUntil = performance.now() + 1300; chime(); }
+      setTimeout(() => { if (!ring.group.size) { ring.onT = 0; want(); } }, ok ? 1500 : 500);
+    } else ring.onT = 0;
+    want(); return;
+  }
+  const gs = [...ring.group.values()], known = gs.filter((g) => g.known || g.done);
+  ring.onT = 1; ring.indT = known.length ? 0 : 1;
+  ring.progT = known.length ? gs.reduce((s, g) => s + (g.known || g.done ? g.p : 0), 0) / gs.length : 0;
+  want();
+}
+function updateRing(now, dt) {
+  const k = Math.min(1, dt * 3);
+  ring.on += (ring.onT - ring.on) * k; ring.ind += (ring.indT - ring.ind) * k;
+  ring.prog += (Math.max(ring.prog, ring.progT) - ring.prog) * Math.min(1, dt * 2);   // grup içinde geri gitmez
+  if (ring.on < 0.01 && ring.onT === 0) ring.prog = 0;
+  ring.col.lerp(new THREE.Color(now < ring.greenUntil ? HEX.done : HEX.ice), Math.min(1, dt * 6));
+  const u = ringMesh.material.uniforms;
+  u.uOn.value = ring.on; u.uInd.value = ring.ind; u.uProg.value = ring.prog; u.uTime.value = animTime; u.uCol.value.copy(ring.col);
+}
+let actx = null;
+function chime() {                                  // kısa kristal "çing" (sentez; telifli ses yok)
+  if (document.hidden) return;
+  try {
+    actx = actx || new AudioContext(); const t = actx.currentTime, g = actx.createGain(); g.connect(actx.destination);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.12, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
+    for (const [f, a] of [[2093, 1], [3136, 0.5], [4186, 0.28]]) { const o = actx.createOscillator(), h = actx.createGain(); o.type = 'sine'; o.frequency.value = f; h.gain.value = a; o.connect(h); h.connect(g); o.start(t); o.stop(t + 1.7); }
+  } catch { /* ses yoksa sessiz */ }
+}
+// ------------------------------------------------------------------ giriş: ana ekrandan çift tıkla → kamera çekirdeğin İÇİNDEN geri çekilir, ağ belirir
+function startIntro() {
+  if (!renderer || cam !== camP) return;
+  fit(); introEnd = camP.position.clone(); introT0 = performance.now(); introUntil = introT0 + 1150;
+  controls.enabled = false; document.body.classList.remove('giris'); void document.body.offsetWidth; document.body.classList.add('giris');
+  updateIntro(introT0); want();
+}
+function updateIntro(now) {
+  if (!introEnd) return;
+  const t = Math.min(1, (now - introT0) / (introUntil - introT0)), e = 1 - Math.pow(1 - t, 3), tg = controls.target;
+  camP.position.copy(tg).add(introEnd.clone().sub(tg).multiplyScalar(0.06 + 0.94 * e)); camP.lookAt(tg);
+  sphere.material.uniforms.uOp.value = 0.42 * Math.min(1, 0.35 + t);
+  if (t >= 1) { introEnd = null; controls.enabled = true; sphere.material.uniforms.uOp.value = 0.42; }
+}
+// ------------------------------------------------------------------ çekirdeğe tıkla: görev ayrıntıları + duraklat / devam / iptal (yüzde yok)
+function tasksHTML() {
+  const act = (S.real.tasks || []).filter((t) => ACTIVE_T.includes(t.state));
+  const rows = act.map((t) => {
+    const run = t.steps.filter((s) => ['calisiyor', 'onay', 'kota'].includes(s.state)).map((s) => esc(s.title)).join(' · ');
+    const done = t.steps.filter((s) => s.state === 'bitti').length;
+    return `<div class="tk"><b>${esc(t.title)}</b><div class="muted">${esc(t.state)}${t.paused_reason ? ' (' + esc(t.paused_reason) + ')' : ''} · ${done}/${t.steps.length} aşama bitti</div>
+      ${run ? `<div class="note">Şu an: ${run}</div>` : ''}
+      <div class="row ctl"><button data-p="${t.id}">Duraklat</button><button data-r="${t.id}">Devam</button><button data-c="${t.id}">İptal</button></div></div>`;
+  }).join('');
+  return `<button class="x" id="dx">✕</button><h3>JARVIS Çekirdeği</h3><div class="muted">Görev ilerlemesi yalnız çekirdeğin çemberinde gösterilir.</div>
+    <div class="h">Çalışan görevler</div>${rows || '<div class="muted">Şu an çalışan görev yok.</div>'}
+    <div class="row ctl" style="margin-top:10px"><button id="tk-all">Hepsini durdur</button><button id="tk-es" class="danger">ACİL DURDUR</button></div>`;
+}
+function showTasks() {
+  const d = $('#detail'); d.hidden = false; d.dataset.id = ''; d.dataset.ch = ''; d.dataset.core = '1'; d.innerHTML = tasksHTML();
+  $('#dx').onclick = () => { d.hidden = true; d.dataset.core = ''; };
+  d.querySelectorAll('[data-p]').forEach((b) => { b.onclick = () => cmd('pause', { task_id: b.dataset.p }); });
+  d.querySelectorAll('[data-r]').forEach((b) => { b.onclick = () => cmd('resume', { task_id: b.dataset.r }); });
+  d.querySelectorAll('[data-c]').forEach((b) => { b.onclick = () => cmd('cancel', { task_id: b.dataset.c }); });
+  $('#tk-all').onclick = () => cmd('pause_all');
+  $('#tk-es').onclick = () => { if (confirm('Tüm görevler iptal edilecek ve bekleyen onaylar kapatılacak. Acil durdurma yapılsın mı?')) cmd('estop'); };
+}
+
 // ------------------------------------------------------------------ çizim döngüsü (olay güdümlü; boşta DURUR)
 let raf = 0, last = 0, interactUntil = 0, animTime = 0, frames = 0, fpsT = performance.now();
 function want() { if (!raf && !document.hidden) raf = requestAnimationFrame(frame); }
 function animating(now) {
   const st = vis();
   const live = !S.animPaused && (packets.length || flashes.length || Object.values(st.agents).some((a) => ['active', 'retrying'].includes(a.status)));
-  return live || now < interactUntil || now < transUntil || (!S.animPaused && now < coreFlashUntil);
+  return live || now < interactUntil || now < transUntil || (!S.animPaused && now < coreFlashUntil) || now < introUntil || ring.on > 0.01
+    || (!S.animPaused && !document.hidden);         // çekirdek boşta da yavaşça nefes alır (düşük kare hızında)
+}
+function idleNow(now) {
+  const st = vis();
+  return !packets.length && !flashes.length && now >= interactUntil && now >= transUntil && now >= introUntil && now >= coreFlashUntil
+    && ring.on < 0.01 && !Object.values(st.agents).some((a) => ['active', 'retrying'].includes(a.status));
 }
 function frame(now) {
   raf = 0;
-  const cap = 1000 / (QUAL[S.quality] || QUAL.dusuk).fps;
+  const cap = idleNow(now) ? 1000 / 24 : 1000 / (QUAL[S.quality] || QUAL.dusuk).fps;   // boşta 24 kare/sn yeter (yavaş nefes)
   if (now - last < cap - 2) { want(); return; }
   const dt = Math.min(0.1, (now - last) / 1000 || 0.016); last = now;
   if (!S.animPaused) animTime += dt;
@@ -514,8 +641,10 @@ function update(now, dt) {
   if (!renderer) return;
   coreGroup.quaternion.copy(cam.quaternion);
   const coreBusy = !S.animPaused && now < coreFlashUntil;
-  if (!S.animPaused && (nAct || coreBusy)) { sphere.rotation.y += dt * (coreBusy ? 0.6 : 0.25); band.rotation.y += dt * 0.4; }
-  sphere.material.uniforms.uTime.value = animTime; sphere.material.uniforms.uLvl.value = Math.max(Math.min(1, nAct / 4), coreBusy ? 0.9 : 0);
+  if (!S.animPaused) sphere.rotation.y += dt * (coreBusy ? 0.5 : nAct ? 0.22 : 0.06);   // bekleme: yavaş dönüş
+  const lvlT = Math.max(Math.min(1, nAct / 4), coreBusy ? 0.9 : 0); coreLvl += (lvlT - coreLvl) * Math.min(1, dt * 2.5);   // yumuşak geçiş
+  sphere.material.uniforms.uTime.value = animTime; sphere.material.uniforms.uLvl.value = coreLvl;
+  updateRing(now, dt); updateIntro(now);
   applyVisual(now, dt);
   const parr = packetPts.geometry.attributes.position.array, carr = packetPts.geometry.attributes.color.array; let k = 0;
   for (const v of Object.values(veins)) {
@@ -557,11 +686,15 @@ function draw2d(now) {
     for (const p of v.packs) { if (now < p.start) continue; const t = Math.min(1, (now - p.start) / p.dur), q = v.curve.getPointAt(p.fwd ? t : 1 - t), [x, y] = P(q);
       g.fillStyle = '#' + p.color.getHexString(); g.shadowColor = g.fillStyle; g.shadowBlur = 14; g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill(); g.shadowBlur = 0; }
   }
-  if (!img2d) { img2d = new Image(); img2d.onload = () => want(); img2d.src = '/static/core.png'; }
-  const [cx, cy] = P(POS.core); const R = 160 * s;
-  if (img2d.complete) { g.globalCompositeOperation = 'lighter'; g.drawImage(img2d, cx - R, cy - R, R * 2, R * 2); g.globalCompositeOperation = 'source-over'; }
-  SEG_ORDER.forEach((id, i) => { const n = SEG_ORDER.length, a0 = -Math.PI / 2 + (i / n) * Math.PI * 2 + 0.02, a1 = a0 + (Math.PI * 2) / n - 0.04;
-    g.beginPath(); g.arc(cx, cy, 160 * s, a0, a1); g.strokeStyle = CSS[STATUS[st.agents[id]?.status] || 'idle']; g.lineWidth = 14 * s; g.globalAlpha = fadedOf(id) ? 0.3 : 0.9; g.stroke(); g.globalAlpha = 1; });
+  const [cx, cy] = P(POS.core);                    // 2D: çekirdek = küçük noktalardan küre + TEK ince çember (görsel yok)
+  if (!img2d) { const r0 = rng(97); img2d = Array.from({ length: 900 }, () => { const u = r0() * 2 - 1, th = r0() * 6.283, q = Math.sqrt(1 - u * u), rr = 0.55 + 0.45 * Math.pow(r0(), 0.35); return [Math.cos(th) * q * rr, u * rr, Math.sin(th) * q * rr]; }); }
+  const R = CORE_R * s, rot = animTime * 0.06, cr = Math.cos(rot), sr = Math.sin(rot);
+  g.fillStyle = CSS.active;
+  for (const [x, y, z] of img2d) { const X = x * cr - z * sr, Z = x * sr + z * cr; g.globalAlpha = 0.25 + 0.55 * (Z * 0.5 + 0.5); g.fillRect(cx + X * R, cy - y * R, 1, 1); }
+  g.globalAlpha = 0.5; g.strokeStyle = '#008CFF'; g.lineWidth = 1.2; g.beginPath(); g.arc(cx, cy, RING_R * s, 0, 7); g.stroke();
+  if (ring.onT || ring.on > 0.01) { g.globalAlpha = 0.9; g.strokeStyle = now < ring.greenUntil ? CSS.done : '#B8EAFF'; g.lineWidth = 2; g.beginPath();
+    if (ring.indT) { const a0 = -Math.PI / 2 + animTime * 1.4; g.arc(cx, cy, RING_R * s, a0, a0 + 0.7); } else g.arc(cx, cy, RING_R * s, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(ring.progT, 0.001)); g.stroke(); }
+  g.globalAlpha = 1;
   for (const a of S.yapi.agents) {
     if (a.id === 'core') continue;
     const [x, y] = P(POS[a.id]), r = (a.rol === 'yonetici' ? 16 : 7) * Math.max(0.7, s * 1.2), col = CSS[STATUS[st.agents[a.id]?.status] || 'idle'];
@@ -589,6 +722,7 @@ function hitAt(ev) {
     if (u.kind === 'spec') return { kind: 'ag', id: u.ids[h.instanceId] };
     if (u.kind === 'seg' || u.kind === 'ag') return { kind: 'ag', id: u.id };
     if (u.kind === 'ch') return { kind: 'ch', id: u.id };
+    if (u.kind === 'core') return { kind: 'core' };
   }
   return null;
 }
@@ -601,14 +735,16 @@ stage.addEventListener('pointermove', (ev) => {
   if (!h) { tip.hidden = true; stage.style.cursor = ''; return; }
   stage.style.cursor = 'pointer'; tip.hidden = false;
   const r = stage.getBoundingClientRect(); tip.style.left = (ev.clientX - r.left + 14) + 'px'; tip.style.top = (ev.clientY - r.top + 10) + 'px';
+  if (h.kind === 'core') { tip.innerHTML = '<b>JARVIS Çekirdeği</b><br>Tıkla: görevler · çift tıkla: ana ekran'; return; }
   if (h.kind === 'ag') { const a = agentInfo(h.id), st = vis().agents[h.id] || {}; tip.innerHTML = `<b>${esc(a.ad)}</b> <span class="muted">#${a.no}</span><br>${esc(a.uzmanlik)}<br><span style="color:${CSS[STATUS[st.status] || 'idle']}">${esc(STATUS_TR[st.status] || 'bekliyor')}</span>${st.step ? ' · ' + esc(st.step) : ''}`; }
   else { const ch = S.yapi.channels.find((c) => c.id === h.id); tip.innerHTML = `<b>Kanal</b> ${esc(agentInfo(ch.a).ad)} ↔ ${esc(agentInfo(ch.b).ad)}<br><span class="muted">${{ ana: 'ana damar (Core ↔ yönetici)', dal: 'ince damar (yönetici ↔ uzman)', capraz: 'departmanlar arası doğrudan kanal' }[ch.tur]}</span>`; }
 });
-let downAt = null;
+let downAt = null, coreClickT = 0;
 stage.addEventListener('pointerdown', (ev) => { downAt = [ev.clientX, ev.clientY]; });
 stage.addEventListener('pointerup', (ev) => {
   if (!downAt || Math.hypot(ev.clientX - downAt[0], ev.clientY - downAt[1]) > 5) return;
   const h = hitAt(ev); if (!h) { S.sel = null; S.selCh = null; $('#detail').hidden = true; refreshVisual(); return; }
+  if (h.kind === 'core') { clearTimeout(coreClickT); coreClickT = setTimeout(showTasks, 280); return; }   // çift tıklamayla karışmasın
   if (h.kind === 'ag') { selectAgent(h.id); return; }
   S.selCh = h.id; S.sel = null; showTab('iletisim'); showVein(h.id);
   refreshVisual();
@@ -620,7 +756,7 @@ stage.addEventListener('dblclick', (ev) => {
   let cx = r.width / 2, cy = r.height / 2;
   if (renderer) { const v = new THREE.Vector3(0, 0, 0).project(cam); cx = (v.x + 1) / 2 * r.width; cy = (1 - v.y) / 2 * r.height; }
   else { cx += view2d.x; cy += view2d.y; }
-  if (Math.hypot(x - cx, y - cy) < Math.min(r.width, r.height) * 0.12) cmd('home');
+  if (Math.hypot(x - cx, y - cy) < Math.min(r.width, r.height) * 0.16) { clearTimeout(coreClickT); document.body.classList.add('cikis'); cmd('home'); setTimeout(() => document.body.classList.remove('cikis'), 1200); }
 });
 stage.addEventListener('wheel', (ev) => { if (!renderer) { view2d.s = Math.max(0.5, Math.min(3, view2d.s * (ev.deltaY < 0 ? 1.1 : 0.9))); want(); } }, { passive: true });
 function fit(target = null, radius = null) {
@@ -657,6 +793,10 @@ $('#c-anim').onclick = (e) => { S.animPaused = !S.animPaused; e.target.classList
 $('#c-dept').onchange = (e) => { S.dept = e.target.value; if (S.dept) { const d = S.yapi.departments.find((x) => x.id === S.dept); const pts = [d.yonetici, ...d.uzmanlar].map((id) => POS[id]); const b = new THREE.Box3().setFromPoints(pts); fit(b.getCenter(new THREE.Vector3()), 200); showTab('ajan'); } else fit(); refreshVisual(); };
 $('#c-q').value = S.quality; $('#c-q').onchange = (e) => { localStorage.setItem('nq', e.target.value); location.reload(); };
 $('#b-full').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); };
+// alt paneller gizlenebilir: organizma tüm ekranı kaplar (tercih hatırlanır)
+const setPanels = (off) => { document.body.classList.toggle('panelsiz', off); $('#b-panel').classList.toggle('on', off); localStorage.setItem('np', off ? '1' : ''); };
+$('#b-panel').onclick = () => setPanels(!document.body.classList.contains('panelsiz'));
+setPanels(localStorage.getItem('np') === '1');
 $('#b-home').onclick = async () => { await cmd('home'); if (!EMBED) setTimeout(() => window.close(), 400); };
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('#detail').hidden = true; S.sel = null; refreshVisual(); } });
 
@@ -684,12 +824,11 @@ function panels() {
     $('#cur-mode').title = t.v9_neden || '';
     const running = t.steps.filter((s) => ['calisiyor', 'onay', 'kota'].includes(s.state));
     $('#cur-phase').textContent = running.length ? 'Aşama: ' + running.map((s) => `${s.title}${s.title.includes(agentInfo(s.agent).ad) ? '' : ' — ' + agentInfo(s.agent).ad}${s.state !== 'calisiyor' ? ' (' + ({ onay: 'onay bekliyor', kota: 'kota bekliyor' }[s.state]) + ')' : ''}`).join(' · ') : 'Sıradaki adım hazırlanıyor';
-    $('#cur-bar').style.width = Math.round(t.progress * 100) + '%'; $('#cur-pct').textContent = Math.round(t.progress * 100) + '%';
     $('#cur-steps').innerHTML = t.steps.map((s) => `<span class="chip ${s.state}" title="${esc(agentInfo(s.agent).ad)}${s.error ? ' — ' + esc(s.error) : ''}${s.ozet ? '\n' + esc(s.ozet) : ''}" data-ag="${s.agent}">${esc(s.title)}</span>`).join('');
     $('#cur-steps').querySelectorAll('.chip').forEach((el) => { el.onclick = () => { S.sel = el.dataset.ag; showTab('ajan'); showDetail(el.dataset.ag); refreshVisual(); }; });
   } else {
     $('#cur-title').textContent = S.mode === 'sim' ? 'Simülasyon: ' + (S.simInfo?.senaryolar?.[$('#sim-s').value] || '') : S.replay ? 'Tekrar oynatma' : 'Çalışan görev yok';
-    $('#cur-mode').textContent = ''; $('#cur-bar').style.width = '0'; $('#cur-pct').textContent = ''; $('#cur-steps').innerHTML = '';
+    $('#cur-mode').textContent = ''; $('#cur-steps').innerHTML = '';
     const lv = st.lastVoice, ag = lv?.resource_usage?.ajan;
     $('#cur-phase').textContent = S.mode === 'sim' ? 'Bu ekrandaki hareketler SİMÜLASYONDUR; gerçek görev, araç ya da API çağrısı yoktur.'
       : lv ? `Son sesli işlem: ${lv.status} → ${ag && ag !== 'core' ? agentInfo(ag).ad : 'JARVIS Core doğrudan yaptı (ajan gerekmedi)'} · ${tm(lv.timestamp)}`
@@ -705,6 +844,8 @@ function panels() {
   if (S.sel && !$('#detail').hidden && $('#detail').dataset.id === S.sel) showDetail(S.sel);   // ajan kartı canlı
   else if (S.selCh && !$('#detail').hidden && $('#detail').dataset.ch === S.selCh) showVein(S.selCh);   // damar kartı canlı
   renderTab();
+  ringSync();
+  if (!$('#detail').hidden && $('#detail').dataset.core === '1') showTasks();
 }
 const seen = {};
 function armApprove(b) {   // yanlış tıklamaya karşı iki adım: ilk basış hazırlar, 4 sn içinde ikinci basış onaylar; ilk 1,5 sn tıklama sayılmaz
@@ -742,13 +883,12 @@ function detailHTML(id) {
   const busy = ['active', 'retrying', 'approval', 'waiting'].includes(st.status);
   let block;
   if (now) {
-    const { t, s } = now, pct = Math.round((t.progress || 0) * 100);
+    const { t, s } = now;
     block = `<div class="now" style="border-color:${col}"><div class="h">ŞU AN</div>
       <b style="color:${col}">${esc(STATUS_TR[st.status] || s.state)}</b> · ${esc(s.title)}
       ${s.note ? `<div class="note">${esc(s.note)}</div>` : ''}
       <div class="muted">Görev: ${esc(t.title)}</div>
-      <div class="bar"><div style="width:${pct}%;background:${col};height:100%;border-radius:3px"></div></div>
-      <div class="muted">Görev ilerlemesi %${pct}${s.started ? ' · bu adımda ' + since(s.started) : ''}</div></div>`;
+      ${s.started ? `<div class="muted">Bu adımda ${since(s.started)}</div>` : ''}</div>`;
   } else if (busy) {
     block = `<div class="now" style="border-color:${col}"><div class="h">ŞU AN</div><b style="color:${col}">${esc(STATUS_TR[st.status])}</b> · ${esc(st.step || '')}</div>`;
   } else {
@@ -756,7 +896,6 @@ function detailHTML(id) {
   }
   const evs = vis().events.filter((e) => (e.agent_id === id || e.source_agent_id === id || e.target_agent_id === id) && EV_TR[e.event_type]).slice(-7).reverse();
   const conn = connOf(st.api), none = '<span class="none">veri yok</span>';
-  const prog = st.progress != null ? `%${Math.round(st.progress * 100)}` : (now && now.t.progress ? `görev %${Math.round(now.t.progress * 100)}` : '<span class="none">gerçek ilerleme bildirilmiyor</span>');
   const trace = `<div class="kv tr">
     <span>Görev</span><span>${now ? esc(now.t.title) : none}</span>
     <span>Araç</span><span>${st.tool ? `<b style="color:${CSS.active}">${esc(st.tool)}</b> (çalışıyor)` : none}</span>
@@ -766,7 +905,7 @@ function detailHTML(id) {
     <span>Veri / dosya</span><span>${st.data ? esc(st.data) : none}</span>
     <span>Başladı</span><span>${st.started_at ? tm(st.started_at) + ' · ' + since(st.started_at) + ' önce' : none}</span>
     <span>Sonuç</span><span>${st.ok === true ? `<b style="color:${CSS.done}">başarılı</b>` : st.ok === false ? `<b style="color:${CSS.err}">başarısız</b>` : busy ? 'sürüyor' : none}</span>
-    <span>İlerleme</span><span>${prog}</span></div>`;
+    </div>`;
   return `<button class="x" id="dx">✕</button><h3>${esc(a.ad)}</h3><div class="muted">#${a.no} · ${esc(a.rol)} · ${esc(S.yapi.departments.find((x) => x.id === a.dept)?.ad || 'Merkez')}</div>
   ${block}${trace}
   ${st.last_error ? `<div class="err">Son hata: ${esc(st.last_error)}</div>` : ''}
@@ -775,7 +914,7 @@ function detailHTML(id) {
 }
 function showDetail(id) {
   const d = $('#detail');
-  d.hidden = false; d.dataset.id = id; d.dataset.ch = '';
+  d.hidden = false; d.dataset.id = id; d.dataset.ch = ''; d.dataset.core = '';
   d.innerHTML = detailHTML(id);
   $('#dx').onclick = () => { d.hidden = true; S.sel = null; refreshVisual(); };
 }
@@ -800,7 +939,7 @@ function veinHTML(chId) {
 }
 function showVein(chId) {
   const d = $('#detail');
-  d.hidden = false; d.dataset.id = ''; d.dataset.ch = chId;
+  d.hidden = false; d.dataset.id = ''; d.dataset.ch = chId; d.dataset.core = '';
   d.innerHTML = veinHTML(chId);
   $('#dx').onclick = () => { d.hidden = true; S.selCh = null; refreshVisual(); };
 }
@@ -949,6 +1088,7 @@ if (EMBED) {
 if (S.quality === '2d') webgl = false;
 (async () => {
   await loadState(); connect('gercek'); showTab('ajan'); refreshConn(); setInterval(refreshConn, 60000);
+  if (GIRIS) startIntro();
   applyFocus(FOCUS);
   refreshVisual();
 })();
@@ -956,5 +1096,6 @@ window.__neural = { S, packets, veins: () => Object.keys(veins).length, segs: ()
   draw: () => { const now = performance.now(); update(now, 0.016); if (renderer) { controls.update(); renderScene(); placeLabels(proj3); } else draw2d(now); },
   lit: () => [...activeChannels().keys()].sort(), pulsed: () => Object.entries(veins).filter(([, v]) => v.onT > 0).map(([k]) => k).sort(),
   glow: () => Object.fromEntries(Object.entries(veins).filter(([, v]) => v.on > 0.01).map(([k, v]) => [k, +v.on.toFixed(2)])),
-  bloom: () => !!composer, taskCh: () => Object.fromEntries([...vis().taskCh].map(([k, v]) => [k, [...v]])),
+  bloom: () => !!composer, ring: () => ({ on: +ring.on.toFixed(2), prog: +ring.prog.toFixed(2), ind: +ring.ind.toFixed(2), grup: ring.group.size }),
+  intro: () => !!introEnd, sync: () => panels(), kisa: () => Object.fromEntries(Object.entries(labels).map(([k, el]) => [k, el.textContent])), taskCh: () => Object.fromEntries([...vis().taskCh].map(([k, v]) => [k, [...v]])),
   info: () => renderer ? { calls: renderer.info.render.calls, tri: renderer.info.render.triangles, geo: renderer.info.memory.geometries, tex: renderer.info.memory.textures } : null };
