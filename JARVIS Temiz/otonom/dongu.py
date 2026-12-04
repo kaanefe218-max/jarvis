@@ -57,7 +57,9 @@ class Surucu:
             d["durum"] = "durduruldu"
             durum_yaz(d)
             return {"durum": "durduruldu", "neden": durdur.neden()}
-        b = guardian.tur()                            # 2) bekçi: sapma/ücretli ayar onarılır
+        b = guardian.tur(onar_sapma=False)            # 2) bekçi: sapma YALNIZ kaydedilir (kasıtlı değişikliği ezmesin); ücretli ayar kapatılır
+        if b['maliyet_sorunu']:
+            guardian.maliyet_duzelt()
         if b["degisen"] or b["eksik"] or b["maliyet_sorunu"]:
             guardian.kaydet("dongu_bekci_mudahale", degisen=",".join(b["degisen"] + b["eksik"]), maliyet=";".join(b["maliyet_sorunu"]))
         if d.get("durum") == "beklemede" and d.get("ardisik_hata", 0) >= MAX_ARDISIK:

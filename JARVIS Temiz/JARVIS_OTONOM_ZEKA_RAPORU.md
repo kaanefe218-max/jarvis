@@ -141,3 +141,9 @@ değişiklikleri var, birleştirme bunları ezecekti. Hiçbirine dokunulmadı. D
   değişikliği) bulup `baslatici.log`'a yazdı.
 - **Taban çizgisi:** birleşmeden sonra gerçek veri klasörüne yazıldı; korunan dosyada her KASITLI değişiklikten sonra `python -m otonom taban-yenile --kullanici` gerekir.
 - **Hâlâ otomatik başlamayan:** sürekli sürücü (`python -m otonom calis`). Bilinçli: şu an yalnız tarar/raporlar, kod değiştirmez; kendiliğinden sürekli çalışması için ayrı bir kullanıcı kararı (zamanlanmış görev) gerekir.
+
+## Dördüncü tur: sürücü zamanlanmış görev (4 Aralık)
+Windows görevi **"JARVIS Otonom Surucu"** kuruldu (oturum açılışında, pythonw ile pencere açmadan, aynı anda tek örnek, 3 kez yeniden deneme, sınırlı yetki): `python -m otonom calis`.
+Gerçek görevde denendi: başladı (Running); `python -m otonom dur` → görev 6 sn içinde bitti (Ready); `devam` + yeniden başlatma → tekrar çalışıyor. İlk turda `kaynak_bekle`: kullanıcı bilgisayardayken ağır iş ertelendi (tasarım gereği).
+Düzeltme: sürücü artık korunan dosya sapmasını YALNIZ kaydeder (eskiden onarıyordu; kasıtlı değişikliği sessizce ezebilirdi); ücretli ayarı kapatmaya devam eder.
+Sürücü kodu DEĞİŞTİRMEZ: tarar, fırsat arar (6 saatte bir), yarım işleri sürdürür, raporlar. Kaldırmak: `Unregister-ScheduledTask -TaskName "JARVIS Otonom Surucu" -Confirm:$false`.
