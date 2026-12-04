@@ -170,3 +170,5 @@ Gerçek JARVIS açma/Gemini sohbeti, gerçek çökme→kurtarma ve zamanlanmış
 
 ## Güncelleme: gerçek JARVIS ile genel özellik kontrolü (2026-12-05)
 `tests/canli_genel_kontrol.py` (elle; geçici APPDATA, mikrofon kapalı, PC kontrolü kapalı, gerçek Gemini Live): 21 soru. İlk koşu 20/21: "onay bekleyen yama önerisi var mı?" yanlış araca (`neural_durum`) gidip dayanaksız "yok" dedi. Düzeltme: `otonom_kontrol` aracına salt okunur `oneriler` işlemi + açıklama. Tekrar koşu 21/21 (araç seçimi doğru). Doğrulananlar: selamda araç yok, otonom durum/sağlık/fırsat, gelişim raporu, Neural durum, iş geçmişi, hava/haber/kur, hafıza kaydet-oku, hatırlatıcı, dizi/YouTube/Stüdyo durumu, belirsiz komutta tek kısa soru, yama önerisini kendi başına uygulayamayacağını söylemesi, otonom durdurma. NOT: bu geçici ortamda bekçi taban çizgisi yok (sağlık "başarısız" dedi, beklenen) ve iş/öneri listeleri boştu; gerçek veriyle ayrıca bakılmadı. Ses/araya girme, YouTube yükleme denenmedi (kapsam dışı).
+
+- **Tam paket (commit `2e1fe3b`, oneriler işlemi dahil):** 1404 test, hepsi geçti (27 dk 29 sn, kısa TEMP).

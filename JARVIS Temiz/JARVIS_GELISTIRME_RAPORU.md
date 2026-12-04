@@ -8,7 +8,7 @@ Ana dala birleştirme ve push YAPILMADI; inceleme için hazır.
   dosyalarının özetini JARVIS'in dışında saklıyor, bu dosyalara dokunan değişikliği reddediyor, bozulursa temiz kopyadan geri yüklüyor. JARVIS ücretli
   hiçbir şeye geçemez: bütçe ayarı ne yazarsa yazsın 0 TL (eskiden ayardan açılabiliyordu, düzeltildi). Yeni muhakeme çekirdeği bir işi planlıyor, her
   adımı doğrulıyor, başarısız yöntemi öğrenip bir sonrakinde denemiyor, kullanıcı durdurunca duruyor. Ayrıntılı ve dürüst döküm `JARVIS_OTONOM_ZEKA_RAPORU.md`
-  dosyasında. Tam paket 1403 test geçti; izole yama önerisi hattı ve yönetici izinli sert durdurma eklendi; bekçi taban çizgisi yazıldı, sürücü zamanlanmış görev olarak çalışıyor; yerel kodlama modeli bilerek eklenmedi (beyin yalnız Gemini).
+  dosyasında. Tam paket 1404 test geçti; izole yama önerisi hattı ve yönetici izinli sert durdurma eklendi; bekçi taban çizgisi yazıldı, sürücü zamanlanmış görev olarak çalışıyor; yerel kodlama modeli bilerek eklenmedi (beyin yalnız Gemini).
 - 29 Kasım (ses turu): laptopa dokunma, sürtünme, klavye ve rüzgâr gibi sesler artık JARVIS'in sesini kısmıyor ve kesmiyor.
   JARVIS artık bir sesi "kullanıcı" saymak için insan sesine özgü perdeyi (sesli harf titreşimi) arıyor; kısa darbeleri ve tek
   karelik sesleri yok sayıyor. Ölçüm: gerçek cihaz kayıtlarına karıştırılan 17 mekanik sesin önceden 16'sı tepki tetikliyordu
