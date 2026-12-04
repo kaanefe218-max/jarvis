@@ -147,3 +147,7 @@ Windows görevi **"JARVIS Otonom Surucu"** kuruldu (oturum açılışında, pyth
 Gerçek görevde denendi: başladı (Running); `python -m otonom dur` → görev 6 sn içinde bitti (Ready); `devam` + yeniden başlatma → tekrar çalışıyor. İlk turda `kaynak_bekle`: kullanıcı bilgisayardayken ağır iş ertelendi (tasarım gereği).
 Düzeltme: sürücü artık korunan dosya sapmasını YALNIZ kaydeder (eskiden onarıyordu; kasıtlı değişikliği sessizce ezebilirdi); ücretli ayarı kapatmaya devam eder.
 Sürücü kodu DEĞİŞTİRMEZ: tarar, fırsat arar (6 saatte bir), yarım işleri sürdürür, raporlar. Kaldırmak: `Unregister-ScheduledTask -TaskName "JARVIS Otonom Surucu" -Confirm:$false`.
+
+## Son durum: tam paket (birleşmiş son hâl)
+Ana klasörde, `gelistirme/fluid-genesis` dalında, commit `2ead2cf` üzerinde (kısa TEMP, 22 dk 36 sn): **1397 test, hepsi geçti**.
+Gerçek JARVIS açma/Gemini sohbeti, gerçek çökme→kurtarma ve zamanlanmış görev denemeleri bu paketin parçası değil; yukarıdaki bölümlerde ayrı belgelendi.
