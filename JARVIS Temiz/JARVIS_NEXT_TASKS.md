@@ -32,6 +32,7 @@ Durum: `[ ]` bekliyor · `[~]` sürüyor · `[x]` bitti · `[!]` engelli/onay be
 - Leon AI / OpenVoiceOS / Agent Zero / LangGraph: bu oturumda ayrıntılı incelenmedi (yalnız tasarım ilhamı; otonom görev motoru kendi küçük planlayıcısıyla yapıldı, bağımlılık eklenmedi).
 
 ## Fikirler (araştırma sonrası değerlendirilecek)
+- [x] OpenJarvis uyumluluk katmanı: mevcut araştırma, hafıza, zamanlama, ajan, kod asistani, ozet ve denetim modüllerini tek yetenek haritasında birleştir; ses/Gemini Live korunur (`openjarvis_entegrasyon.py`, panelde OpenJarvis)
 - Pipecat/OpenVoiceOS tarzı yerel VAD/turn-detection: Gemini Live'a dokunma kuralı nedeniyle yalnızca ölçüm amaçlı incelenir
 - Playwright ile tarayıcı otomasyonu: PC kontrolü zaten Chrome kısayolları kullanıyor; yeni ağır bağımlılık → şimdilik yok
 - LangGraph/Agent Zero: otonom görev motoru için mimari ilham (kendi küçük planlayıcımız; bağımlılık eklenmez)

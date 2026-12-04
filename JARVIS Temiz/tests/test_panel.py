@@ -64,7 +64,8 @@ EXPECTED = [("home", "Ana Sayfa"), ("chat", "Gemini Sohbet"), ("memory", "Hafız
             ("screen", "Ekran Analizi"), ("research", "İnternet Araştırması"), ("tasks", "Otonom Görevler"),
             ("shorts", "YouTube Shorts Stüdyosu"), ("crypto", "Kripto Analizi"), ("reminders", "Hatırlatıcılar"),
             ("system", "Sistem Performansı"), ("apis", "API Anahtarları"), ("settings", "Ayarlar"),
-            ("modules", "Modül Yöneticisi")]
+            ("modules", "Modül Yöneticisi"),
+            ("openjarvis", "OpenJarvis Uyumluluğu")]
 
 
 class FakeCore:

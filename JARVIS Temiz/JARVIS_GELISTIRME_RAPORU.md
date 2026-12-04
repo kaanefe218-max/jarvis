@@ -242,3 +242,28 @@ arayüz çizimi. Çekirdek görseli korunan alan olduğu için bu oturumda dokun
 - Zip: `%APPDATA%\JARVIS Temiz\yedek\otonom-gelistirme-oncesi.zip`.
 - Ayar yedeği: `%APPDATA%\JARVIS Temiz\yedek\ayarlar.otonom-oncesi.json`. Ayarlar bu oturumda değiştirilmedi.
 - Tek bir düzeltmeyi geri almak: ilgili commit'i `git revert <commit>` ile geri al.
+# 2026-12-01 — OpenJarvis uyumluluk katmanı
+
+- OpenJarvis'in ayrı çalışma kopyası ana JARVIS'e ikinci bir ses/beyin olarak bağlanmadı; bunun yerine mevcut kalıcı modüllere güvenli bir yetenek eşleme katmanı eklendi.
+- Yeni `openjarvis_entegrasyon.py`: derin araştırma, FTS5 hafıza, planlı izleme, Neural ajan orkestrasyonu, kod asistanı, günlük özet, araç/skill kataloğu ve denetim durumunu salt okunur raporlar.
+- Yeni `panel/m_openjarvis.py`: AYARLAR menüsünde yetenek eşleştirmesi ve OpenJarvis kaynak klasörü görünümü.
+- Yeni `openjarvis_status` aracı: sesli komutla yalnızca entegrasyon durumunu bildirir; işlem başlatmaz.
+- Koruma: `jarvis.py`, Gemini Live, mikrofon/hoparlör, ses kesme ve mevcut kalıcı hafıza akışlarına dokunulmadı.
+- Doğrulama: yeni entegrasyon testleri 2/2 geçti; Python derleme kontrolü geçti. Tam panel testi bu makinede eksik `numpy/psutil/PIL` ve ağ/kota kaynaklı mevcut test bağımlılıkları nedeniyle temiz tamamlanamadı.
+
+# 2026-12-01 — Uzun video motoru, ilk teknik prototip
+
+> Depolama düzeltmesi (sonraki ölçüm): C: üzerinde 113.901.641.728 bayt, yaklaşık 106 GiB boş alan var; D: sürücüsü bu Windows oturumunda bağlı değil. Aşağıdaki 7,6 GiB değeri ilk ölçümün anlık durumuydu ve artık model seçimini sınırlayan güncel veri olarak kullanılmamalı. RTX 4060 Laptop GPU'nun 8 GiB VRAM ve sistemin 16 GiB RAM sınırı sürüyor. ComfyUI'nin resmi Wan2.2 5B kılavuzu, 8 GB VRAM'de yerel offload ile çalışabileceğini belirtiyor; bir sonraki izole gerçek model denemesi için aday budur. Bu makinede ComfyUI/torch henüz kurulu değil.
+
+> Kurulum güncellemesi: Son cümledeki "henüz kurulu değil" durumu değişti. Resmi ComfyUI kaynakları izole `Documents/Codex/.../work/ComfyUI` alanına klonlandı; ayrı Python ortamına PyTorch 2.14.1+cu130 ve ComfyUI 0.46.0 bağımlılıkları kuruldu. `torch.cuda.is_available() == True`; yerel `127.0.0.1:8189/system_stats` API'si RTX 4060'ı ve 8.185.216.000 bayt VRAM'i raporladı. Test sunucusu kapatıldı. Ana JARVIS Python ortamına dokunulmadı.
+>
+> Resmi ComfyUI Wan2.2 TI2V 5B dosyaları: diffusion 9.999.658.848, VAE 1.409.400.960, text encoder 6.735.906.897 bayt; toplam yaklaşık 18,15 GB. Depolama yeterli. Doğrudan CDN aktarımı yaklaşık 0,4 MB/sn (ilk 10 GB için saatler), Hugging Face Xet denemesi de düşük hız verdi; uzun indirme durduruldu. 7.786.496 baytlık eksik ilk dosya `.partial` olarak korunuyor, model dosyası sayılmıyor. Gerçek AI metinden/fotoğraftan video henüz üretilmedi; bundan sonraki adım model ağırlıklarını tamamlayıp kısa işin VRAM/RAM ve kalite sonucunu ölçmek.
+
+- İzole `gelistirme/video-motoru` worktree'sinde geliştirilen `studio/uzun_video.py` ana çalışma ağacına eklendi. Mevcut `jarvis.py`, Gemini Live, ses çekirdeği, HUD ve kalıcı veri modülleri değişmedi.
+- Programatik kare üretimi: gerçek hareket eden yörünge nesneleri ve animasyonlu veri grafiği; FFmpeg ile 1920×1080, 30 FPS, H.264. İsteğe bağlı WAV seslendirme AAC olarak eklenir.
+- Donanım: RTX 4060 Laptop GPU 8188 MiB VRAM (ölçüm anında 7573 MiB boş), i5-12450H, 16 GB RAM, C: üzerinde yaklaşık 7,6 GiB boş alan. Mevcut Python ortamında imageio-ffmpeg, Pillow ve Kokoro ONNX zaten bulunuyor; büyük model indirilmedi, ücretli servis kullanılmadı.
+- Gerçek kısa test: 4,00 saniye, 120 kare, 1920×1080/30 FPS, H.264 + AAC, 514 KB; yerel Kokoro İngilizce anlatım 3,37 saniye. Render 0,59 saniye. 0,5 ve 2,5 saniyedeki kareler farklı; görsel gözle incelendi.
+- 8 dakika teknik kapasite testi: 8 adet 60 saniyelik programatik bölüm; 14.400 kare, 480 saniye, 35,3 MB, render 62,79 saniye. Bu örnek sessiz ve basit grafik döngülerinden oluşuyor: belgesel kalitesi veya 8 dakikalık tamamlanmış içerik olarak **kabul edilmiyor**.
+- Açık işler: lisansı doğrulanmış hareketli kaynak görüntü akışı, metinden/fotoğraftan üretici model seçimi ve donanım denemesi, gerçek sahne planı, anlatım-zaman çizelgesi, müzik/efekt, özgün 8 dakikalık bölüm, otomatik kalite kapısı, UI/ajan çağrısı. Bunlar tamamlanmış gibi gösterilmemeli.
+- Model kararı: 8 GB VRAM ve 7,6 GiB boş disk ile LTX Desktop'ın 9 GiB/100 GiB eşiklerinin altında; HunyuanVideo 45–60 GB VRAM ister. Wan 2.2 ve LTX 2B daha sonra ayrı depolama/VRAM ölçümüyle değerlendirilmeli. Remotion lisansı ticari bağlama göre özel şartlar içerir. Öncelik mevcut FFmpeg, Kokoro ve JARVIS'in `dizi/render.py` hareketli 2D hattını geliştirmek.
+

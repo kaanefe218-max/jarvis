@@ -24,6 +24,7 @@ MODULES = [
     ("m_api", "ApiModule", "apis", "API Anahtarları", "🔑"),
     ("m_settings", "SettingsModule", "settings", "Ayarlar", "🛠"),
     ("m_modules", "ModuleManager", "modules", "Modül Yöneticisi", "🧩"),
+    ("m_openjarvis", "OpenJarvisModule", "openjarvis", "OpenJarvis Uyumluluğu", "🧬"),
 ]
 
 
