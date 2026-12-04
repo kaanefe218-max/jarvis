@@ -125,3 +125,8 @@ Tek araç `otonom_kontrol` (`otonom/ses.py`, `araclar.py`'ye opsiyonel modül ol
 yalnız sen bilgisayardan `python -m otonom devam` dersin. TEST: araç kayıtlı, `router.dispatch` ile çalışıyor, durdurunca saglik/devam reddediliyor (5 yeni test; `test_otonom` 70).
 **Hâlâ yapılmadı:** gerçek Gemini Live ile bu aracın sohbetten çağrılması denenmedi (JARVIS'i açıp denemek gerekir); bekçi taban çizgisi bu dal ana klasöre BİRLEŞTİRİLDİKTEN sonra
 kullanıcı tarafından yazılmalı (özet hangi dosyalar çalışıyorsa onlardan alınır); sürücü/bekçi otomatik başlamıyor.
+
+## Son doğrulama
+Tam paket (kısa TEMP, 27 dk 45 sn): **1394 test, hepsi geçti** (araç bağlantısı ve yerel model kaldırması dahil son hâl).
+Ana çalışma dalına birleştirme DENENDİ ve git tarafından durduruldu: ana klasörde başka oturumların commit'siz `araclar.py` ve `JARVIS_GELISTIRME_RAPORU.md`
+değişiklikleri var, birleştirme bunları ezecekti. Hiçbirine dokunulmadı. Dal `gelistirme/otonom-zeka` hazır; kullanıcı o dosyaları commit/stash edince birleştirilecek.
