@@ -1,4 +1,4 @@
-"""Komut satırı: python -m otonom <komut>   (durum | tur | kurtar | dur | devam | taban-yenile --kullanici | geri-al | rapor | firsat)"""
+"""Komut satırı: python -m otonom <komut>   (durum | tur | kurtar | dur | devam | taban-yenile --kullanici | geri-al | rapor | firsat | oneriler | yama-uygula <id> --kullanici)"""
 from __future__ import annotations
 
 import json
@@ -26,6 +26,12 @@ def main(argv: list[str]) -> int:
     elif cmd == "rapor":
         from . import firsat
         r = {"rapor": firsat.rapor_yaz("gunluk")}
+    elif cmd == "oneriler":
+        from . import yama_uret
+        r = {"oneriler": yama_uret.listele()}
+    elif cmd == "yama-uygula":
+        from . import yama_uret
+        r = yama_uret.uygula(argv[1] if len(argv) > 1 else "", kullanici="--kullanici" in argv)
     elif cmd == "firsat":
         from . import firsat
         r = firsat.bul()

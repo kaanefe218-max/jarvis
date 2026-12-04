@@ -722,3 +722,64 @@ class JarvisBaglantisi(Temel):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class YamaUretimi(unittest.TestCase):
+    """Fırsattan izole, onay bekleyen yama önerisi; ana kod değişmez, korunan dosyaya yama üretilmez."""
+
+    def setUp(self):
+        import subprocess, tempfile
+        from pathlib import Path
+        from otonom import yama_uret
+        self.y = yama_uret
+        self.tmp = Path(tempfile.mkdtemp(prefix="jyama_"))
+        self.env = os.environ.get("JARVIS_OTONOM_DIR")
+        os.environ["JARVIS_OTONOM_DIR"] = str(self.tmp / "veri")
+        self.root = self.tmp / "p"
+        (self.root / "tests").mkdir(parents=True)
+        (self.root / "mod.py").write_text("def f(x):\n    try:\n        return 10 // x\n    except:\n        return 0\n", encoding="utf-8")
+        (self.root / "tests" / "test_mod.py").write_text("import unittest, mod\nclass T(unittest.TestCase):\n    def test(self):\n        self.assertEqual(mod.f(2), 5)\n        self.assertEqual(mod.f(0), 0)\n", encoding="utf-8")
+        g = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=self.root, capture_output=True, check=True)
+        g("init"); g("add", "."); g("commit", "-m", "i")
+        self.bulgu = {"tur": "bakim", "dosya": "mod.py", "baslik": "Çıplak 'except:' (tüm hataları yutar): mod.py:4", "kanit": "x", "siddet": 2}
+
+    def tearDown(self):
+        import shutil
+        if self.env is None:
+            os.environ.pop("JARVIS_OTONOM_DIR", None)
+        else:
+            os.environ["JARVIS_OTONOM_DIR"] = self.env
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _testfn(self, kok, mod):
+        import subprocess, sys
+        r = subprocess.run([sys.executable, "-m", "unittest", *mod], cwd=kok, capture_output=True, text=True)
+        return r.returncode == 0, r.stderr[-200:]
+
+    def test_uygun_degil(self):
+        self.assertEqual(self.y.uygun_mu({"dosya": "otonom/guardian.py", "tur": "bakim", "baslik": "x:3"}), "korunan/test dosyası")
+        self.assertEqual(self.y.uygun_mu({"dosya": "a.py", "tur": "bakim", "baslik": "satırsız"}), "satır bilinmiyor")
+
+    def test_iyi_yama_onerilir_ana_kod_degismez(self):
+        onceki = (self.root / "mod.py").read_text(encoding="utf-8")
+        llm = lambda p: "def f(x):\n    try:\n        return 10 // x\n    except ZeroDivisionError:\n        return 0\n"
+        r = self.y.uret(self.bulgu, llm_fn=llm, root=self.root, test_fn=self._testfn)
+        self.assertEqual(r["durum"], "hazir", r)
+        self.assertEqual((self.root / "mod.py").read_text(encoding="utf-8"), onceki)
+        self.assertEqual(self.y.listele()[0]["durum"], "onay_bekliyor")
+
+    def test_testi_bozan_yama_reddedilir(self):
+        llm = lambda p: "def f(x):\n    return 10 // x\n"
+        r = self.y.uret(self.bulgu, llm_fn=llm, root=self.root, test_fn=self._testfn)
+        self.assertEqual(r["durum"], "reddedildi")
+        self.assertEqual(self.y.listele(), [])
+
+    def test_bozuk_model_cevabi_ve_durdurma(self):
+        r = self.y.uret(self.bulgu, llm_fn=lambda p: "def f(:", root=self.root, test_fn=self._testfn)
+        self.assertEqual(r["durum"], "reddedildi")
+        from otonom import durdur
+        durdur.durdur("test")
+        self.assertEqual(self.y.uret(self.bulgu, llm_fn=lambda p: "x", root=self.root)["durum"], "durduruldu")
+
+    def test_kullanicisiz_uygulanmaz(self):
+        self.assertFalse(self.y.uygula("0123456789", kullanici=False)["ok"])

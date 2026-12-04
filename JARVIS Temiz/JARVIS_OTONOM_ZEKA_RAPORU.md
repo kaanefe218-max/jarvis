@@ -151,3 +151,11 @@ Sürücü kodu DEĞİŞTİRMEZ: tarar, fırsat arar (6 saatte bir), yarım işle
 ## Son durum: tam paket (birleşmiş son hâl)
 Ana klasörde, `gelistirme/fluid-genesis` dalında, commit `2ead2cf` üzerinde (kısa TEMP, 22 dk 36 sn): **1397 test, hepsi geçti**.
 Gerçek JARVIS açma/Gemini sohbeti, gerçek çökme→kurtarma ve zamanlanmış görev denemeleri bu paketin parçası değil; yukarıdaki bölümlerde ayrı belgelendi.
+
+## Güncelleme: yama üretimi (öneri hattı)
+- `otonom/yama_uret.py`: fırsat → satırı kapsayan TEK fonksiyon → Gemini yeni fonksiyonu yazar → fark difflib ile üretilir → `kendi_kod.izole_dene` (guardian denetimi + ayrı worktree'de ilgili testler) → geçerse `oneriler/<id>.patch/.json` ("onay_bekliyor"). Ana kod DEĞİŞMEZ; ilgili test yoksa yama önerilmez; korunan/test dosyası, satırsız ya da yapısal bulgu için üretilmez.
+- Sürücü fırsat taramasından sonra en çok 3 fırsat için öneri dener (`JARVIS_OTONOM_YAMA=0` kapatır; testlerde kapalı).
+- Uygulama yalnız kullanıcıdan: `python -m otonom oneriler`, `python -m otonom yama-uygula <id> --kullanici` (bekçinin `yama_uygula` kapısı: denetim → sağlam anlık görüntü → uygula → test → başarısızsa geri al). `otonom.*` modülleri uygulayamaz.
+- Testler: `tests.test_otonom.YamaUretimi` (5) + test_otonom/butunluk/gemini_only 94 test geçti. Tam paket bu değişiklikten sonra yeniden KOŞULMADI.
+- Gerçek Gemini ile gerçek depoda öneri üretimi henüz denenmedi (yalnız sahte model cevabıyla).
+- Hâlâ yapılamayanlar (dürüst): durdurma bayrağının aynı hesaptan korunması, gerçek cihaz/insan sesi testleri, gerçek YouTube yüklemesi (kullanıcı onayı), çok saatlik koşu gözlemi. `yama_uret.py` korunan listeye eklenmedi (eklenirse taban yenilemesi gerekir).

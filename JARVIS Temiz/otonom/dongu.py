@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import socket
 import time
 
-from . import cekirdek, durdur, firsat, guardian, kaynak, ogrenme, yol
+from . import cekirdek, durdur, firsat, guardian, kaynak, ogrenme, yama_uret, yol
 
 log = logging.getLogger("jarvis.otonom.dongu")
 MAX_ARDISIK = 5
@@ -46,9 +47,10 @@ def durum_yaz(d: dict) -> None:
 
 
 class Surucu:
-    def __init__(self, cek: cekirdek.Cekirdek | None = None, ag_fn=internet_var, simdi=time.time, uyku=time.sleep, olc_fn=kaynak.olc) -> None:
+    def __init__(self, cek: cekirdek.Cekirdek | None = None, ag_fn=internet_var, simdi=time.time, uyku=time.sleep, olc_fn=kaynak.olc, yama: bool | None = None) -> None:
         self.cek = cek or cekirdek.Cekirdek()
         self.ag, self.simdi, self.uyku, self.olc = ag_fn, simdi, uyku, olc_fn
+        self.yama = (os.environ.get("JARVIS_OTONOM_YAMA", "1") != "0") if yama is None else yama
 
     def tur(self) -> dict:
         d = durum_oku()
@@ -94,6 +96,13 @@ class Surucu:
                 f = firsat.bul()
                 d["son_firsat"] = self.simdi()
                 sonuc = {"durum": "firsat_tarandi", "mod": f["mod"], "adet": len(f["firsatlar"])}
+                if self.yama and self.ag():               # öneri üretimi: yalnız izole + onay bekleyen; ana kod değişmez
+                    for x in f["firsatlar"][:3]:
+                        if yama_uret.uygun_mu(x) is None:
+                            y = yama_uret.uret(x)
+                            sonuc.setdefault("yamalar", []).append({k: y.get(k) for k in ("durum", "id", "dosya", "neden")})
+                            if y["durum"] in ("hazir", "durduruldu"):
+                                break
             d["ardisik_hata"] = 0
             d["durum"] = "hazir"
         except Exception as e:  # noqa: BLE001
