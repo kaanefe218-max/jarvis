@@ -118,3 +118,10 @@ Edge TTS (dizi/reels), YouTube API, Windows/Edge (arayüz). Donanım: 8 GB VRAM,
 ## Birleştirme / bilinen ilgisiz hatalar
 - Ana çalışma dalında başka oturumların commit'siz dosyaları (OpenJarvis katmanı, raporlar) olduğu için çalışma ayrı worktree/dalda yapıldı; birleştirme kullanıcı onayında.
 - `tests.test_butunluk` (graphify worktree kopyasını taraması) ve `sohbet_api.INFO_FILE` yolu hatalarına bu işte dokunulmadı (kapsam dışı): sonuçlar aşağıda.
+
+## Güncelleme: JARVIS'e bağlantı (4 Aralık, ikinci tur)
+Tek araç `otonom_kontrol` (`otonom/ses.py`, `araclar.py`'ye opsiyonel modül olarak kayıtlı): `durum | saglik | firsat | rapor | dur`. Sesle/yazıyla "otonom durum", "sistem sağlığı",
+"dur" denebilir; cevap gerçek ölçümden gelir (taban çizgisi yoksa bunu söyler). **Devam ettirme, taban yenileme ve yama uygulama araçta YOK**: durdurmayı model kaldıramaz,
+yalnız sen bilgisayardan `python -m otonom devam` dersin. TEST: araç kayıtlı, `router.dispatch` ile çalışıyor, durdurunca saglik/devam reddediliyor (5 yeni test; `test_otonom` 70).
+**Hâlâ yapılmadı:** gerçek Gemini Live ile bu aracın sohbetten çağrılması denenmedi (JARVIS'i açıp denemek gerekir); bekçi taban çizgisi bu dal ana klasöre BİRLEŞTİRİLDİKTEN sonra
+kullanıcı tarafından yazılmalı (özet hangi dosyalar çalışıyorsa onlardan alınır); sürücü/bekçi otomatik başlamıyor.

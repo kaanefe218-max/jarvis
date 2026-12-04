@@ -67,6 +67,7 @@ zaman = _optional("zaman")                 # yerel tarih/saat (get_time; model s
 gelisim_rapor = _optional("gelisim_rapor")  # "bugun ne yaptin": gelistirme raporu (salt okunur)
 niyet = _optional("niyet")                 # niyet ayrimi: selamda is baslatma engeli + niyet gunlugu
 genesis_ses = _optional("genesis.ses")     # Fluid Genesis: sesle uyku modu
+otonom_ses = _optional("otonom.ses")       # Otonom cekirdek: durum, saglik, firsat, durdurma (devam ettirme yalniz kullanicidan)
 IS_WIN = sys.platform == "win32"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -393,7 +394,7 @@ HANDLERS = {"open_app": open_app, "open_website": open_website, "open_map": open
             **hafiza.HANDLERS, **reels.HANDLERS, **hava.HANDLERS, **notlar.HANDLERS,
             **sistem.HANDLERS, **shorts.HANDLERS, "confirm_action": onay.confirm}
 for _m in (studio_voice, bellek, pc, panel_arac, haber, ozet, finans, viral, yt_kanal, yt_yonet, yt_yayin, proje, yt_envanter, yt_ekran,
-           neural_ses, dizi_voice, isdefteri, rakip, zaman, gelisim_rapor, genesis_ses):      # opsiyonel moduller yuklenebildiyse eklenir
+           neural_ses, dizi_voice, isdefteri, rakip, zaman, gelisim_rapor, genesis_ses, otonom_ses):      # opsiyonel moduller yuklenebildiyse eklenir
     if _m is not None:
         DECLARATIONS += _m.DECLARATIONS
         HANDLERS.update(_m.HANDLERS)

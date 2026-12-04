@@ -688,5 +688,37 @@ class FirsatVeKurtarma(Temel):
         self.assertIn("kurtarici.bir_tur", src)
 
 
+class JarvisBaglantisi(Temel):
+    def test_arac_kayitli_ve_beyaz_liste_disi_islem_yok(self):
+        import araclar
+        self.assertIn("otonom_kontrol", araclar.HANDLERS)
+        self.assertIn("otonom_kontrol", [d["name"] for d in araclar.DECLARATIONS])
+
+    def test_durum_dur_ve_modelin_devam_ettirememesi(self):
+        from otonom import durdur, ses
+        self.assertIn("açık", ses.otonom_kontrol("durum"))
+        self.assertIn("DURDURULDU", ses.otonom_kontrol("dur"))
+        self.assertTrue(durdur.durduruldu())
+        self.assertIn("durdurulmuş", ses.otonom_kontrol("saglik"))
+        self.assertIn("durdurulmuş", ses.otonom_kontrol("devam"), "araç üzerinden devam ettirme yolu olmamalı")
+        self.assertTrue(durdur.durduruldu())
+
+    def test_saglik_araci_taban_yoksa_durust_soyler(self):
+        from otonom import ses
+        t = ses.otonom_kontrol("saglik")
+        self.assertIn("taban", t)
+        self.assertNotIn("tamam", t.split(".")[0])
+
+    def test_arac_gercek_yoldan_calisir(self):
+        import araclar
+        import router
+        r = router.dispatch("otonom_kontrol", {"islem": "durum"}, araclar.HANDLERS)
+        self.assertIn("Otonom çalışma", r)
+
+    def test_selamda_zararsiz_durum_araci_engellenmez(self):
+        import niyet
+        self.assertIn("otonom_kontrol", niyet.GREET_OK)
+
+
 if __name__ == "__main__":
     unittest.main()

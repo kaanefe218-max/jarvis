@@ -26,7 +26,7 @@ GREET = set("merhaba merhabalar selam selamlar selamun aleykum naber nbr napiyor
             "test deneme ediyorum yapiyorum bir iki uc ses sesimi duyuyor musun beni sen ben de iyiyim tesekkurler sagol "
             "harika guzel super".split())
 # Selamda bile calisabilecek (zararsiz, is baslatmayan) araclar
-GREET_OK = {"get_time", "gelistirme_raporu", "memory_save", "memory_search", "remember", "forget", "job_history", "confirm_action", "sys_info", "get_weather",
+GREET_OK = {"get_time", "gelistirme_raporu", "otonom_kontrol", "memory_save", "memory_search", "remember", "forget", "job_history", "confirm_action", "sys_info", "get_weather",
             "neural_durum", "reels_status", "studio_status", "shorts_status", "dizi_durum", "list_reminders", "list_timers"}
 
 _RULES = [
