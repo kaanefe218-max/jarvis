@@ -42,6 +42,8 @@ SETTINGS = Path(os.environ["JARVIS_SETTINGS_FILE"])
 
 
 def set_budget(**kw):
+    # ayar dosyasi CAGRI ANINDA env'den okunur (tum test modulleri import edilince env son aktaranin dosyasina doner)
+    SETTINGS = Path(os.environ["JARVIS_SETTINGS_FILE"])
     data = {}
     try:
         data = json.loads(SETTINGS.read_text(encoding="utf-8"))
