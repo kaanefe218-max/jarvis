@@ -805,3 +805,25 @@ class SertDurdurma(unittest.TestCase):
             for k, v in eski.items():
                 os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
             shutil.rmtree(d, ignore_errors=True)
+
+
+class SesOneriler(unittest.TestCase):
+    def test_oneriler_islemi_salt_okunur_ve_dogru_soyler(self):
+        import tempfile
+        from otonom import ses
+        d = tempfile.mkdtemp(prefix="jones_")
+        eski = os.environ.get("JARVIS_OTONOM_DIR")
+        os.environ["JARVIS_OTONOM_DIR"] = d
+        try:
+            self.assertIn("yok", ses.otonom_kontrol("oneriler"))
+            od = os.path.join(d, "oneriler")
+            os.makedirs(od, exist_ok=True)
+            with open(os.path.join(od, "abcdef0123.json"), "w", encoding="utf-8") as f:
+                json.dump({"id": "abcdef0123", "dosya": "x.py", "fonksiyon": "f", "durum": "onay_bekliyor"}, f)
+            t = ses.otonom_kontrol("oneriler")
+            self.assertIn("abcdef0123", t)
+            self.assertIn("uygulanmadı", t)
+            self.assertTrue(any("oneriler" in x["parameters"]["properties"]["islem"]["description"] for x in ses.DECLARATIONS))
+        finally:
+            os.environ.pop("JARVIS_OTONOM_DIR", None) if eski is None else os.environ.__setitem__("JARVIS_OTONOM_DIR", eski)
+            shutil.rmtree(d, ignore_errors=True)

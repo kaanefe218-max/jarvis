@@ -1,4 +1,4 @@
-"""Sesli/yazılı erişim: tek araç `otonom_kontrol` (durum | saglik | firsat | rapor | dur). Salt okunur + durdurma.
+"""Sesli/yazılı erişim: tek araç `otonom_kontrol` (durum | saglik | firsat | oneriler | rapor | dur). Salt okunur + durdurma.
 
 Bilerek YOK: devam ettirme/taban yenileme/yama uygulama (bunlar yalnız kullanıcının bilgisayardan komutuyla: `python -m otonom devam`,
 `taban-yenile --kullanici`); çünkü durdurmayı model kaldıramamalı. Cevaplar GERÇEK ölçümden gelir, olmayanı uydurmaz.
@@ -24,6 +24,13 @@ def otonom_kontrol(islem: str = "durum") -> str:
         f = firsat.bul()
         ilk = "; ".join(x["baslik"][:80] for x in f["firsatlar"][:3]) or "yok"
         return f"Mod: {f['mod']}. Ölçülebilir fırsat {len(f['firsatlar'])}: {ilk}. Hiçbir şey otomatik değiştirilmedi."
+    if islem == "oneriler":
+        from . import yama_uret
+        bek = [x for x in yama_uret.listele() if x.get("durum") == "onay_bekliyor"]
+        if not bek:
+            return "Onayını bekleyen yama önerisi yok. Uygulamak istersen yalnız senin komutunla olur (python -m otonom yama-uygula <id> --kullanici)."
+        return (f"Onayını bekleyen {len(bek)} yama önerisi var: " + "; ".join(f"{x['id']} → {x['dosya']} ({x.get('fonksiyon', '')})" for x in bek[:5])
+                + ". Hiçbiri uygulanmadı; uygulamak yalnız senin komutunla olur.")
     if islem == "rapor":
         return f"Gelişim raporu yazıldı: {firsat.rapor_yaz('gunluk')}"
     b = guardian.tur(onar_sapma=False)
@@ -36,9 +43,9 @@ def otonom_kontrol(islem: str = "durum") -> str:
 
 DECLARATIONS = [{
     "name": "otonom_kontrol",
-    "description": ("JARVIS'in otonom çekirdeği/bekçisi. 'Otonom durum', 'sistem sağlığı', 'kendini kontrol et', 'geliştirme fırsatı var mı', "
+    "description": ("JARVIS'in otonom çekirdeği/bekçisi. 'Otonom durum', 'sistem sağlığı', 'kendini kontrol et', 'geliştirme fırsatı var mı', 'onay bekleyen yama önerisi var mı' (oneriler), "
                     "'otonom çalışmayı durdur' denince çağır; cevabı bundan ver, uydurma."),
     "parameters": {"type": "OBJECT", "properties": {
-        "islem": {"type": "STRING", "description": "durum | saglik | firsat | rapor | dur"}}},
+        "islem": {"type": "STRING", "description": "durum | saglik | firsat | oneriler | rapor | dur"}}},
 }]
 HANDLERS = {"otonom_kontrol": otonom_kontrol}
