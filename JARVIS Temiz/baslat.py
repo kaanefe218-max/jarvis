@@ -59,6 +59,16 @@ def denetle(komut_fn=hedef_komut, bekle=time.sleep, simdi=time.monotonic, max_cr
 
 def main() -> int:
     sonuc = denetle()
+    if sonuc == "cokme-dongusu" and not os.environ.get("JARVIS_BASLAT_HEDEF"):
+        # Bagimsiz kurtarici (otonom/kurtarici.py): korunan dosya sapmasi/derleme hatasi varsa son SAGLAM surume doner, bir kez daha dener.
+        try:
+            from otonom import kurtarici
+            r = kurtarici.bir_tur()
+            log(f"kurtarici: onarilan={r['bekci']['onarilan']} derleme={len(r['derleme'])} geri_alindi={bool(r['geri_alindi'])}")
+            if r["bekci"]["onarilan"] or r["geri_alindi"]:
+                sonuc = denetle()
+        except Exception as e:  # noqa: BLE001
+            log(f"kurtarici calismadi: {e}")
     if sonuc == "cokme-dongusu" and os.name == "nt" and not os.environ.get("JARVIS_BASLAT_HEDEF"):
         try:
             ctypes.windll.user32.MessageBoxW(

@@ -51,7 +51,7 @@ def settings() -> dict:
                     out[k] = v
     except (OSError, ValueError):
         pass
-    out["ucretli_tl"] = max(0, out["ucretli_tl"])
+    out["ucretli_tl"] = 0           # SIFIR MALIYET politikasi: ayar ne derse desin ucretli harcama yok (otonom/guardian.py de denetler)
     return out
 
 

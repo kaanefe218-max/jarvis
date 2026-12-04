@@ -43,6 +43,8 @@ PROTECTED = (
     "yanki.py", "jarvis.py", "baslat.py", "JARVIS.bat", "tests/", "neural/onarim.py", ".git", "araclar.py",
     "neural/motor.py", "neural/kayit.py", "neural/ajanlar.py", "neural/olay.py", "neural/gizli.py", "neural/denetim.py",
     "neural/evrim.py", "neural/plan.py", "neural/ses.py", "neural/zeka.py", "neural/eylem_v9.py", "api_ag.py", "yt_yayin.py",
+    # Otonom zeka cekirdegi (bekci, durdurma, sifir maliyet, kurtarici...) + bagimsiz ses/soz kesme/yedek/yurutucu
+    "otonom/", "soz_kesme.py", "yedek.py", "gorev_yurutucu.py",
 )
 _ALLOWED_IMPORTS = {"os", "re", "json", "time", "math", "logging", "threading", "pathlib", "datetime", "typing", "collections",
                     "dataclasses", "functools", "itertools", "random", "statistics", "html", "textwrap", "difflib",
@@ -126,6 +128,11 @@ def audit_diff(diff: str) -> list[str]:
         problems.append(f"Çok büyük silme ({len(removed)} satır): küçük düzeltme beklenir.")
     if not files:
         problems.append("Değişiklik boş ya da okunamadı.")
+    try:                                         # İKİNCİ, bağımsız denetim: otonom/guardian (aynı kurallara bağlı değil, daha sıkı)
+        from otonom import guardian
+        problems += [p for p in guardian.diff_denetle(diff) if p not in problems]
+    except Exception as e:  # noqa: BLE001
+        problems.append(f"Bekçi denetimi çalışmadı ({type(e).__name__}); güvenli tarafta reddedildi.")
     return problems
 
 
