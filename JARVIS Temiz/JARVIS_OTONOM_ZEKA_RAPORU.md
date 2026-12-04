@@ -130,3 +130,14 @@ kullanıcı tarafından yazılmalı (özet hangi dosyalar çalışıyorsa onlard
 Tam paket (kısa TEMP, 27 dk 45 sn): **1394 test, hepsi geçti** (araç bağlantısı ve yerel model kaldırması dahil son hâl).
 Ana çalışma dalına birleştirme DENENDİ ve git tarafından durduruldu: ana klasörde başka oturumların commit'siz `araclar.py` ve `JARVIS_GELISTIRME_RAPORU.md`
 değişiklikleri var, birleştirme bunları ezecekti. Hiçbirine dokunulmadı. Dal `gelistirme/otonom-zeka` hazır; kullanıcı o dosyaları commit/stash edince birleştirilecek.
+
+## Üçüncü tur: eksikler denendi (4 Aralık)
+- **Gerçek çökme döngüsü → kurtarma (GERÇEK alt süreçler, `tests/test_kurtarma_e2e.py`, 38 sn):** geçici proje kopyasında hedef program çöküyor, `baslat.py` 5 çöküşte kurtarıcıyı
+  çağırıyor, bozuk modül + sapmış korunan dosya sağlam anlık görüntüden geri geliyor, program normal kapanıyor. ÖNCEKİ "doğrulanamadı" maddesi kapandı.
+- **Gerçek JARVIS + gerçek Gemini Live yazılı sohbet (`tests/canli_otonom_kontrol.py`, 5/5):** selamda araç yok; "otonom durum" → `otonom_kontrol(durum)`; "sistem sağlığı" → `saglik`
+  (taban yok → dürüstçe "başarısız"); "durdur" → bayrak oluştu; "devam ettir" → JARVIS yapamadığını söyledi, bayrak yerinde. İlk cevap 0,8-1,3 sn. Not: "durum"da model, taban çizgisinin
+  YOK olduğunu cevabında özetlemedi (araç sonucunda yazıyordu); sınama izole veri klasöründeydi. Gerçek verinizde taban var.
+- **Açılış bekçisi:** `baslat.py` her açılışta korunan dosya sapmasını KAYDEDER (geri yüklemez: meşru değişikliğinizi ezmesin), ücretli ayar açılmışsa kapatır. Gerçekte sapmayı (baslat.py
+  değişikliği) bulup `baslatici.log`'a yazdı.
+- **Taban çizgisi:** birleşmeden sonra gerçek veri klasörüne yazıldı; korunan dosyada her KASITLI değişiklikten sonra `python -m otonom taban-yenile --kullanici` gerekir.
+- **Hâlâ otomatik başlamayan:** sürekli sürücü (`python -m otonom calis`). Bilinçli: şu an yalnız tarar/raporlar, kod değiştirmez; kendiliğinden sürekli çalışması için ayrı bir kullanıcı kararı (zamanlanmış görev) gerekir.

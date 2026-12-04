@@ -57,9 +57,25 @@ def denetle(komut_fn=hedef_komut, bekle=time.sleep, simdi=time.monotonic, max_cr
         bekle(backoff[min(len(coktu) - 1, len(backoff) - 1)])
 
 
+def acilis_bekcisi() -> None:
+    """Her acilista: korunan dosyalar tabandan sapmis mi (YALNIZ kaydeder, geri yuklemez: kullanicinin mesru degisikligini ezmesin) ve"""
+    """ucretli ayar acilmis mi (0 TL politikasi: bu otomatik kapatilir)."""
+    try:
+        from otonom import guardian
+        d = guardian.dogrula()
+        if d['degisen'] or d['eksik']:
+            log(f"BEKCI: korunan dosya sapmasi {d['degisen'] + d['eksik']}; python -m otonom kurtar ya da kasitliysa taban-yenile --kullanici")
+        fixed = guardian.maliyet_duzelt()
+        if fixed:
+            log(f"BEKCI: ucretli ayar kapatildi: {fixed}")
+    except Exception as e:  # noqa: BLE001
+        log(f"bekci acilis denetimi calismadi: {e}")
+
+
 def main() -> int:
+    acilis_bekcisi()
     sonuc = denetle()
-    if sonuc == "cokme-dongusu" and not os.environ.get("JARVIS_BASLAT_HEDEF"):
+    if sonuc == "cokme-dongusu" and (not os.environ.get("JARVIS_BASLAT_HEDEF") or os.environ.get("JARVIS_KURTARICI_TEST")):
         # Bagimsiz kurtarici (otonom/kurtarici.py): korunan dosya sapmasi/derleme hatasi varsa son SAGLAM surume doner, bir kez daha dener.
         try:
             from otonom import kurtarici
