@@ -45,11 +45,10 @@ Sınırlar: şablon yoksa görev "plansız" raporlanır (uydurma plan yok); serb
 - `otonom/kendi_kod.py`: tek fonksiyon okuma, etki analizi (kim içe aktarıyor, ilgili testler, korunan mı), gerçek imzalardan test iskeleti (beklenen değer
   UYDURULMAZ, TODO bırakır), **izole deneme** (`git worktree`, yama orada uygulanır, testler ayrı süreçte; ana ağaç değişmediği ve worktree'nin temizlendiği
   TEST'te doğrulandı). `gecti=True` ancak bağımsız bekçi denetimi + test ikisi de geçerse.
-- `otonom/yerel_model.py`: donanım ölçümü, aday listesi, `degerlendir` (üretilen kodu AYRI süreçte, `-I`, zaman aşımıyla çalıştırır; sonsuz döngü 2 sn'de
-  kesilir — TEST), `karar` (≥8 ortak görev ve referansın %90'ı şartı).
-- **Yapılmayan/doğrulanamayan:** hiçbir yerel model İNDİRİLMEDİ ve ÇALIŞTIRILMADI; "yerel model yeterli" iddiası YOK. Aday tablosu (Qwen2.5-Coder-7B Q4 ≈4,7 GB
-  Apache-2.0 sığar; 14B ≈9 GB 8 GB VRAM'e sığmaz; StarCoder2 OpenRAIL-M kısıtlı; DeepSeek-Coder-V2-Lite özel lisans) **hafızadan derlenmiştir, bu oturumda ağdan
-  doğrulanmadı** (`dogrulandi: False`). İndirmeden önce model kartından lisans/boyut doğrulanmalı; indirme (≈5 GB) kullanıcı onayı ister.
+- **Yerel kodlama modeli: KODA EKLENMEDİ (kullanıcı kararı).** Projede "beyin yalnız Gemini, koda yerel LLM girmez" kararı var ve `tests/test_gemini_only.py` bunu
+  korur; ilk yazdığım `yerel_model.py` bu testi düşürdü ve silindi. Hiçbir model indirilmedi/çalıştırılmadı. Donanım notu (ölçülmedi, bilgi): 8 GB VRAM ve ≈19 GB
+  diskte 7B sınıfı Q4 model (≈5 GB) teorik olarak sığar, 14B+ sığmaz; lisans/boyut ağdan DOĞRULANMADI. Kararı değiştirmek isterseniz önce o test ve karar güncellenmeli.
+  Kod doğruluğu yine yalnız modelin kendi değerlendirmesine bırakılmıyor: bağımsız test + bekçi denetimi.
 
 ## 5. Self-Healing — KISMEN
 - Mevcut izole onarım hattı (`neural/onarim`) korundu; `guvenlik.audit_diff` artık İKİNCİ bağımsız denetim olarak `otonom/guardian.diff_denetle` çağırır
@@ -102,8 +101,8 @@ dokunmaz, `ayarlar.json` BOM'suz yazılır; `maliyet.sec` ücretli adayı asla s
 politika dosyasına yama reddedilir; sürücü her turda ücretli ayarı geri alır. Finansal işlem/ödeme zaten `guvenlik.CATEGORY` yasak listesinde.
 **Sınır:** Gemini Live sesi ücretsiz anahtar kotasındadır; kota biterse ses çalışmaz (yerel ses alternatifi yok).
 
-## 12. Dış bağımlılığı azaltma — YALNIZ ALTYAPI
-Yerel yeterlilik karşılaştırma çerçevesi hazır (madde 4) ama **hiçbir yerel alternatif karşılaştırılıp yeterli bulunmadı**. Mevcut çevrimdışı yetenekler (dosya, hafıza, hatırlatıcı, PC kontrolü,
+## 12. Dış bağımlılığı azaltma — YAPILMADI (yeni iş yok)
+Yerel LLM alternatifi kullanıcı kararıyla kapsam dışı; **hiçbir yerel alternatif karşılaştırılıp yeterli bulunmadı**. Mevcut çevrimdışı yetenekler (dosya, hafıza, hatırlatıcı, PC kontrolü,
 Kokoro TTS, faster-whisper, yerel sağlık/fırsat/bekçi/onarım) değişmedi. "Tam bağımsızlık" iddia edilmez. Kalan bağımlılıklar: Gemini (Live ses, metin, görüntü), internet araması,
 Edge TTS (dizi/reels), YouTube API, Windows/Edge (arayüz). Donanım: 8 GB VRAM, ≈19 GB disk → 7B sınıfı Q4 yerel model teorik olarak sığar, 14B+ sığmaz.
 
@@ -112,8 +111,9 @@ Edge TTS (dizi/reels), YouTube API, Windows/Edge (arayüz). Donanım: 8 GB VRAM,
 Önbellek ve kontrol noktası: öğrenme/sürücü durumu diskte. Mevcut `ortak` önbelleği ve `Ctx.cached` korunuyor. Ölçülmedi: gerçek bir Gemini görevinde jeton tasarrufu.
 
 ## 14. Test
-`tests/test_otonom.py` (68 senaryo; birim + gerçek geçici git depoları + gerçek alt süreçler). Ayrıntılı sonuç ve tam paket sonucu aşağıda (Sonuç bölümü). `tests/olcum_otonom.py` gerçek
-proje üzerinde ölçüm. JARVIS yazılı test kanalı üzerinden canlı doğrulama: bkz. Sonuç bölümü.
+`tests/test_otonom.py` (65 senaryo; birim + gerçek geçici git depoları + gerçek alt süreçler). `tests/olcum_otonom.py` gerçek proje üzerinde ölçüm.
+**Tam paket (kısa TEMP, 25 dk): 1392 test, 1 hata** = yukarıdaki yerel model kararı (modül silindi, sonra `test_otonom` 65/65 ve `test_butunluk` yeşil; tam paket YENİDEN koşulmadı).
+**JARVIS yazılı sohbet kanalı + gerçek Gemini ile canlı doğrulama YAPILMADI** (ücretsiz kota; çekirdek JARVIS içine bağlanmadığı için sohbetten tetiklenemez).
 
 ## Birleştirme / bilinen ilgisiz hatalar
 - Ana çalışma dalında başka oturumların commit'siz dosyaları (OpenJarvis katmanı, raporlar) olduğu için çalışma ayrı worktree/dalda yapıldı; birleştirme kullanıcı onayında.

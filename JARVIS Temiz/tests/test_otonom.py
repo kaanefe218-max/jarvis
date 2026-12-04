@@ -552,32 +552,8 @@ class DisKaynakVeYerelModel(Temel):
         with self.assertRaises(ValueError):
             g.getir("../../etc/passwd?x=1")
 
-    def test_yerel_model_yeterlilik_gercek_olcumle(self):
-        from otonom import yerel_model as ym
-        gorevler = [{"istem": f"topla{i}", "test": "assert topla(2,3)==5"} for i in range(8)]
-        iyi = lambda i: "def topla(a,b):\n    return a+b\n"          # noqa: E731
-        kotu = lambda i: "def topla(a,b):\n    return a*b\n"         # noqa: E731
-        ref = ym.degerlendir(gorevler, iyi)
-        zayif = ym.degerlendir(gorevler, kotu)
-        self.assertEqual(ref["oran"], 1.0)
-        self.assertEqual(zayif["oran"], 0.0)
-        self.assertFalse(ym.karar(zayif, ref)["yeterli"])
-        self.assertTrue(ym.karar(ref, ref)["yeterli"])
-        self.assertFalse(ym.karar(ym.degerlendir(gorevler[:2], iyi), ym.degerlendir(gorevler[:2], iyi))["yeterli"], "az görevle yeterlilik iddia edilemez")
 
-    def test_uretilen_kod_ayri_surecte_calisir_sonsuz_dongu_zaman_asimi(self):
-        from otonom import yerel_model as ym
-        t0 = time.time()
-        self.assertFalse(ym.kod_dene("while True:\n    pass\n", "pass", timeout=2))
-        self.assertLess(time.time() - t0, 10)
 
-    def test_donanima_sigma_tahmini_ve_dogrulanmamis_isareti(self):
-        from otonom import yerel_model as ym
-        hw = {"gpu": {"ad": "x", "gb": 8.0}, "ram_bos_mb": 4000, "disk_bos_gb": 19.0}
-        u = {a["ad"]: ym.uygun(a, hw) for a in ym.ADAYLAR}
-        self.assertTrue(any(v["tavsiye"] for v in u.values()))
-        self.assertFalse(u["Qwen2.5-Coder-14B-Instruct (Q4_K_M)"]["gpu_sigar"])
-        self.assertTrue(all(not v["dogrulandi"] for v in u.values()), "ağdan doğrulanmayan bilgi 'doğrulandı' diye işaretlenmemeli")
 
 
 class KaynakVeSurucu(Temel):
