@@ -783,3 +783,25 @@ class YamaUretimi(unittest.TestCase):
 
     def test_kullanicisiz_uygulanmaz(self):
         self.assertFalse(self.y.uygula("0123456789", kullanici=False)["ok"])
+
+
+class SertDurdurma(unittest.TestCase):
+    def test_sert_bayrak_durdurur_ve_kullanici_kaldiramaz(self):
+        import tempfile
+        from pathlib import Path
+        from otonom import durdur
+        d = Path(tempfile.mkdtemp(prefix="jsert_"))
+        eski = {k: os.environ.get(k) for k in ("JARVIS_OTONOM_SERT_DIR", "JARVIS_OTONOM_DIR")}
+        os.environ["JARVIS_OTONOM_SERT_DIR"] = str(d)
+        os.environ["JARVIS_OTONOM_DIR"] = str(d / "veri")
+        try:
+            (d / "veri").mkdir()
+            self.assertFalse(durdur.durduruldu())
+            (d / "DUR").write_text("x", encoding="utf-8")
+            self.assertTrue(durdur.durduruldu())
+            durdur.kaldir(by="kullanici")                 # yalnız normal bayrağı siler; sert bayrak yerinde
+            self.assertTrue(durdur.durduruldu())
+        finally:
+            for k, v in eski.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+            shutil.rmtree(d, ignore_errors=True)

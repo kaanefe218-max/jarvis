@@ -21,8 +21,15 @@ def durdur(neden: str = "kullanıcı isteği") -> None:
     bayrak().write_text(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {neden}\n", encoding="utf-8")
 
 
+def sert_bayrak():
+    """İsteğe bağlı SERT durdurma: yalnız yönetici izniyle yazılıp silinebilen klasör (kur_sert_durdurma.ps1). Yoksa etkisizdir."""
+    pd = os.environ.get("JARVIS_OTONOM_SERT_DIR") or os.path.join(os.environ.get("ProgramData", ""), "JARVIS Otonom")
+    return yol.Path(pd) / "DUR" if os.environ.get("ProgramData") or os.environ.get("JARVIS_OTONOM_SERT_DIR") else None
+
+
 def durduruldu() -> bool:
-    return os.environ.get("JARVIS_OTONOM_DUR") == "1" or bayrak().exists()
+    sb = sert_bayrak()
+    return os.environ.get("JARVIS_OTONOM_DUR") == "1" or bayrak().exists() or bool(sb and sb.exists())
 
 
 def neden() -> str:
