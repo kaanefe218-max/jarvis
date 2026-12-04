@@ -13,7 +13,7 @@ import os
 import socket
 import time
 
-from . import cekirdek, durdur, firsat, guardian, kaynak, ogrenme, yama_uret, yol
+from . import cekirdek, durdur, firsat, guardian, kaynak, ogrenme, uyari, yama_uret, yol
 
 log = logging.getLogger("jarvis.otonom.dongu")
 MAX_ARDISIK = 5
@@ -64,6 +64,10 @@ class Surucu:
             guardian.maliyet_duzelt()
         if b["degisen"] or b["eksik"] or b["maliyet_sorunu"]:
             guardian.kaydet("dongu_bekci_mudahale", degisen=",".join(b["degisen"] + b["eksik"]), maliyet=";".join(b["maliyet_sorunu"]))
+            if b["degisen"] or b["eksik"]:
+                uyari.yaz("bekci", f"Korunan dosyalarda sapma var ({len(b['degisen']) + len(b['eksik'])} dosya). Bilerek değiştirdiysen taban çizgisini yenilemelisin")
+            if b["maliyet_sorunu"]:
+                uyari.yaz("maliyet", "Ücretli ayar algılandı ve kapatıldı; sıfır maliyet kuralı korunuyor")
         if d.get("durum") == "beklemede" and d.get("ardisik_hata", 0) >= MAX_ARDISIK:
             durum_yaz(d)
             return {"durum": "beklemede", "neden": f"{MAX_ARDISIK} ardışık hata; kullanıcı kontrolü bekleniyor"}
@@ -73,8 +77,12 @@ class Surucu:
         ok, neden = kaynak.izin(True, self.olc(gpu=True))
         if not ok:
             d["durum"] = "kaynak_bekle"
+            d.setdefault("kaynak_bekle_basla", self.simdi())
+            if self.simdi() - d["kaynak_bekle_basla"] > 2 * 3600:
+                uyari.yaz("kaynak", f"Sürücü 2 saatten uzun süredir kaynak yetersizliği yüzünden bekliyor ({str(neden)[:80]})")
             durum_yaz(d)
             return {"durum": "kaynak_bekle", "neden": neden}
+        d.pop("kaynak_bekle_basla", None)
         sonuc: dict = {"durum": "bosta"}
         try:
             yarim = ogrenme.yarim_isler()
@@ -101,6 +109,8 @@ class Surucu:
                         if yama_uret.uygun_mu(x) is None:
                             y = yama_uret.uret(x)
                             sonuc.setdefault("yamalar", []).append({k: y.get(k) for k in ("durum", "id", "dosya", "neden")})
+                            if y["durum"] == "hazir":
+                                uyari.yaz("yama", f"Onayını bekleyen yeni bir yama önerisi hazır ({y.get('dosya')}); uygulamak yalnız senin komutunla olur")
                             if y["durum"] in ("hazir", "durduruldu"):
                                 break
             d["ardisik_hata"] = 0
@@ -112,6 +122,8 @@ class Surucu:
             d["durum"] = "beklemede" if d["ardisik_hata"] >= MAX_ARDISIK else "hata_bekleme"
             ogrenme.yaz("hata", "dongu", str(e)[:200], "basarisiz")
             sonuc = {"durum": d["durum"], "hata": str(e)[:160], "bekleme_s": w}
+            if d["ardisik_hata"] >= 2:
+                uyari.yaz("hata", f"Sürücü art arda {d['ardisik_hata']} kez hata verdi" + (" ve beklemeye geçti" if d["durum"] == "beklemede" else ""))
         durum_yaz(d)
         return sonuc
 

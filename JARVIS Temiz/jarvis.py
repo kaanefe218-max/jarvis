@@ -1653,6 +1653,20 @@ class App:
                 zamanli.SCHEDULER.start(lambda text: (self.events.put(("text", ("sys", text))), sesler.play("ok")))
         except Exception:  # noqa: BLE001
             log.exception("planli otomasyon zamanlayicisi baslatilamadi")
+        # Otonom cekirdegin uyarilari (surucu/bekci sorun yakalayinca): sesli + ekranda tek cumle; konusmayi/ses kodunu degistirmez
+        try:
+            if not os.environ.get("JARVIS_NO_SCHEDULER") and not os.environ.get("JARVIS_NO_OTONOM_UYARI"):
+                from otonom import uyari as _uyari
+
+                def _otonom_soyle(metin):
+                    self.events.put(("text", ("sys", "⚠ " + metin)))
+                    sesler.play("ok")
+                    if getattr(self, "core", None) is not None:
+                        self.core.say_text(metin)
+                threading.Thread(target=_uyari.izle, daemon=True, name="otonom-uyari",
+                                 args=(_otonom_soyle, lambda: time.monotonic() >= getattr(self.core, "silence_until", 0) if getattr(self, "core", None) else False)).start()
+        except Exception:  # noqa: BLE001
+            log.exception("otonom uyari kanali baslatilamadi")
         # Arayuz sesleri Gemini konusurken calmaz (konusmayi/mikrofonu karistirmaz)
         sesler.ENGINE.guard = lambda: self.status != "KONUŞUYOR"
         # Kontrol paneli (sol modul menusu + sag panel): cekirdek canvas'a dokunmaz; yuklenemezse JARVIS yine calisir

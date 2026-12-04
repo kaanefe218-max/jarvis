@@ -616,6 +616,7 @@ class KaynakVeSurucu(Temel):
         self.assertEqual(s.tur()["durum"], "beklemede", "kullanıcı bakana kadar yeni iş başlamamalı")
 
     def test_surucu_bekci_mudahalesi_ucretli_ayari_geri_alir(self):
+        from unittest import mock
         from otonom import dongu, guardian
         p = Path(os.environ["JARVIS_SETTINGS_FILE"])
         p.write_text(json.dumps({"neural": {"ucretli_tl": 9}}), encoding="utf-8")
@@ -827,3 +828,56 @@ class SesOneriler(unittest.TestCase):
         finally:
             os.environ.pop("JARVIS_OTONOM_DIR", None) if eski is None else os.environ.__setitem__("JARVIS_OTONOM_DIR", eski)
             shutil.rmtree(d, ignore_errors=True)
+
+
+class Uyarilar(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        self.d = tempfile.mkdtemp(prefix="juyari_")
+        self.eski = os.environ.get("JARVIS_OTONOM_DIR")
+        os.environ["JARVIS_OTONOM_DIR"] = self.d
+        from otonom import uyari
+        self.u = uyari
+
+    def tearDown(self):
+        os.environ.pop("JARVIS_OTONOM_DIR", None) if self.eski is None else os.environ.__setitem__("JARVIS_OTONOM_DIR", self.eski)
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def test_tekrar_yazilmaz_ve_gizli_maskelenir(self):
+        a = self.u.yaz("hata", "Sürücü hata verdi", simdi=1000)
+        self.assertIsNotNone(a)
+        self.assertIsNone(self.u.yaz("hata", "Sürücü hata verdi", simdi=1000 + 60))
+        self.assertIsNotNone(self.u.yaz("hata", "Sürücü hata verdi", simdi=1000 + self.u.TEKRAR_S + 1))
+        g = self.u.yaz("x", "anahtar AIzaSyA1234567890abcdefghijklmnopqrstuvwxyz bitti", simdi=5)
+        self.assertNotIn("AIzaSy", g["mesaj"])
+
+    def test_duyurucu_birlestirir_isaretler_ve_aralik_korur(self):
+        self.u.yaz("a", "birinci sorun", simdi=1)
+        self.u.yaz("b", "ikinci sorun", simdi=1)
+        soylenen, saat = [], [10_000.0]
+        d = self.u.Duyurucu(soylenen.append, simdi=lambda: saat[0])
+        self.assertEqual(d.adim(), 2)
+        self.assertEqual(len(soylenen), 1)
+        self.assertIn("2 dikkat", soylenen[0])
+        self.assertEqual(self.u.bekleyenler(), [])
+        self.u.yaz("c", "üçüncü sorun", simdi=2)
+        saat[0] += 60                                        # aralık dolmadı: konuşmaz
+        self.assertEqual(d.adim(), 0)
+        saat[0] += self.u.KONUSMA_ARALIK_S
+        self.assertEqual(d.adim(), 1)
+
+    def test_hazir_degilken_bekler(self):
+        self.u.yaz("a", "sorun", simdi=1)
+        soylenen = []
+        d = self.u.Duyurucu(soylenen.append, hazir_fn=lambda: False)
+        self.assertEqual(d.adim(), 0)
+        self.assertEqual(len(self.u.bekleyenler()), 1)
+
+    def test_surucu_bekci_sapmasini_uyariya_yazar(self):
+        from unittest import mock
+        from otonom import dongu, guardian
+        ok = {"degisen": ["otonom/x.py"], "eksik": [], "maliyet_sorunu": [], "taban": True, "gunluk": True, "saglam_anlik": 1}
+        with mock.patch.object(guardian, "tur", return_value=ok):
+            r = dongu.Surucu(ag_fn=lambda: False, olc_fn=lambda gpu=False: {"cpu": 1, "ram_bos_mb": 9000, "disk_bos_gb": 50,
+                                                                              "sicaklik_c": None, "kullanici_bos_sn": 999, "gpu": None}).tur()
+        self.assertTrue(any(x["tur"] == "bekci" for x in self.u.bekleyenler()), r)
