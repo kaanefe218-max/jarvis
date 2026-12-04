@@ -203,6 +203,18 @@ class KendiniAnaliz(unittest.TestCase):
             self.assertIn("evrim", plan.classify(g)[1], g)
         self.assertEqual(plan.classify("yapay zeka ajanları konusunda araştırma")[1], ["arastirma"])
 
+    def test_yazilim_sagligi_istegi_ajan_calistirir(self):
+        """Gercek sesli test 2026-12-04: 'Yazilimin sagligini kontrol et, hata var mi bak' -> plan 'basit' (ajan calismaz),
+        model neural_durum okuyup 'sorunsuz' dedi. Istek yazilim sagligi sablonuna gitmeli; arac tanimi da onu gostermeli."""
+        from neural import plan, ses
+        for g in ("yazılımın sağlığını kontrol et, hata var mı bak", "yazılım sağlığını kontrol et",
+                  "yazılımını kontrol et"):
+            self.assertEqual(plan.classify(g)[1], ["yazilim"], g)
+            self.assertIn("saglik_ozeti", [s.action for s in plan.build(g).steps], g)
+        decl = {d["name"]: d["description"] for d in ses.DECLARATIONS}
+        self.assertIn("sağlığını kontrol et", decl["neural_gorev"])
+        self.assertIn("sağlık kontrolü", decl["neural_durum"])
+
     def test_durum_cevabi_kapsamini_soyler(self):
         src = (ROOT / "neural" / "ses.py").read_text(encoding="utf-8")
         self.assertIn("genel sağlık", src)
