@@ -1,6 +1,8 @@
 """Mini masaüstü çekirdeği: sağ altta çerçevesiz, GERÇEK saydam (Windows `-transparentcolor`) küçük pencere.
 
 * Ana pencere simge durumundayken (ya da menüden) açılır; çift tıklama ana ekrana döndürür, sürükleyerek taşınır.
+* Sağ tık menüsü: Ana ekran / Kapat. Esc ve Alt+F4 JARVIS'i kapatır (2026-12-03: mini kipte kapatma yolu yoktu;
+  Alt+F4 yalnız mini'yi yok edip JARVIS'i görünmez + mikrofon açık bırakıyordu).
 * "Hep üstte" ayarlı (`genesis_mini_topmost`). Çizim tkinter tuvalinde, öğeler yeniden kullanılır (her karede yeni öğe
   oluşturulmaz): ~240 nokta + tek çember, 15 kare/sn (konuşurken 25) → çok düşük CPU. Ses kodu/Gemini'ye dokunmaz.
 * Renk/hareket yalnız gerçek durumdan (ana ekranla aynı `durum.Builder` çıktısı): konuşurken genlik, hata kırmızı...
@@ -30,11 +32,13 @@ def _mix(a, b, t):
 
 
 class Mini:
-    def __init__(self, app, state_fn, on_restore) -> None:
+    def __init__(self, app, state_fn, on_restore, on_quit=None) -> None:
         self.app = app
         self.state_fn = state_fn          # → son durum sözlüğü (cekirdek, ses, halka...)
         self.on_restore = on_restore
+        self.on_quit = on_quit or app.quit
         self.win = None
+        self.menu = None
         self.cv = None
         self.dots = []
         self.ring = None
@@ -54,6 +58,12 @@ class Mini:
             self.pts.append((math.cos(g * i) * r, y, math.sin(g * i) * r))
 
     def is_open(self) -> bool:
+        if self.win is not None:
+            try:
+                if not self.win.winfo_exists():      # dışarıdan yok edildi
+                    self.close()
+            except Exception:  # noqa: BLE001
+                self.close()
         return self.win is not None
 
     def open(self, topmost: bool = True) -> None:
@@ -81,6 +91,13 @@ class Mini:
         cv.bind("<Double-Button-1>", lambda _e: self.on_restore())
         cv.bind("<ButtonPress-1>", self._press)
         cv.bind("<B1-Motion>", self._move)
+        menu = tk.Menu(w, tearoff=0)
+        menu.add_command(label="Ana ekran", command=lambda: self.on_restore())
+        menu.add_command(label="Kapat", command=lambda: self.on_quit())
+        cv.bind("<Button-3>", lambda e: menu.tk_popup(e.x_root, e.y_root))
+        w.bind("<Escape>", lambda _e: self.on_quit())
+        w.protocol("WM_DELETE_WINDOW", lambda: self.on_quit())
+        self.menu = menu
         self.win, self.cv = w, cv
         self._fills, self._asleep = [None] * N, False
         self._last = time.monotonic()
@@ -99,7 +116,7 @@ class Mini:
                 self.win.destroy()
             except Exception:  # noqa: BLE001
                 pass
-        self.win, self.cv, self.dots = None, None, []
+        self.win, self.cv, self.dots, self.menu = None, None, [], None
 
     def set_topmost(self, on: bool) -> None:
         if self.win is not None:
@@ -109,6 +126,10 @@ class Mini:
                 pass
 
     def _press(self, e) -> None:
+        try:                              # tıklanınca klavye odağı mini'de olsun (Esc = kapat)
+            self.win.focus_force()
+        except Exception:  # noqa: BLE001
+            pass
         self._drag = (e.x_root - self.win.winfo_x(), e.y_root - self.win.winfo_y())
 
     def _move(self, e) -> None:

@@ -433,6 +433,54 @@ class Denetleyici(unittest.TestCase):
         m.close()
         self.assertFalse(m.is_open())
 
+    def test_mini_kapatma_yollari_sag_tik_esc_altf4(self):
+        """Mini çekirdekte JARVIS kapatılabilmeli (2026-12-03: yalnız çift tık vardı, Kaan kapatamadı)."""
+        from genesis import mini
+        calls = []
+        m = mini.Mini(self.app, lambda: {"cekirdek": "bekleme"}, lambda: calls.append("ana"),
+                      on_quit=lambda: calls.append("kapat"))
+        m.open(topmost=False)
+        self.app.root.update()
+        labels = [m.menu.entrycget(i, "label") for i in range(m.menu.index("end") + 1)
+                  if m.menu.type(i) == "command"]
+        self.assertEqual(labels, ["Ana ekran", "Kapat"])
+        m.menu.invoke(1)
+        self.assertEqual(calls[-1], "kapat")
+        m.menu.invoke(0)
+        self.assertEqual(calls[-1], "ana")
+        m.win.focus_force()
+        self.app.root.update()
+        m.win.event_generate("<Escape>")
+        self.app.root.update()
+        self.assertEqual(calls[-1], "kapat")
+        self.assertEqual(m.win.protocol("WM_DELETE_WINDOW") != "", True)      # Alt+F4 yalnız mini'yi yok etmez
+        m.close()
+
+    def test_mini_kapanirsa_jarvis_gorunmez_kalmaz(self):
+        """Mini pencere dışarıdan yok edilirse (Alt+F4 vb.) ana pencere geri gelir: görünmez JARVIS mikrofonu dinlemesin."""
+        self.c = kopru.Controller(self.app)
+        self.c.prepare()
+        self.c.start()
+        self.pump()
+        self.app.root.deiconify()
+        self.c.open_mini(iconify=True)
+        self.app.root.update()
+        self.assertEqual(self.app.root.state(), "withdrawn")
+        self.c.mini.win.destroy()
+        self.c._mini_tick()
+        self.assertEqual(self.app.root.state(), "normal")
+        self.assertFalse(self.c.mini.is_open())
+        self.app.root.withdraw()
+
+    def test_mini_kapat_jarvisi_kapatir(self):
+        self.c = kopru.Controller(self.app)
+        self.c.prepare()
+        self.c.start()
+        self.pump()
+        self.c.open_mini(iconify=True)
+        self.c.mini.on_quit()
+        self.assertIn("quit", self.app.calls)
+
     def test_ayar_ve_eylem_komutlari_beyaz_liste(self):
         from unittest import mock
         self.c = kopru.Controller(self.app)

@@ -229,6 +229,15 @@ class DosyaAraci(unittest.TestCase):
         self.assertIn("BAŞARISIZ", self.pc.files_tool("list_dir", path=str(self.d / "YokBoyle")))
         self.assertIn("BAŞARISIZ", self.pc.files_tool("read", path=str(self.d / "yok.md")))
 
+    def test_klasor_yolu_ve_dosya_adi_ayri_verilince_okur(self):
+        """Gercek sesli testte bulundu: 'O dosyada ne yaziyor?' -> model read(path=<klasor>, name='deneme.txt')
+        gonderdi, arac 'bir klasor; list_dir kullan' deyip 3 kez reddetti."""
+        out = self.pc.files_tool("read", path=str(self.d / "JARVIS Araştırma"), name="2026-11-27 - konu.md")
+        self.assertIn("Gerçek içerik.", out)
+        out = self.pc.files_tool("read", path=str(self.d), name="not")            # uzantisiz bulanik ad
+        self.assertIn("not içeriği", out)
+        self.assertIn("BAŞARISIZ", self.pc.files_tool("read", path=str(self.d), name="yok.md"))
+
     def test_son_degisenler(self):
         out = self.pc.files_tool("recent", path=str(self.d), minutes=5)
         self.assertIn(str(self.rep), out)

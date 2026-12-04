@@ -1021,6 +1021,9 @@ def files_tool(action: str = "find", query: str = "", path: str = "", index: int
             target = _resolve_target(target)                   # "Masaüstü/JarvisAraştırma" -> gercek klasor
         if not target and name and a not in ("find", "copy", "move", "rename"):
             target = _by_name(name)                            # "ChatGPT notu.txt" -> son listelenen klasorde
+        elif target and name and a not in ("find", "list_dir", "copy", "move", "rename") and Path(target).is_dir():
+            c = _child(Path(target), name)                     # path=<klasor>, name=<dosya> -> klasordeki dosya
+            target = str(c) if c is not None else str(Path(target) / name)
         if a in ("copy", "move", "rename"):
             if not target or not Path(target).exists():
                 return "Hangi dosya ya da klasör? Önce bulmamı iste ya da yol ver."

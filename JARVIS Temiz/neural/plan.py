@@ -67,7 +67,7 @@ _W = {
     "shorts": r"\b(shorts?|reels?|kisa video|video (hazirla|uret|yap|olustur)|youtube (icin )?video)",
     "finans": r"\b(kripto|bitcoin|btc|ethereum|eth|solana|xrp|ripple|dogecoin|doge|bnb|cardano|avax|tron|litecoin|toncoin|coin|borsa|hisse|doviz|dolar|euro|altin|gumus|piyasa\w*|finans)\b",
     "gelistir": r"(kendini gelistir|kendini iyilestir|gelistirmek icin arastir|kendini nasil gelistir|yeni ozellik fikir)",
-    "yazilim": r"\b(testleri? calistir|test et|sistem sagligi|hata kayitlari|loglari? (incele|analiz)|yazilim (kontrol|denetim))",
+    "yazilim": r"\b(testleri? calistir|test et|sistem sagligi|hata kayitlari|loglari? (incele|analiz)|yazilim\w* (sagli\w*|kontrol\w*|denetim\w*))",   # 2026-12-04 sesli test
     "arastirma": r"\b(arastir|arastirma|incele|analiz|karsilastir|rapor|kaynak|derle|ozetle|bul ve)\b",
 }
 _SIMPLE = r"^(merhaba|selam|nasilsin|saat kac|hava|tesekkur|sagol|eyvallah|tamam|evet|hayir)\b"
