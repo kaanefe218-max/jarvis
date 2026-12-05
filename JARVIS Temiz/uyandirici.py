@@ -115,9 +115,13 @@ def _kendi_kilit() -> bool:
 
 
 def jarvis_ac() -> None:
-    bat = ROOT / "JARVIS.bat"
-    flags = 0x08000000 | 0x00000008        # CREATE_NO_WINDOW | DETACHED_PROCESS
-    subprocess.Popen(["cmd", "/c", str(bat)], cwd=str(ROOT), creationflags=flags, close_fds=True)
+    """Koruyucu başlatıcıyı doğrudan açar (JARVIS.bat'ın son satırının aynısı; bat konsolsuz/ayrık süreçte hiçbir şey başlatmıyordu)."""
+    py = ROOT.parent / "JARVIS V3 gelistirme" / "sistem" / ".venv" / "Scripts" / "pythonw.exe"
+    if not py.is_file():
+        log.error("python ortami bulunamadi: %s", py)
+        return
+    flags = 0x00000200                      # CREATE_NEW_PROCESS_GROUP (DETACHED_PROCESS ile JARVIS 10-20 sn sonra sessizce kapaniyordu)
+    subprocess.Popen([str(py), str(ROOT / "baslat.py")], cwd=str(ROOT), creationflags=flags, close_fds=True)
     log.info("cift cirpma: JARVIS aciliyor")
 
 
