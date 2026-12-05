@@ -38,6 +38,9 @@ class CiftCirpma(unittest.TestCase):
     def test_uzun_yuksek_ses_konusma_sayilmaz(self):
         self.assertEqual(calis([(1.0, 0.4, 9000), (1.6, 0.4, 9000)]), [])
 
+    def test_cok_farkli_siddette_iki_vurus_acmaz(self):
+        self.assertEqual(calis([(1.0, 0.06, 9000), (1.5, 0.06, 1800)]), [])
+
     def test_dusuk_ses_acmaz(self):
         self.assertEqual(calis([(1.0, 0.06, 600), (1.5, 0.06, 600)]), [])
 

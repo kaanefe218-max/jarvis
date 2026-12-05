@@ -23,12 +23,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 RATE = 16000
 FRAME = 320                      # 20 ms
-MIN_ABS = 900                    # int16 RMS: bunun altı çırpma sayılmaz (gerçek çırpmalar 1800-5300 ölçüldü; yumuşak çırpma ≈1800)
+MIN_ABS = 1300                    # int16 RMS: bunun altı çırpma sayılmaz (gerçek çırpmalar 1800-5300 ölçüldü; yumuşak çırpma ≈1800)
 FLOOR_MULT = 6.0                 # ve oda gürültü tabanının bu kadar katı
 MERGE_S = 0.07                   # çırpmanın içindeki kısa düşüşler (yankı/çınlama) aynı çırpmadır
 MAX_CLAP_S = 0.25                # daha uzun yüksek ses = konuşma/müzik/kapı
 GAP_MIN, GAP_MAX = 0.15, 1.0     # iki çırpma başlangıcı arası
 QUIET_AFTER_S = 0.6              # ikinciden sonra yeni çırpma gelmemeli
+AFTER_CLOSE_S = 15.0              # JARVIS kapanınca: kapanış sesi/yankısı çırpma sanılmasın
+SIMILAR = 4.0                    # iki çırpmanın şiddeti en çok bu kat farklı olabilir (rastgele iki vuruntu genelde farklıdır)
 COOLDOWN_S = 25.0                # açılış sürerken ikinci kez açma; JARVIS kapatılınca yeniden çırpılabilsin
 TEK_KOPYA = "Local\\JARVIS_Temiz_Tek_Kopya"
 UYANDIRICI = "Local\\JARVIS_Uyandirici"
@@ -45,6 +47,9 @@ class ClapDetector:
         self.floor_hist: deque[float] = deque(maxlen=150)     # ≈3 sn
         self.prev = 0.0
         self.run_start: float | None = None
+        self.run_peak = 0.0
+        self.peaks: list[float] = []         # starts ile paralel: çırpma tepe düzeyleri
+        self.last_peaks: tuple[float, float] = (0.0, 0.0)
         self.last_loud = 0.0
         self.starts: list[float] = []        # kabul edilen çırpma başlangıçları
         self.pending: float | None = None    # ikinci çırpma tamamlandı; sessizlik doğrulaması bekleniyor
@@ -67,32 +72,40 @@ class ClapDetector:
         if self.pending is not None and t - self.pending >= QUIET_AFTER_S:
             self.pending = None
             self.starts.clear()
+            self.peaks.clear()
             fired = True
         if loud:
             if self.run_start is None:
                 if t >= self.lock_until and prev < thr:                # önceki kare sessizdi (yeni yükseliş)
-                    self.run_start = t
+                    self.run_start, self.run_peak = t, rms
             elif t - self.run_start > MAX_CLAP_S:                       # çok uzun: çırpma değil
                 self.run_start = None
                 self.starts.clear()
+                self.peaks.clear()
                 self.pending = None
                 self.lock_until = t + 0.5
+            self.run_peak = max(self.run_peak, rms)
             self.last_loud = t
         elif self.run_start is not None and t - self.last_loud > MERGE_S:
             start, self.run_start = self.run_start, None
-            self._clap(start)
+            self._clap(start, self.run_peak)
         return fired
 
-    def _clap(self, t0: float) -> None:
+    def _clap(self, t0: float, peak: float = 0.0) -> None:
         if self.pending is not None:                                  # üçüncü vuruş: çift çırpma değil (alkış/klavye)
             self.pending = None
-            self.starts = []
+            self.starts, self.peaks = [], []
             return
-        self.starts = [s for s in self.starts if t0 - s <= GAP_MAX]
+        keep = [i for i, s in enumerate(self.starts) if t0 - s <= GAP_MAX]
+        self.starts = [self.starts[i] for i in keep]
+        self.peaks = [self.peaks[i] for i in keep]
         if self.starts and GAP_MIN <= t0 - self.starts[-1] <= GAP_MAX:
-            self.pending = t0
-        else:
-            self.starts = [t0]
+            lo, hi = sorted((self.peaks[-1], peak))
+            if hi <= lo * SIMILAR:                                    # benzer şiddet: gerçek çift çırpma
+                self.pending = t0
+                self.last_peaks = (self.peaks[-1], peak)
+                return
+        self.starts, self.peaks = [t0], [peak]
 
 
 def jarvis_acik() -> bool:
@@ -150,14 +163,22 @@ def calistir(ac=jarvis_ac, acik_fn=jarvis_acik, durdur=lambda: False) -> None:
     det = ClapDetector()
     stream = None
     soguma = 0.0
+    kapali_beri = None
     try:
         while not durdur():
             if acik_fn():                         # JARVIS açık: mikrofonu bırak
+                kapali_beri = None
                 if stream is not None:
                     stream.close()
                     stream = None
                     det = ClapDetector()
                 time.sleep(1.5)
+                continue
+            if kapali_beri is None:
+                kapali_beri = time.monotonic()
+            if time.monotonic() - kapali_beri < AFTER_CLOSE_S:      # kapanış sesi/yankısı geçsin (mikrofon açık, sonuç yok sayılır)
+                det = ClapDetector()
+                time.sleep(0.5)
                 continue
             if stream is None:
                 try:
@@ -182,6 +203,7 @@ def calistir(ac=jarvis_ac, acik_fn=jarvis_acik, durdur=lambda: False) -> None:
             now = time.monotonic()
             if det.feed(rms, now) and now >= soguma:
                 soguma = now + COOLDOWN_S
+                log.info("cirpma duzeyleri: %d / %d (taban %d)", det.last_peaks[0], det.last_peaks[1], det.floor())
                 bip()
                 ac()
     finally:
