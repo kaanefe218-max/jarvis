@@ -27,7 +27,7 @@ MIN_ABS = 4000                   # int16 RMS: bunun altı çırpma sayılmaz
 FLOOR_MULT = 5.0                 # ve oda gürültü tabanının bu kadar katı
 MAX_CLAP_S = 0.130               # daha uzun yüksek ses = konuşma/müzik/kapı
 GAP_MIN, GAP_MAX = 0.25, 1.0     # iki çırpma başlangıcı arası
-QUIET_AFTER_S = 0.6              # ikinciden sonra yeni çırpma gelmemeli
+QUIET_AFTER_S = 0.4              # ikinciden sonra yeni çırpma gelmemeli
 COOLDOWN_S = 60.0
 TEK_KOPYA = "Local\\JARVIS_Temiz_Tek_Kopya"
 UYANDIRICI = "Local\\JARVIS_Uyandirici"
