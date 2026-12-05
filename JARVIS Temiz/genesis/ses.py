@@ -9,6 +9,9 @@ DECLARATIONS = [
      "description": "'ana sayfaya/ana ekrana dön', 'büyüt', 'tam ekran ol' → hedef=ana; 'mini moda geç', 'küçül' → hedef=mini.",
      "parameters": {"type": "OBJECT", "properties": {"hedef": {"type": "STRING", "enum": ["ana", "mini"]}},
                     "required": ["hedef"]}},
+    {"name": "jarvis_kapat",
+     "description": "Kullanıcı AÇIKÇA 'JARVIS kapan', 'kendini kapat', 'programı kapat' derse çağır (mini ekranda da). Sohbette/selamda/belirsizde ASLA.",
+     "parameters": {"type": "OBJECT", "properties": {}}},
 ]
 
 
@@ -35,4 +38,15 @@ def ekran_gecis(hedef: str = "ana", **_) -> str:
     return "Ana ekrana döndüm. Kullanıcıya kısaca söyle."
 
 
-HANDLERS = {"uyku_modu": uyku_modu, "ekran_gecis": ekran_gecis}
+def jarvis_kapat(**_) -> str:
+    """Programı kapatır (mini ekranda da). Veda cümlesi çalsın diye kapanış ~3 sn gecikmeli; ana iş parçacığı kuyruğundan geçer."""
+    import threading
+    from . import kopru
+    c = kopru.ACTIVE
+    if c is None or not c.active:
+        return "Kapatma komutu yalnız yeni ana ekranda var; şu an kullanılamıyor."
+    threading.Timer(3.0, lambda: c.app.events.put(("genesis", {"action": "kapat"}))).start()
+    return "Kapanıyorum. Kullanıcıya çok kısa veda et (tek cümle), sonra sus."
+
+
+HANDLERS = {"uyku_modu": uyku_modu, "ekran_gecis": ekran_gecis, "jarvis_kapat": jarvis_kapat}

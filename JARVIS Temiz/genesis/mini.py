@@ -19,8 +19,8 @@ KEY = "#010203"            # saydam renk anahtarı (bu renk pencerede görünmez
 SIZE = 190
 N = 240
 COLORS = {"hata": (255, 64, 95), "basari": (48, 255, 165), "uyku": (0, 70, 140)}
-BLUE, NEON, ICE = (95,228,255), (184,244,255), (240,255,255)   # buz mavisi neon çekirdek
-RING = (153,255,255)                                                       # arayüz rengi #99FFFF
+BLUE, NEON, ICE = (10,140,255), (25,216,255), (158,243,255)   # film JARVIS'i: elektrik mavisi neon
+RING = (40,222,255)                                                        # neon camgöbeği halka
 
 
 def _hex(c) -> str:

@@ -32,6 +32,13 @@ const glc = $('#gl'), rc = $('#ring'), ctx2 = rc.getContext('2d');
 let core = null;
 try { core = new Core(glc, COUNTS.yuksek); }
 catch (e) { document.body.classList.add('nogl'); console.error(e); }
+// WebGL bağlamı kaybolursa (GPU sürücüsü sıfırlaması, ekran/güç değişimi) çekirdek kaybolmasın: kaybı kaydet, geri gelince yeniden kur
+const glog = m => { try { api({action:'gpu', metin: m}); } catch (_) {} };
+glc.addEventListener('webglcontextlost', e => { e.preventDefault(); glog('baglam KAYBOLDU'); });
+glc.addEventListener('webglcontextrestored', () => {
+  try { core = new Core(glc, COUNTS[S.quality] || COUNTS.yuksek); glog('baglam geri geldi, cekirdek yeniden kuruldu'); loop.kick(); }
+  catch (e) { document.body.classList.add('nogl'); glog('baglam yeniden kurulamadi: ' + e); }
+});
 setTimeout(() => {                                     // tanı kaydı: hangi grafik birimi (yazılım çizimi mi?)
   let info = 'webgl yok';
   if (core) { const gl = core.gl, ext = gl.getExtension('WEBGL_debug_renderer_info');
@@ -130,6 +137,7 @@ function flashError(){ S.errFlashUntil = performance.now()/1000 + 1.2; }
 
 // ------------------------------------------------------------------ uyku / kapanış / beyin
 function sleep(on){
+  glog(on ? 'uyku basladi' : 'uyandi');
   S.sleeping = on;
   if (on) { S.dissolveTarget = 1; document.body.classList.add('uyku'); }
   else {
@@ -239,7 +247,7 @@ function watchQuality(dt){
   S.frameTimes = [];
   if (avg > 0.024) {
     const next = S.quality === 'yuksek' ? 'orta' : 'dusuk';
-    if (next !== S.quality) { S.quality = next; core.setCount(COUNTS[next]); }
+    if (next !== S.quality) { S.quality = next; core.setCount(COUNTS[next]); glog('kalite dustu: ' + next + ' (ort kare ' + Math.round(avg*1000) + ' ms)'); }
     if (next === 'dusuk') S.degraded = true;
   }
 }
@@ -267,12 +275,12 @@ function drawRing(t, g, dt, moving){
   // neon hale: çekirdeğin arkasında yumuşak buz mavisi ışıma (çizgi/bant değil, parçacık büyümez)
   const ga = (S.sleeping ? 0.05 : 0.16) * draw, gr = R*1.3*DPR;
   const hg = c.createRadialGradient(cx, cy, R*0.1*DPR, cx, cy, gr);
-  hg.addColorStop(0, 'rgba(110,228,255,0)'); hg.addColorStop(0.58, `rgba(110,228,255,${ga*0.25})`); hg.addColorStop(0.76, `rgba(150,240,255,${ga})`); hg.addColorStop(1, 'rgba(110,228,255,0)');
+  hg.addColorStop(0, 'rgba(30,190,255,0)'); hg.addColorStop(0.58, `rgba(30,190,255,${ga*0.25})`); hg.addColorStop(0.76, `rgba(60,215,255,${ga})`); hg.addColorStop(1, 'rgba(30,190,255,0)');
   c.shadowBlur = 0; c.fillStyle = hg; c.beginPath(); c.arc(cx, cy, gr, 0, Math.PI*2); c.fill();
 
   const ok = t < S.successUntil ? Math.max(0, Math.min(1, ((t - S.successT0) - 0.38)/0.25)) * (t > S.successUntil - 0.45 ? (S.successUntil - t)/0.45 : 1) : 0;
   const err = Math.max(S.w.hata, 0);
-  const base = mix([153,255,255], ok > 0 ? [48,255,165] : [255,64,95], ok > 0 ? ok : err);
+  const base = mix([40,222,255], ok > 0 ? [48,255,165] : [255,64,95], ok > 0 ? ok : err);
   c.lineCap = 'round';
   c.shadowBlur = 9*DPR; c.shadowColor = `rgba(${base[0]},${base[1]},${base[2]},0.75)`;
   c.strokeStyle = `rgba(${base[0]},${base[1]},${base[2]},${S.sleeping ? 0.75 : 0.92})`;

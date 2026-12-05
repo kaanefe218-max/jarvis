@@ -389,6 +389,30 @@ class Denetleyici(unittest.TestCase):
         self.pump()
         self.assertEqual(calls[-2:], [("neural_kapat",), ("ana",)])
 
+    def test_sesle_kapat_gecikmeli_kapatir(self):
+        """'JARVIS kapan' (mini ekranda da): arac veda icin ~3 sn sonra kapat eylemini kuyruga koyar; kapanis app.quit'e gider."""
+        self.c = kopru.Controller(self.app)
+        self.c.prepare()
+        self.c.start()
+        self.pump()
+        kopru.ACTIVE = self.c
+        quits = []
+        self.app.quit = lambda: quits.append(1)
+        from genesis import ses
+        self.assertIn("jarvis_kapat", ses.HANDLERS)
+        self.assertIn("jarvis_kapat", [d["name"] for d in ses.DECLARATIONS])
+        import threading
+        timers = []
+        orig = threading.Timer
+        threading.Timer = lambda t, fn: (timers.append(t), type("T", (), {"start": lambda self_: fn()})())[1]
+        try:
+            self.assertIn("Kapan", ses.jarvis_kapat())
+        finally:
+            threading.Timer = orig
+        self.assertEqual(timers, [3.0])
+        self.pump()
+        self.assertEqual(quits, [1])
+
     def test_sesle_uyku_cevap_bitince_susar(self):
         self.c = kopru.Controller(self.app)
         self.c.prepare()
