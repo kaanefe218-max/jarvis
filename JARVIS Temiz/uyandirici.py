@@ -6,7 +6,7 @@
 * JARVIS açıkken bu süreç mikrofonu BIRAKIR (yankı engelleme/söz kesme ses altyapısıyla çakışmasın): JARVIS'in tek-kopya kilidi
   görünürse akış kapanır, kilit gidince yeniden açılır. JARVIS çökerse (baslat.py yeniden başlatır) karışmaz.
 * Çift çırpma kuralı: iki KISA (≤130 ms) ani yükseliş, aralarında 0,25-1,0 sn, hemen ardından ≥0,6 sn çırpma yok (art arda
-  vuruntu/alkış/klavye sayılmaz), ses düzeyi hem mutlak eşiği hem oda gürültü tabanının katını aşar. Açılıştan sonra 60 sn soğuma.
+  vuruntu/alkış/klavye sayılmaz), ses düzeyi hem mutlak eşiği hem oda gürültü tabanının katını aşar. Açılış sürerken (≈25 sn) yeni çırpma yok sayılır; duyulunca kısa bir bip çalar ("duydum").
 * Kurulum: `kur_uyandirici.ps1` (oturum açınca başlar, yönetici gerekmez); kaldırma `-Kaldir`. Kayıt: `%APPDATA%\\JARVIS Temiz\\uyandirici.log`.
 """
 from __future__ import annotations
@@ -29,7 +29,7 @@ MERGE_S = 0.07                   # çırpmanın içindeki kısa düşüşler (ya
 MAX_CLAP_S = 0.25                # daha uzun yüksek ses = konuşma/müzik/kapı
 GAP_MIN, GAP_MAX = 0.15, 1.0     # iki çırpma başlangıcı arası
 QUIET_AFTER_S = 0.6              # ikinciden sonra yeni çırpma gelmemeli
-COOLDOWN_S = 60.0
+COOLDOWN_S = 25.0                # açılış sürerken ikinci kez açma; JARVIS kapatılınca yeniden çırpılabilsin
 TEK_KOPYA = "Local\\JARVIS_Temiz_Tek_Kopya"
 UYANDIRICI = "Local\\JARVIS_Uyandirici"
 log = logging.getLogger("jarvis.uyandirici")
@@ -122,6 +122,16 @@ def _kendi_kilit() -> bool:
     return True
 
 
+def bip() -> None:
+    """Çift çırpma duyuldu geri bildirimi (JARVIS'in açılması ≈10 sn sürer; kullanıcı duyulduğunu bilsin)."""
+    try:
+        import threading
+        import winsound
+        threading.Thread(target=lambda: (winsound.Beep(988, 70), winsound.Beep(1319, 110)), daemon=True).start()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def jarvis_ac() -> None:
     """Koruyucu başlatıcıyı doğrudan açar (JARVIS.bat'ın son satırının aynısı; bat konsolsuz/ayrık süreçte hiçbir şey başlatmıyordu)."""
     py = ROOT.parent / "JARVIS V3 gelistirme" / "sistem" / ".venv" / "Scripts" / "pythonw.exe"
@@ -147,7 +157,7 @@ def calistir(ac=jarvis_ac, acik_fn=jarvis_acik, durdur=lambda: False) -> None:
                     stream.close()
                     stream = None
                     det = ClapDetector()
-                time.sleep(3.0)
+                time.sleep(1.5)
                 continue
             if stream is None:
                 try:
@@ -172,6 +182,7 @@ def calistir(ac=jarvis_ac, acik_fn=jarvis_acik, durdur=lambda: False) -> None:
             now = time.monotonic()
             if det.feed(rms, now) and now >= soguma:
                 soguma = now + COOLDOWN_S
+                bip()
                 ac()
     finally:
         try:
