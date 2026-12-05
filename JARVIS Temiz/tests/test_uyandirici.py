@@ -82,5 +82,201 @@ class Kurulum(unittest.TestCase):
             self.assertNotIn(yasak, src, "uyandirici ses/ag kullanmamali: " + yasak)
 
 
+import numpy as np
+
+
+def _cirpma(rng, siddet=8000):
+    """Sentetik el cirpmasi: keskin baslayan, ~8 ms sonen genis bantli gurultu."""
+    n = 960
+    return (rng.normal(0, siddet, n) * np.exp(-np.arange(n) / 130.0)).astype(np.float32)
+
+
+def _tus(rng, siddet=8000):
+    """Sentetik laptop tusu: kasadan gelen alcak frekansli 'tok' ses (dar bant, yavas sonme)."""
+    n = 960
+    t = np.arange(n) / 16000.0
+    return (siddet * np.sin(2 * np.pi * 280 * t) * np.exp(-np.arange(n) / 500.0) + rng.normal(0, 80, n)).astype(np.float32)
+
+
+def _akis(olaylar, rng, sure=4.0):
+    """olaylar: [(baslangic_sn, ornekler)] -> 20 ms'lik (rms, t, kare) dizisi."""
+    x = rng.normal(0, 100, int(sure * 16000)).astype(np.float32)
+    for b, w in olaylar:
+        i = int(b * 16000)
+        x[i:i + len(w)] += w
+    x = np.clip(x, -32767, 32767).astype(np.int16)
+    for k in range(0, len(x) - 319, 320):
+        f = x[k:k + 320]
+        yield float(np.sqrt(np.mean(f.astype(np.float32) ** 2))), k / 16000.0, f
+
+
+def _ogret(rng):
+    """Kalibrasyon araci gibi: vuruslar gercek akistan (oda gurultusuyle) gecirilip ozellikleri toplanir."""
+    def topla(uret, siddetler):
+        out = []
+        d = u.ClapDetector(None, on_vurus=lambda oz, k: out.append(oz))
+        for k in range(100):
+            d.feed(100.0, -2.0 + k * 0.02)
+        olaylar = [(0.5 + i * 1.3, uret(rng, s)) for i, s in enumerate(siddetler)]
+        for r, t, f in _akis(olaylar, rng, sure=0.5 + 1.3 * len(siddetler) + 1):
+            d.feed(r, t, f)
+        return out
+    cir = topla(_cirpma, (4000, 6000, 8000, 10000, 12000, 7000, 9000, 5000))
+    tus = topla(_tus, (3000, 5000, 8000, 11000))
+    return cir, tus
+
+
+class BicimeGoreCirpma(unittest.TestCase):
+    def test_ozellik_cirpma_ile_tusu_ayirir(self):
+        rng = np.random.default_rng(3)
+        c = u.ozellik(_cirpma(rng).astype(np.int16))
+        t = u.ozellik(_tus(rng).astype(np.int16))
+        self.assertGreater(c["yuksek"], t["yuksek"] + 0.3)
+        self.assertGreater(c["duzluk"], t["duzluk"])
+
+    def test_kalibrasyon_ayirt_edemezse_kaydetmez(self):
+        rng = np.random.default_rng(4)
+        cir, _ = _ogret(rng)
+        kal, bilgi = u.Kalibrasyon.ogren(cir, cir[:3])
+        self.assertIsNone(kal)
+        self.assertIn("ayirt edilemedi", bilgi)
+        self.assertIsNone(u.Kalibrasyon.ogren(cir[:3], [])[0])
+
+    def test_kalibre_dedektor_tus_cift_vurusunda_acmaz_cirpmada_acar(self):
+        rng = np.random.default_rng(5)
+        cir, tus = _ogret(rng)
+        kal, _ = u.Kalibrasyon.ogren(cir, tus)
+        self.assertIsNotNone(kal)
+        def say(olaylar):
+            d = u.ClapDetector(kal)
+            for k in range(100):
+                d.feed(100.0, -2.0 + k * 0.02)
+            return sum(d.feed(r, t, f) for r, t, f in _akis(olaylar, rng))
+        self.assertEqual(say([(1.0, _cirpma(rng, 8000)), (1.5, _cirpma(rng, 8000))]), 1)
+        self.assertEqual(say([(1.0, _tus(rng, 8000)), (1.5, _tus(rng, 8000))]), 0)
+        self.assertEqual(say([(1.0, _cirpma(rng, 8000)), (1.3, _tus(rng, 8000)), (1.6, _cirpma(rng, 8000))]), 0)
+
+    def test_kalibrasyon_dosyasi_yaz_oku(self):
+        import tempfile
+        from pathlib import Path
+        rng = np.random.default_rng(6)
+        cir, tus = _ogret(rng)
+        kal, bilgi = u.Kalibrasyon.ogren(cir, tus)
+        with tempfile.TemporaryDirectory() as d:
+            yol = Path(d) / "k.json"
+            kal.kaydet(yol, bilgi)
+            k2 = u.Kalibrasyon.yukle(yol)
+            self.assertEqual(k2.sinir, kal.sinir)
+            yol.write_text("bozuk", encoding="utf-8")
+            self.assertIsNone(u.Kalibrasyon.yukle(yol))
+
+
+class HeyJarvisKelime(unittest.TestCase):
+    def test_gurultu_ve_tiklar_acmaz(self):
+        import uyandirma_kelime as uk
+        if not uk.hazir():
+            self.skipTest("hey_jarvis modelleri yok")
+        rng = np.random.default_rng(7)
+        x = rng.normal(0, 60, 16000 * 10)
+        for b in rng.uniform(0, 10, 60):
+            i = int(b * 16000)
+            x[i:i + 200] += rng.normal(0, 6000, 200) * np.exp(-np.arange(200) / 30)
+        x = np.clip(x, -32767, 32767).astype(np.int16)
+        det = uk.HeyJarvis()
+        self.assertFalse(any(det.feed(x[i:i + 320]) for i in range(0, len(x), 320)))
+
+
+class KisiselJarvisSablonu(unittest.TestCase):
+    def _blok(self, rng, merkez, gurultu=0.15):
+        import uyandirma_kelime as uk
+        return merkez + rng.normal(0, gurultu, (uk.K, 96))
+
+    def test_benzer_soyleyisler_ogrenilir_farkli_ses_acmaz(self):
+        import uyandirma_kelime as uk
+        rng = np.random.default_rng(8)
+        m = rng.normal(0, 1, (uk.K, 96))
+        poz = [self._blok(rng, m) for _ in range(8)]
+        neg = [rng.normal(0, 1, (uk.K, 96)) for _ in range(200)]
+        sab, bilgi = uk.Sablon.ogren(poz, neg)
+        self.assertIsNotNone(sab, bilgi)
+        self.assertGreaterEqual(sab.puan(self._blok(rng, m)), sab.esik)
+        self.assertFalse(any(sab.puan(b) >= sab.esik for b in neg))
+
+    def test_ayrilmazsa_kaydetmez(self):
+        import uyandirma_kelime as uk
+        rng = np.random.default_rng(9)
+        m = rng.normal(0, 1, (uk.K, 96))
+        poz = [self._blok(rng, m) for _ in range(8)]
+        self.assertIsNone(uk.Sablon.ogren(poz, [self._blok(rng, m, 0.05)])[0])
+        self.assertIsNone(uk.Sablon.ogren(poz[:3] + [None] * 5, [])[0])
+
+    def test_kaydet_yukle(self):
+        import tempfile
+        from pathlib import Path
+        import uyandirma_kelime as uk
+        rng = np.random.default_rng(10)
+        m = rng.normal(0, 1, (uk.K, 96))
+        sab, bilgi = uk.Sablon.ogren([self._blok(rng, m) for _ in range(6)], [rng.normal(0, 1, (uk.K, 96)) for _ in range(20)])
+        with tempfile.TemporaryDirectory() as d:
+            yol = Path(d) / "s.json"
+            sab.kaydet(yol, bilgi)
+            s2 = uk.Sablon.yukle(yol)
+            self.assertAlmostEqual(s2.esik, sab.esik, places=5)
+            b = self._blok(rng, m)
+            self.assertAlmostEqual(s2.puan(b), sab.puan(b), places=3)
+            yol.write_text("{}", encoding="utf-8")
+            self.assertIsNone(uk.Sablon.yukle(yol))
+
+    def test_blok_sozun_sonuna_hizalanir(self):
+        import uyandirma_kelime as uk
+        kayit = [(np.full(96, float(i)), 100.0) for i in range(30)]
+        for i in range(10, 16):
+            kayit[i] = (kayit[i][0], 3000.0)
+        b = uk.blok_cikar(kayit)
+        self.assertEqual(b[-1][0], 15 + uk.SON_PAY)
+        self.assertIsNone(uk.blok_cikar([(np.zeros(96), 100.0)] * 30))
+
+
+class KisiselHeyEsigi(unittest.TestCase):
+    def test_gercek_puanlarla_esik_ogrenilir(self):
+        import uyandirma_kelime as uk
+        esik, bilgi = uk.hey_esik_ogren([0.57, 0.35, 0.68, 0.61, 0.52], 0.12)
+        self.assertIsNotNone(esik, bilgi)
+        self.assertLess(esik, 0.52)                       # zayif deneme (0,35) atlanir, digerleri tutar
+        self.assertGreater(esik, 0.22)
+
+    def test_konusmadan_ayrilmazsa_kaydetmez(self):
+        import uyandirma_kelime as uk
+        self.assertIsNone(uk.hey_esik_ogren([0.4, 0.42, 0.38, 0.45], 0.40)[0])
+        self.assertIsNone(uk.hey_esik_ogren([0.9, 0.9], 0.0)[0])
+
+    def test_hey_kaydet_yukle_ve_dedektor_esigi(self):
+        import tempfile
+        from pathlib import Path
+        import uyandirma_kelime as uk
+        with tempfile.TemporaryDirectory() as d:
+            yol = Path(d) / "h.json"
+            uk.hey_kaydet(0.42, "deneme", yol)
+            self.assertEqual(uk.hey_yukle(yol), (0.42, 1))
+            yol.write_text('{"esik": 5}', encoding="utf-8")
+            self.assertIsNone(uk.hey_yukle(yol))
+
+
+class AykiriCirpmaDayanikliligi(unittest.TestCase):
+    def test_cirpma_adimindaki_aykiri_vurus_klavyeyi_iceri_almaz(self):
+        """Gercek olcumdeki durum: 36 tutarli cirpma + 2 aykiri (yanki/tik); klavyenin biri aykiriya yakin."""
+        rng = np.random.default_rng(11)
+        def oz(alcak, orta, merkez):
+            return {"alcak": alcak, "orta": orta, "yuksek": 1 - alcak - orta, "merkez": merkez, "duzluk": 0.15,
+                    "keskinlik": 2.2, "sonme_ms": 5.0}
+        cir = [oz(rng.uniform(0, 0.18), rng.uniform(0.64, 0.96), rng.uniform(860, 2650)) for _ in range(36)]
+        cir += [oz(0.47, 0.49, 900.0), oz(0.45, 0.50, 880.0)]
+        tus = [oz(rng.uniform(0.82, 1.0), rng.uniform(0, 0.17), rng.uniform(138, 520)) for _ in range(48)] + [oz(0.48, 0.52, 744.0)]
+        kal, bilgi = u.Kalibrasyon.ogren(cir, tus)
+        self.assertIsNotNone(kal, bilgi)
+        self.assertFalse(any(kal.uyar(t) for t in tus))
+        self.assertGreaterEqual(sum(kal.uyar(c) for c in cir), 34)
+
+
 if __name__ == "__main__":
     unittest.main()
