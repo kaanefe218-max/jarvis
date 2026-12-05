@@ -23,10 +23,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 RATE = 16000
 FRAME = 320                      # 20 ms
-MIN_ABS = 4000                   # int16 RMS: bunun altı çırpma sayılmaz
-FLOOR_MULT = 5.0                 # ve oda gürültü tabanının bu kadar katı
-MAX_CLAP_S = 0.130               # daha uzun yüksek ses = konuşma/müzik/kapı
-GAP_MIN, GAP_MAX = 0.25, 1.0     # iki çırpma başlangıcı arası
+MIN_ABS = 900                    # int16 RMS: bunun altı çırpma sayılmaz (gerçek çırpmalar 1800-5300 ölçüldü; yumuşak çırpma ≈1800)
+FLOOR_MULT = 6.0                 # ve oda gürültü tabanının bu kadar katı
+MERGE_S = 0.07                   # çırpmanın içindeki kısa düşüşler (yankı/çınlama) aynı çırpmadır
+MAX_CLAP_S = 0.25                # daha uzun yüksek ses = konuşma/müzik/kapı
+GAP_MIN, GAP_MAX = 0.15, 1.0     # iki çırpma başlangıcı arası
 QUIET_AFTER_S = 0.6              # ikinciden sonra yeni çırpma gelmemeli
 COOLDOWN_S = 60.0
 TEK_KOPYA = "Local\\JARVIS_Temiz_Tek_Kopya"
@@ -35,15 +36,19 @@ log = logging.getLogger("jarvis.uyandirici")
 
 
 class ClapDetector:
-    """Karelerin RMS değerinden çift çırpmayı bulur (saf mantık; ses cihazı yok). feed() True dönünce çift çırpma yakalanmıştır."""
+    """Karelerin RMS değerinden çift çırpmayı bulur (saf mantık; ses cihazı yok). feed() True dönünce çift çırpma yakalanmıştır.
+
+    Çırpma = gürültü tabanından keskin yükselen (önceki kare eşiğin altında) ve ≤MAX_CLAP_S süren yüksek koşu; koşu içindeki
+    ≤MERGE_S'lik düşüşler birleştirilir (çınlama). Süre uzarsa konuşma/müzik sayılır ve atılır."""
 
     def __init__(self) -> None:
         self.floor_hist: deque[float] = deque(maxlen=150)     # ≈3 sn
-        self.in_clap = False
-        self.clap_start = 0.0
+        self.prev = 0.0
+        self.run_start: float | None = None
+        self.last_loud = 0.0
         self.starts: list[float] = []        # kabul edilen çırpma başlangıçları
         self.pending: float | None = None    # ikinci çırpma tamamlandı; sessizlik doğrulaması bekleniyor
-        self.refractory_until = 0.0
+        self.lock_until = 0.0
 
     def floor(self) -> float:
         if not self.floor_hist:
@@ -54,26 +59,29 @@ class ClapDetector:
     def feed(self, rms: float, t: float) -> bool:
         thr = max(MIN_ABS, self.floor() * FLOOR_MULT)
         loud = rms >= thr
-        if not loud and not self.in_clap:
-            self.floor_hist.append(rms)          # tabanı yalnız sessiz karelerle öğren
+        prev, self.prev = self.prev, rms
+        fl = self.floor()
+        if not loud and self.run_start is None and (not self.floor_hist or rms <= max(300.0, fl * 1.6)):
+            self.floor_hist.append(rms)          # tabanı yalnız gerçekten sessiz karelerle öğren (çırpma yankısı tabanı şişirmesin)
+        fired = False
         if self.pending is not None and t - self.pending >= QUIET_AFTER_S:
             self.pending = None
             self.starts.clear()
-            return True
-        if loud and not self.in_clap and t >= self.refractory_until:
-            self.in_clap, self.clap_start = True, t
-        elif self.in_clap:
-            if loud:
-                if t - self.clap_start > MAX_CLAP_S:                 # çok uzun: çırpma değil
-                    self.in_clap = False
-                    self.starts.clear()
-                    self.pending = None
-                    self.refractory_until = t + 0.5
-            else:
-                self.in_clap = False
-                self.refractory_until = t + 0.12
-                self._clap(self.clap_start)
-        return False
+            fired = True
+        if loud:
+            if self.run_start is None:
+                if t >= self.lock_until and prev < thr:                # önceki kare sessizdi (yeni yükseliş)
+                    self.run_start = t
+            elif t - self.run_start > MAX_CLAP_S:                       # çok uzun: çırpma değil
+                self.run_start = None
+                self.starts.clear()
+                self.pending = None
+                self.lock_until = t + 0.5
+            self.last_loud = t
+        elif self.run_start is not None and t - self.last_loud > MERGE_S:
+            start, self.run_start = self.run_start, None
+            self._clap(start)
+        return fired
 
     def _clap(self, t0: float) -> None:
         if self.pending is not None:                                  # üçüncü vuruş: çift çırpma değil (alkış/klavye)
