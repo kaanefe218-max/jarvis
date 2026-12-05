@@ -616,15 +616,10 @@ function animating(now) {
   return live || now < interactUntil || now < transUntil || (!S.animPaused && now < coreFlashUntil) || now < introUntil || ring.on > 0.01
     || (!S.animPaused && !document.hidden);         // çekirdek boşta da yavaşça nefes alır (düşük kare hızında)
 }
-function idleNow(now) {
-  const st = vis();
-  return !packets.length && !flashes.length && now >= interactUntil && now >= transUntil && now >= introUntil && now >= coreFlashUntil
-    && ring.on < 0.01 && !Object.values(st.agents).some((a) => ['active', 'retrying'].includes(a.status));
-}
 function frame(now) {
   raf = 0;
-  const cap = idleNow(now) ? 1000 / 24 : 1000 / (QUAL[S.quality] || QUAL.dusuk).fps;   // boşta 24 kare/sn yeter (yavaş nefes)
-  if (now - last < cap - 2) { want(); return; }
+  // Kare sınırı YOK: gömülü (SetParent) Edge'de yeniden çizilmeyen yenilemede tuval boş görünür = yanıp sönme
+  // (ölçüldü 2026-12-06, genesis/web/app.js frame() notu). Animasyon sürdükçe her yenilemede çizilir; boşta döngü durur.
   const dt = Math.min(0.1, (now - last) / 1000 || 0.016); last = now;
   if (!S.animPaused) animTime += dt;
   frames++; if (now - fpsT > 1000) { S.fps = Math.round(frames * 1000 / (now - fpsT)); frames = 0; fpsT = now; }

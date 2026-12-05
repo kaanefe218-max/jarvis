@@ -170,13 +170,16 @@ const loop = {
 
 function frame(nowMs){
   loop.raf = 0;
-  // boşta (bekleme, geçiş yok) 30 kare/sn yeter: GPU/CPU yarıya iner; konuşma/düşünme/geçişte 60
   const dd = S.state || {};
   const tx = S.view ? MINI.x : HX, ty = S.view ? MINI.y : HY, tr = S.view ? MINI.r : HR;
   const moving = Math.abs(CX - tx) + Math.abs(CY - ty) + Math.abs(R - tr) > 0.3;
   const calm = !moving && S.genDone && !S.closing && S.zoom === 0 && S.wakeT0 === null && (dd.cekirdek || 'bekleme') === 'bekleme'
     && S.w.bekleme > 0.995 && S.amp < 0.01 && !dd.halka && nowMs/1000 > S.successUntil;
-  if (calm && nowMs - loop.last < 30) { loop.kick(); return; }
+  // DİKKAT: boşta da HER yenilemede çiz (kare atlama/seyreltme YOK). Gömülü (SetParent) Edge'de tarayıcı bir yenilemede
+  // tuvali yeniden çizmezse Windows tuvalsiz eski görüntüyü gösteriyor = çekirdek ve çember yanıp söner. Ölçüm 2026-12-06
+  // (Intel UHD, 1920x1080 @125%): 30 kare/sn'de karelerin %35-68'inde çekirdek yok, 60'ta %1-2; ayrı (gömülmemiş) pencerede %0.
+  // Edge işlemci yükünde ölçülebilir fark çıkmadı. Ara karede ucuz sunma (makas temizleme), görünmez CSS animasyonu,
+  // WS_CLIPCHILDREN ve Edge bayrakları (direct-composition, gpu-compositing, angle=gl, vsync) denendi: hiçbiri çözmedi.
   const dt = Math.min(0.1, (nowMs - loop.last)/1000); loop.last = nowMs;
   if (moving) { const kk = 1 - Math.exp(-dt/0.16); CX += (tx - CX)*kk; CY += (ty - CY)*kk; R += (tr - R)*kk; }
   else { CX = tx; CY = ty; R = tr; }
@@ -233,7 +236,8 @@ function frame(nowMs){
   // uyku: parçacıklar bitince döngü durur (yalnız çember kalır, kaynak kullanımı ~0)
   const still = S.sleeping && S.dissolve >= 1 && S.zoom === S.zoomTarget;
   const closedDone = S.closing && S.dissolve >= 1 && (t - S.closeT0) > 2.8;
-  if (!still && !closedDone && !document.hidden) loop.kick();
+  if (still || closedDone || document.hidden) return;
+  loop.kick();
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { loop.last = performance.now(); loop.kick(); } });
 loop.kick();

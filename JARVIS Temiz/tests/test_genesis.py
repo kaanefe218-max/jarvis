@@ -629,5 +629,26 @@ class Butunluk(unittest.TestCase):
         self.assertNotIn("https://", html)
 
 
+class YanipSonmeKorumasi(unittest.TestCase):
+    """Gömülü (SetParent) Edge'de çizilmeyen yenilemede tuval boş görünür (ölçüldü 2026-12-06: 30 kare/sn'de karelerin
+    %35-68'inde çekirdek yoktu). Çizim döngüleri kare atlamamalı ve kare hızı seyreltmemeli."""
+
+    def _src(self, *parca):
+        with open(os.path.join(ROOT, *parca), encoding="utf-8") as f:
+            return f.read()
+
+    def test_ana_ekran_kare_atlamaz(self):
+        js = self._src("genesis", "web", "app.js")
+        govde = js[js.index("function frame(nowMs)"):js.index("document.addEventListener('visibilitychange'")]
+        self.assertNotIn("loop.last <", govde)
+        self.assertNotIn("setTimeout", govde)
+
+    def test_sistem_ekrani_kare_atlamaz(self):
+        js = self._src("neural", "web", "app.js")
+        govde = js[js.index("function frame(now)"):js.index("function update(now, dt)")]
+        self.assertNotIn("now - last <", govde)
+        self.assertNotIn("setTimeout", govde)
+
+
 if __name__ == "__main__":
     unittest.main()
