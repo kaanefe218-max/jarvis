@@ -75,6 +75,33 @@ def last_user_text(seconds: float = 12.0) -> str:
         return ""
 
 
+# Uzun/ağır üretim başlatan araçlar (dakikalar sürer, kota harcar). Canlı ölçüm (2026-12-06, tests/canli_vad_olcum.py):
+# "YouTube kanalım için" + 0,9 sn düşünme duraklaması → model cümlenin devamını beklemeden kanal_uret başlattı (#35/#36).
+URETIM = {"make_reels", "kanal_uret", "dizi_olustur", "dizi_bolum", "studio_make", "studio_restore", "make_shorts", "make_shorts_auto"}
+_URET_RX = re.compile(r"\b(uret|yap|hazirla|olustur|cek|kurgula|baslat|basla|render|montaj|cikar|devam)\w*")
+_EVET_RX = re.compile(r"\b(evet|olur|tamam|tamamdir|aynen|tabii|tabi|hadi|onayliyorum|kabul|sec|sen sec|fark etmez|farketmez|istiyorum|isterim)\b")
+_FIKIR_RX = re.compile(r"\b(fikir|fikri|fikirleri|oneri|oner|ne cekeyim|ne yapayim|ne dersin|sence)\w*")
+# yarım kalmış cümle: düşünme duraklamasında sunucu VAD'ı cümleyi bölünce son söz bu kelimelerle biter
+_YARIM = {"icin", "bir", "sey", "ve", "ama", "yani", "hmm", "ile", "gibi", "ya", "veya", "da", "de", "ki", "su", "bu", "o", "mesela", "hani"}
+
+
+def _uretim_gate(tool: str, text: str) -> str | None:
+    t = norm(text)
+    if not t:
+        return None                                  # döküm yok/gecikti: emin olunamıyor → engelleme
+    toks = t.split()
+    if toks[-1] in _YARIM:
+        return ("ARAÇ ÇALIŞTIRILMADI: kullanıcının cümlesi yarım ('" + text.strip()[-60:] + "'). Cümlenin devamını bekle; "
+                "araç çağırma, en fazla 'dinliyorum' de.")
+    if _EVET_RX.search(t) or _URET_RX.search(t):
+        if _FIKIR_RX.search(t) and not re.search(r"\b(uret|hazirla|olustur|kurgula|render)\w*", t):
+            return ("ARAÇ ÇALIŞTIRILMADI: kullanıcı fikir/öneri istiyor, üretim değil ('" + text.strip()[:60] + "'). "
+                    "Fikirleri sohbetle say; üretmemi ister misin diye en sonda kısaca sor.")
+        return None
+    return ("ARAÇ ÇALIŞTIRILMADI: kullanıcı açıkça üretim istemedi ('" + text.strip()[:60] + "'). Bu uzun bir üretim işi; "
+            "ne istediğini netleştir ya da 'hazırlayayım mı?' diye kısaca sor, onay gelince çağır.")
+
+
 def gate(tool: str, args: dict) -> str | None:
     """None: calistir. Metin: arac CALISTIRILMADI, modele donecek aciklama."""
     text = last_user_text()
@@ -83,4 +110,9 @@ def gate(tool: str, args: dict) -> str | None:
     if kind == "selam" and tool not in GREET_OK:
         return ("ARAÇ ÇALIŞTIRILMADI: kullanıcının son sözü yalnız selam/hal hatır ('" + text.strip()[:60] + "'). "
                 "Bir iş istenmedi; sıcak ve kısa sohbet et, araç çağırma.")
+    if tool in URETIM:
+        why = _uretim_gate(tool, text)
+        if why:
+            log.info("uretim kapisi: %s calistirilmadi (%s)", tool, why[:60])
+            return why
     return None

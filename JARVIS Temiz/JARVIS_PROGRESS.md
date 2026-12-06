@@ -232,3 +232,9 @@ Kalan: SDXL/ComfyUI/Wan (onaylı indirme), fonem tabanlı dudak senkronu, Kokoro
 - Düzeltilen 7 hata: beklemeli söz kesme (kendi yankısıyla cümle silinmesi), 1008 sonrası gereksiz model değişimi, "yarın" hatırlatıcısı, "yarın" hava tahmini,
   Neural sonucunun sesli söylenmesi, araştırmada DDG/Vikipedi engeli, "kendini analiz et" yönlendirmesi. Yeni: `gelistirme_raporu` ("Bugün ne yaptın?").
 - Ayrıntı ve önce/sonra: `JARVIS_GELISTIRME_RAPORU.md`. Gerçek sesle denenecekler: EVDE §8.
+
+## 2026-12-06 — Gece akıcılık (dal `gelistirme/gece-akicilik`)
+- Genesis çekirdeğinin yanıp sönmesi düzeltildi (f59eed5, boşta da her yenilemede çizim).
+- Cümle bölünmesi gerçek Gemini Live ile ölçüldü; VAD sessizliği 800 → 1200 ms (bölünme yarıya, +0,4 sn), `vad_silence_ms` ayarı.
+- Üretim kapısı: fikir istemi / yarım cümle üretim başlatmaz (#36). Araştırmada "ajan ekibi" sözü Neural'a gider (#34).
+- Ayrıntı: CLAUDE.md "Gece akıcılık", `JARVIS_GECE_AKICILIK_RAPORU.md`.

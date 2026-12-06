@@ -85,7 +85,8 @@ DEFAULTS = {"ui_theme": "genesis",  # "genesis" (Electric Blue OS: WebGL 40k par
             # Baglam penceresi (CORE REBUILD 2026-11-27, OLCULDU): sistem talimati + ~110 arac tanimi tek basina ~15 bin token.
             # Eski 16k esik, konusmayi her turda birkac yuz tokene budiyordu -> JARVIS 1 dk once soylenen bilgiyi ve kendi
             # cevabini unutuyordu (tests/canli_baglam_olcum.py: 16k'da 0/2, 40k'da hatirladi; ilk ses gecikmesi degismedi).
-            "context_trigger_tokens": 48000, "context_target_tokens": 32000}
+            "context_trigger_tokens": 48000, "context_target_tokens": 32000,
+            "vad_silence_ms": 1200}
 DUPLEX_GATE = 350   # bu seviyenin altindaki mikrofon sesi (yankinin kalintisi) konusurken gonderilmez
 
 SYSTEM_PROMPT = (
@@ -810,12 +811,18 @@ class Core:
                 kw["thinking_config"] = types.ThinkingConfig(thinking_budget=int(tb))
             except Exception:  # noqa: BLE001
                 pass
+        # Cumle sonu beklemesi: canli olcum (2026-12-06, tests/canli_vad_olcum.py, dusunme duraklamasi 0,9/1,4 sn, 16'sar deneme):
+        # 800 ms -> 8/16 cumle bolundu (gecikme 1,15 sn), 1200 -> 4/16 (yalniz 1,4 sn duraklamada; 1,6 sn), 1600 -> 0 (2,2 sn).
+        try:
+            silence_ms = max(500, min(2500, int(self.settings.get("vad_silence_ms", 1200))))
+        except (TypeError, ValueError):
+            silence_ms = 1200
         try:  # sesin basini kacirma, kisa duraklamada cumleyi kesme
             kw["realtime_input_config"] = types.RealtimeInputConfig(
                 automatic_activity_detection=types.AutomaticActivityDetection(
                     start_of_speech_sensitivity=types.StartSensitivity.START_SENSITIVITY_LOW,
                     end_of_speech_sensitivity=types.EndSensitivity.END_SENSITIVITY_LOW,
-                    prefix_padding_ms=300, silence_duration_ms=800))
+                    prefix_padding_ms=300, silence_duration_ms=silence_ms))
         except Exception:  # noqa: BLE001 - eski SDK
             pass
         kw["tools"] = [{"function_declarations": araclar.DECLARATIONS + kamera.DECLARATIONS + extra_tools}]

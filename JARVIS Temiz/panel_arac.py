@@ -74,10 +74,38 @@ def panel_open(module: str = "", action: str = "open", **_) -> str:
     return f"{module or 'Ana sayfa'} panelini açtım."
 
 
+_TEAM_RX = re.compile(r"\b(ajan|ekib|ekip|ekiple|derinlemesine)\w*")
+
+
+def _to_team(query: str) -> str | None:
+    """Bilinen sorun #34: 'ajan ekibinle araştır' isteğinde Gemini Live 5 denemenin 2'sinde research_start seçiyordu.
+    Kullanıcı ajan ekibini/derin araştırmayı istediyse iş burada Neural ajan motoruna devredilir (araç seçimine güvenilmez)."""
+    try:
+        import niyet
+        said = niyet.norm(niyet.last_user_text() + " " + query)
+    except Exception:  # noqa: BLE001
+        said = query.lower()
+    if not _TEAM_RX.search(said):
+        return None
+    try:
+        from neural import ses as nses
+        res = nses.neural_gorev(hedef=query)
+    except Exception:  # noqa: BLE001
+        log.exception("arastirma ajan ekibine devredilemedi; tek basina arastiriliyor")
+        return None
+    if res.startswith("Görev ekibe verildi"):
+        log.info("research_start ajan ekibine devredildi: %s", query[:80])
+        return res
+    return None
+
+
 def research_start(query: str = "", report: bool = False, **_) -> str:
     query = (query or "").strip()
     if len(query) < 3:
         return "Ne hakkında araştırayım? Konuyu söyle."
+    routed = _to_team(query)
+    if routed:
+        return routed
 
     import isdefteri
     jid = isdefteri.start("rapor" if report else "arastirma", query)
