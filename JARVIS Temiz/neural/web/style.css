@@ -1,10 +1,10 @@
-:root{--bg:#04080E;--panel:#09131E;--panel2:#0c1926;--line:#15283a;--active:#67DCFF;--idle:#5D7182;--done:#69C7A5;--err:#FF6879;--appr:#E7BA68;--text:#D9EBF5;--dim:#7d93a5}
+:root{--bg:#000000;--panel:rgba(4,26,31,.50);--panel2:rgba(4,26,31,.72);--line:rgba(153,255,255,.14);--active:#99FFFF;--idle:#5A9298;--done:#30FFA5;--err:#FF405F;--appr:#E7BA68;--text:#DDFFFF;--dim:rgba(221,255,255,.48);--blue:#3FD8E6}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.4 "Segoe UI",system-ui,sans-serif;overflow:hidden}
 button,select,input{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:3px;padding:5px 10px}
 button{cursor:pointer}button:hover{border-color:#2a5470;background:#10243a}
-button.primary{border-color:#2b6b86;color:#bfefff}button.danger{border-color:#7a2a35;color:#ffb3bd}button.danger:hover{background:#3a1219}
+button.primary{border-color:#2b6b86;color:#ddffff}button.danger{border-color:#7a2a35;color:#ffb3bd}button.danger:hover{background:#3a1219}
 button.on{border-color:var(--active);color:var(--active)}
 #app{display:grid;grid-template-rows:58px 1fr 292px;height:100vh}
 #top{display:flex;align-items:center;gap:22px;padding:0 18px;border-bottom:1px solid var(--line);background:linear-gradient(#060c14,#04080E)}
@@ -89,3 +89,48 @@ pre{white-space:pre-wrap;font:11.5px Consolas,monospace;color:#cfe3ee;margin:4px
 #detail .kv.tr{grid-template-columns:96px 1fr;margin:6px 0 8px}
 i.cd{font-style:normal;font-size:10.5px;padding:0 5px;border-radius:2px;margin-left:4px}
 i.cd.on{color:#0b1a14;background:var(--done)}i.cd.off{color:#fff;background:#7a2a35}i.cd.na{color:var(--dim);border:1px solid var(--line)}
+
+/* ================= Fluid Genesis / Electric Blue OS uyarlaması (ana ekranla aynı dil) ================= */
+html,body{font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,select,input{background:rgba(4,26,31,.55);border:1px solid rgba(153,255,255,.16);border-radius:999px;padding:5px 13px;color:var(--text);transition:background .2s,border-color .2s,color .2s}
+select{border-radius:8px}input{border-radius:10px}
+button:hover{background:rgba(63,216,230,.16);border-color:rgba(153,255,255,.42);color:#fff}
+button.primary{border-color:rgba(153,255,255,.5);color:#dff6ff}button.danger{border-color:rgba(255,64,95,.45);color:#ffb7c3}button.danger:hover{background:rgba(255,64,95,.14)}
+button.on{border-color:var(--active);color:var(--active)}
+#app{grid-template-rows:52px 1fr 250px;background:#000}
+body.panelsiz #app{grid-template-rows:52px 1fr 0}body.panelsiz #bottom{display:none}
+#top{border-bottom:0;background:linear-gradient(#000,rgba(0,0,0,0));gap:20px;padding:0 26px}
+.brand{min-width:200px}.brand b{font:500 13px "Segoe UI Variable Display","Segoe UI";letter-spacing:.42em;color:var(--text);opacity:.85}
+.brand small{letter-spacing:.18em;font-size:10px;color:var(--dim);margin-top:2px}
+.stat span{font-size:9.5px;letter-spacing:.16em;color:var(--dim)}.stat b{font:500 15px "Segoe UI Variable Display","Segoe UI";color:var(--text)}
+.badge{border-radius:999px;font:500 10px "Segoe UI";letter-spacing:.2em;padding:4px 10px}.badge.real{color:var(--done);border-color:rgba(48,255,165,.3)}
+#stage{background:#000}
+.lbl{text-shadow:0 0 8px #000,0 0 2px #000}
+.lbl.dept{font:500 11px "Segoe UI Variable Display","Segoe UI";letter-spacing:.32em;color:rgba(221,255,255,.82)}
+.lbl.dept.core{font-size:10px;letter-spacing:.42em;color:rgba(221,255,255,.6)}
+.lbl.ag{font:400 10.5px "Segoe UI";letter-spacing:.06em;color:rgba(221,255,255,.42);background:transparent}
+.lbl.ag.act{color:var(--active);text-shadow:0 0 8px rgba(153,255,255,.6)}.lbl.ag.sel{outline:0;color:#fff;border-bottom:1px solid var(--active)}
+.lbl:hover{background:transparent;color:#fff}
+#camctl{top:8px;left:24px;gap:5px;opacity:.55;transition:opacity .25s}#camctl:hover{opacity:1}
+#camctl button,#camctl select{background:rgba(4,26,31,.5);font-size:11px;padding:3px 10px}
+#legend{left:24px;color:var(--dim);font-size:10.5px;opacity:.7}#conn{right:24px;color:var(--dim)}
+#tip,#detail,.toast{background:rgba(4,26,31,.86);border:0;box-shadow:0 0 0 1px rgba(153,255,255,.16),0 18px 50px rgba(0,0,0,.6);border-radius:12px}
+#detail{top:14px;right:18px;padding:14px 16px;width:350px}#detail h3{font:500 15px "Segoe UI Variable Display","Segoe UI";letter-spacing:.04em}
+#detail .x{border:0;background:none}#detail .now{background:rgba(0,10,22,.6);border:0;border-left:2px solid var(--active);border-radius:8px}
+#detail .tk{padding:8px 0;border-bottom:1px solid var(--line)}#detail .tk .note{color:#e7f7ff;font-size:12px;margin:3px 0}
+.toast{border-left:2px solid var(--active)}
+#bottom{background:transparent;border-top:1px solid var(--line);gap:0}
+#bottom>section{background:rgba(2,10,22,.72);border-right:1px solid var(--line)}
+#cur-title{font:500 14px "Segoe UI Variable Display","Segoe UI"}#cur-mode{color:var(--active)}
+.chip{border-radius:999px;padding:2px 9px;border-color:rgba(153,255,255,.14)}
+.h{letter-spacing:.2em;font-size:9.5px}
+.appr{background:rgba(40,28,6,.5);border-color:rgba(231,186,104,.35);border-radius:10px}
+th{background:rgba(2,10,22,.95)}td,.hrow{border-bottom-color:rgba(153,255,255,.07)}
+.acard{border-color:rgba(153,255,255,.1);border-radius:10px}.acard:hover{border-color:rgba(153,255,255,.4)}
+#simbar,#replaybar{border-radius:12px}
+::-webkit-scrollbar-thumb{background:rgba(153,255,255,.18)}
+/* giriş: ana ekrandan çekirdeğin içinden geçilir; paneller sonra yumuşakça belirir */
+body.giris #top,body.giris #bottom,body.giris #camctl,body.giris #legend,body.giris #labels{animation:gIn 1.5s cubic-bezier(.2,.7,.2,1) both}
+body.giris #labels{animation-duration:1.2s}
+@keyframes gIn{0%,45%{opacity:0;transform:translateY(6px)}100%{opacity:1;transform:none}}
+body.cikis #top,body.cikis #bottom,body.cikis #labels,body.cikis #camctl{opacity:0;transition:opacity .35s}

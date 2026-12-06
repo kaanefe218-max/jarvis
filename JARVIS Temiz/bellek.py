@@ -480,8 +480,9 @@ _worker_started = False
 _busy = False
 
 
-def note(role: str, text: str) -> None:
-    """Core'dan cagrilir (cok hafif, asla hata vermez). role: 'user' | 'jarvis'."""
+def note(role: str, text: str, spoken: bool = True) -> None:
+    """Core'dan cagrilir (cok hafif, asla hata vermez). role: 'user' | 'jarvis'. spoken=False: yazili mesaj
+    (konusma kaydina girer ama onay icin 'duyulan soz' sayilmaz)."""
     global _last_activity
     try:
         if not text or role not in ("user", "jarvis"):
@@ -492,7 +493,8 @@ def note(role: str, text: str) -> None:
         _cur["text"] += text
         import onay
         if role == "user":
-            onay.user_spoke(text)
+            if spoken:
+                onay.user_spoke(text)
         else:
             onay.mark()
         _last_activity = time.time()

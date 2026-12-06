@@ -1155,11 +1155,15 @@ def _frames(renderer: Renderer, total: float):
         yield renderer.frame(f / FPS)
 
 
+LOUDNORM = "loudnorm=I=-16:TP=-1.5:LRA=11"     # Shorts/Reels icin onerilen -14...-16 LUFS (bilinen sorun #27: Gemini TTS ~-22 LUFS cikiyordu)
+
+
 def encode_ffmpeg(ffmpeg: str, renderer: Renderer, total: float, audio: Path, out: Path) -> None:
+    af = [] if os.environ.get("JARVIS_REELS_NO_LOUDNORM") == "1" else ["-af", LOUDNORM + ",aresample=48000"]
     cmd = [ffmpeg, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
            "-r", str(FPS), "-i", "-", "-i", str(audio), "-map", "0:v", "-map", "1:a",
            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
-           "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(out)]
+           *af, "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(out)]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE,
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     try:

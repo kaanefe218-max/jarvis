@@ -32,6 +32,7 @@ Durum: `[ ]` bekliyor · `[~]` sürüyor · `[x]` bitti · `[!]` engelli/onay be
 - Leon AI / OpenVoiceOS / Agent Zero / LangGraph: bu oturumda ayrıntılı incelenmedi (yalnız tasarım ilhamı; otonom görev motoru kendi küçük planlayıcısıyla yapıldı, bağımlılık eklenmedi).
 
 ## Fikirler (araştırma sonrası değerlendirilecek)
+- [x] OpenJarvis uyumluluk katmanı: mevcut araştırma, hafıza, zamanlama, ajan, kod asistani, ozet ve denetim modüllerini tek yetenek haritasında birleştir; ses/Gemini Live korunur (`openjarvis_entegrasyon.py`, panelde OpenJarvis)
 - Pipecat/OpenVoiceOS tarzı yerel VAD/turn-detection: Gemini Live'a dokunma kuralı nedeniyle yalnızca ölçüm amaçlı incelenir
 - Playwright ile tarayıcı otomasyonu: PC kontrolü zaten Chrome kısayolları kullanıyor; yeni ağır bağımlılık → şimdilik yok
 - LangGraph/Agent Zero: otonom görev motoru için mimari ilham (kendi küçük planlayıcımız; bağımlılık eklenmez)
@@ -73,3 +74,10 @@ Durum: `[ ]` bekliyor · `[~]` sürüyor · `[x]` bitti · `[!]` engelli/onay be
 - [ ] Gemini Live'ın kendiliğinden `make_reels` çağırması (1 kez görüldü): birkaç canlı denemeyle tekrar ölç; sürerse REELS_RULE'a "yalnız kullanıcı açıkça video isterse" şartı (ses talimatı → kullanıcı kararı)
 - [ ] Araştırmada konu uygunluğu denetimi (konu dışı kaynakları ayıklama) ve Wikipedia için anahtar kelime çıkarımı
 - [ ] Self-Evolution: çok dosyalı değişiklik/özellik ekleme için kod üretimi (şimdilik yalnız görev planı)
+
+## CORE REBUILD sonrası (2026-11-27)
+- [ ] Gerçek mikrofonla: selam → araç yok, "raporu aç ve özetle", masaüstü dosya oluştur/oku, rakip kanal, 10 dk konuşup ilk söylenen bilgiyi sorma (EVDE §7)
+- [ ] VAD cümle bölme (#35): gerçek mikrofonla ölç; gerekirse ses altyapısı kararıyla `silence_duration_ms`
+- [ ] "Sen karar ver" sonrası kendiliğinden üretim (#36): kullanıcı kararı
+- [ ] Araç tanımlarını kısaltma (≈12 bin token): ölçümlü, araç seçimi canlı testle doğrulanarak
+- [ ] Otonom araştırma: Neural motorla çalıştır, sonucu `isdefteri.finish` ile doğrula (ikinci motor kurma)

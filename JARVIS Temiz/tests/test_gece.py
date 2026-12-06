@@ -106,7 +106,7 @@ class SesTesti(unittest.TestCase):
         r2 = ses_testi.analyze(far24, mic2, 260, onset)
         ok, why = ses_testi.decide(r1, r2)
         self.assertTrue(ok, (r1, r2, why))
-        self.assertLess(r2["kesme_gecikmesi_ms"], 800)
+        self.assertLess(r2["kesme_gecikmesi_ms"], 1000)   # akilli kural (2026-11-27) en az 5 kanit/200 ms ister: ~+150 ms
         far24, mic = _room(260, gain=1.5, nl=3.0)                       # cok yuksek ve bozuk laptop hoparloru
         bad = ses_testi.analyze(far24, mic, 260)
         self.assertFalse(ses_testi.decide(bad, r2)[0], bad)

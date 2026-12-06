@@ -172,3 +172,38 @@ Otomatik testler düğmelerin doğru fonksiyonu çağırdığını doğruladı; 
 - [ ] Simülasyon düğmesi: kehribar SİMÜLASYON rozeti; Gerçek moda dönünce sahte hareket kalmaz.
 - [ ] Kalite "düşük" ve "2D çizim" seçeneklerinde akıcılık; Görev Yöneticisi'nde Edge GPU kullanımı boştayken ≈0 olmalı.
 - Geri dönüş: `git checkout geri-donus-neural-v9-oncesi` ya da `ayarlar.json`'a dokunmadan yalnız `neural` klasörünün adını değiştir (Sistem düğmesi "açılamadı" der, JARVIS çalışır).
+
+## 7. CORE REBUILD (2026-11-27) — gerçek mikrofon/hoparlörle
+Sentetik sesle gerçek Gemini Live'da geçti; gerçek ses/oda/hoparlörle denenmedi.
+- [ ] "Merhaba JARVIS" / "naber" / "sesimi duyuyor musun": hiçbir araç çalışmamalı (log'da `niyet: selam` satırı; araç satırı yok).
+- [ ] Bir bilgi söyle ("kod kelimem mor penguen"), 5-10 dk başka şeyler konuş, sonra sor: hatırlamalı.
+- [ ] "X hakkında rapor hazırla" → bitince JARVIS dosya ADINI ve klasörü söylemeli; "raporu aç ve özetle" → yeni araştırma BAŞLATMADAN `job_history` ile açıp gerçek içerikten özetlemeli.
+- [ ] JARVIS'i kapat-aç → "dünkü rapor nerede?" → dosya adını söylemeli.
+- [ ] "Masaüstünde Deneme Klasörü aç, içine not.txt yaz, sonra oku ve yolunu söyle" → söylenen yol gerçek olmalı; sonra klasörü kendin sil.
+- [ ] "car restoration asmr nişinde 3 rakip kanalın son videolarının izlenmesi" → rakamlar `Masaüstü\JARVIS Araştırma\...Rakip kanallar...md` ile aynı olmalı.
+- [ ] Uzun cümleyi duraklayarak söyle: JARVIS cümle ortasında atılıyor mu? (#35)
+- [ ] Görev sürerken (rakip analizi) JARVIS'i Görev Yöneticisi'nden kapat → açınca "nerede kalmıştık" → işin yarıda kaldığını söylemeli, kendiliğinden tekrar başlatmamalı.
+- Geri dönüş: `git checkout geri-donus-core-rebuild-oncesi -- "JARVIS Temiz"`.
+
+## 8. Otonom geliştirme (2026-11-28, dal `gelistirme/otonom-gelistirme`) — gerçek ses/hoparlörle
+Otomatik testler ve sentetik sesle gerçek Gemini denemesi geçti; aşağıdakiler GERÇEK insan sesi ve kulak gerektirir.
+- [ ] **Beklemeli söz kesme (en önemlisi):** Kulaklıksız, JARVIS'e uzun bir şey anlattır ve SUSARAK dinle. JARVIS kendi kendine
+      kesilirse en fazla ~1,5 sn durup KALDIĞI YERDEN devam etmeli (eskiden cümlenin kalanı kayboluyordu). Log'da
+      `soz kesme dogrulanmadi (...) JARVIS kaldigi yerden devam ediyor` satırı görünmeli.
+- [ ] Gerçekten araya gir ("dur, başka bir şey soracağım"): JARVIS hemen susmalı ve geri GELMEMELİ. Log'da
+      `sunucu soz kesmeyi onayladi` ya da `soz kesme dogrulandi (...)` olmalı.
+- [ ] Çok kısa araya girme ("hı", öksürük): JARVIS kısa duraksayıp devam etmeli; ardından "dur" dersen kesilmeli.
+- [ ] Kesmeden sonra JARVIS'in sözünün başı/sonu yutuluyor mu, duraksama rahatsız edici mi? (kulakla değerlendir)
+- [ ] "Yarın saat dokuzda ... hatırlat" → panelde/`notlar.json`'da YARININ tarihi olmalı.
+- [ ] "Yarın İstanbul'da hava nasıl?" → "yarın tahmini: en yüksek/en düşük" demeli (şu anki havayı değil).
+- [ ] "Ajan ekibinle ... araştır" → bitince JARVIS sonucu SESLİ söylemeli.
+- [ ] "Bugün ne yaptın?" → bu geliştirme raporunu kısaca anlatmalı.
+- Geri dönüş: dalı birleştirmemek yeterli; birleştirildiyse `git checkout geri-donus-otonom-gelistirme-oncesi -- "JARVIS Temiz"`.
+
+### 8b. Dokunma / çevre sesi (2026-11-29; sentetik ölçümde 0 tepki, gerçek dokunuş kayıtlarda YOK)
+- [ ] JARVIS uzun konuşurken laptop kasasına parmakla dokun, sürt, hafifçe vur: ses KISILMAMALI, JARVIS susmamalı.
+- [ ] Konuşurken klavyede hızlı yaz, mouse tıkla, masaya vur: aynı.
+- [ ] Yanında TV/YouTube'da biri konuşurken JARVIS'i dinle: (bilinen sınır) insan sesi olduğu için kısma olabilir; ne sıklıkta?
+- [ ] Sen normal sesle "dur" ya da yeni soru: JARVIS ≈1 sn içinde susmalı; ilk kelimen kaybolmamalı (log: `kullanici sozu kesti`).
+- [ ] Kısık sesle araya gir: yakalanıyor mu? Kaçarsa log'daki `kullanici sozu kesti` satırı hiç çıkmıyorsa yaz.
+- Sorun olursa iz için: ortam değişkeni `JARVIS_SOZ_KESME_IZ=C:\Users\kaane\iz.jsonl` ile JARVIS'i aç; dosyayı geliştiriciye ver.

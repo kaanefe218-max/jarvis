@@ -221,7 +221,8 @@ def render_audio(ffmpeg: str, video: Path, keeps: list[tuple[float, float]], out
            "-c:a", "aac", "-b:a", "160k", str(out)]
     r = subprocess.run(cmd, capture_output=True, creationflags=common.NO_WINDOW)
     if r.returncode != 0 or not out.is_file():
-        raise RuntimeError("Ses işlenemedi: " + r.stderr.decode("utf-8", "replace")[-250:])
+        raise RuntimeError(f"Ses işlenemedi (ffmpeg kodu {r.returncode}, çıktı {'var' if out.is_file() else 'yok'}): "
+                           + r.stderr.decode("utf-8", "replace")[-250:])
 
 
 # ---------------------------------------------------------------- yazi katmanlari

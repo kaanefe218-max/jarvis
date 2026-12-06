@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>JARVIS GENESIS</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/static/style.css">
+<script type="module" src="/static/app.js"></script>
+</head>
+<body class="pre">
+<canvas id="gl"></canvas>
+<canvas id="ring"></canvas>
+
+<div id="brand" class="ui u3">J.A.R.V.I.S.</div>
+
+<button id="menubtn" class="ui u3 icon" data-tip="Ayarlar" aria-label="Ayarlar">
+  <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.85 1.85M16.65 16.65l1.85 1.85M5.5 18.5l1.85-1.85M16.65 7.35l1.85-1.85"/></svg>
+</button>
+<div id="menu" class="pop">
+  <button data-item="studyo">Video Stüdyosu</button>
+  <button data-item="beyin">Sistem / Organik Beyin</button>
+  <button data-item="ayarlar">Ayarlar</button>
+</div>
+
+<aside id="left" class="ui u1">
+  <div class="g" data-g="cpu"><svg viewBox="0 0 44 44"><circle class="trk" cx="22" cy="22" r="18"/><circle class="arc" cx="22" cy="22" r="18"/></svg><div><span class="l">CPU</span><span class="v">—</span></div></div>
+  <div class="g" data-g="ram"><svg viewBox="0 0 44 44"><circle class="trk" cx="22" cy="22" r="18"/><circle class="arc" cx="22" cy="22" r="18"/></svg><div><span class="l">RAM</span><span class="v">—</span></div></div>
+  <div class="g" data-g="disk"><svg viewBox="0 0 44 44"><circle class="trk" cx="22" cy="22" r="18"/><circle class="arc" cx="22" cy="22" r="18"/></svg><div><span class="l">DİSK</span><span class="v">—</span></div></div>
+  <div class="g" data-g="pil"><svg viewBox="0 0 44 44"><circle class="trk" cx="22" cy="22" r="18"/><circle class="arc" cx="22" cy="22" r="18"/></svg><div><span class="l">PİL</span><span class="v">—</span></div></div>
+</aside>
+
+<aside id="right" class="ui u2">
+  <div id="saat">--:--</div>
+  <div id="tarih"></div>
+  <div id="hava" hidden><span id="derece"></span><span id="hdurum"></span><span id="sehir"></span></div>
+</aside>
+
+<div id="durum"></div>
+<div id="soz"></div>
+
+<form id="form" class="ui u4" autocomplete="off">
+  <input id="msg" maxlength="2000" placeholder="JARVIS'e yaz…" spellcheck="false">
+  <button id="send" type="submit" aria-label="Gönder" data-tip="Gönder"><svg viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button>
+</form>
+
+<nav id="dock" class="ui u5">
+  <button id="cam" class="icon" data-tip="Kamerayı aç" aria-label="Kamera"><svg viewBox="0 0 24 24"><rect x="3" y="6.5" width="13" height="11" rx="2"/><path d="M16 10.5l5-3v9l-5-3"/></svg></button>
+  <button id="mic" class="icon" data-tip="Mikrofon" aria-label="Mikrofon"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11.5" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg></button>
+  <button id="power" class="icon" data-tip="Uyku / kapat" aria-label="Güç"><svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.6 6.6a7.5 7.5 0 1 0 10.8 0"/></svg></button>
+</nav>
+<div id="powermenu" class="pop">
+  <button id="p-mini">Mini çekirdek</button>
+  <button id="p-sleep">Uyku modu</button>
+  <button id="p-off">JARVIS'i kapat</button>
+</div>
+
+<div id="uykuyazi"></div>
+
+<section id="v-ayarlar" class="view" aria-label="Ayarlar">
+  <header><h1>Ayarlar</h1><button class="kapat" data-tip="Kapat (Esc)">×</button></header>
+  <div class="cols">
+    <div class="col" id="ay-liste"></div>
+    <div class="col">
+      <h2>API anahtarları</h2>
+      <p class="not">Değerler gösterilmez; yalnız son 4 karakter. Düzenlemek için anahtar panelini aç.</p>
+      <div id="ay-api"></div>
+      <div class="eylemler"><button data-e="api">Anahtarları düzenle</button></div>
+      <h2>Sistem</h2>
+      <div class="eylemler">
+        <button data-e="yedek">Şimdi yedek al</button>
+        <button data-e="tam_ekran">Tam ekran / pencere</button>
+        <button data-e="moduller">Modüller</button>
+        <button data-e="gelismis">Gelişmiş ayarlar</button>
+      </div>
+      <h2>Odak modu</h2>
+      <div class="satir"><span>Yan bilgileri gizle (F)</span><button class="anahtar" id="ay-odak" role="switch"></button></div>
+    </div>
+  </div>
+</section>
+
+<section id="v-studyo" class="view" aria-label="Video Stüdyosu">
+  <header><h1>Video Stüdyosu</h1><button class="kapat" data-tip="Kapat (Esc)">×</button></header>
+  <div class="st-grid">
+    <div class="st-sol">
+      <h2>Yeni video</h2>
+      <form id="st-form" autocomplete="off">
+        <input id="st-konu" maxlength="300" placeholder="Konu (boş bırakırsan JARVIS seçer)" spellcheck="false">
+        <div class="secim">
+          <label><input type="radio" name="st-tur" value="uzun" checked> Uzun video · İngilizce · 16:9</label>
+          <label><input type="radio" name="st-tur" value="shorts"> Shorts · Türkçe · 9:16</label>
+        </div>
+        <div class="satir" id="st-sure"><span>Süre</span><span><input id="st-dk" type="number" min="1" max="20" value="8"> dk</span></div>
+        <button type="submit" class="ana">Üret</button>
+      </form>
+      <h2>Aşamalar</h2>
+      <div id="st-isler"><p class="not">Şu an üretim yok.</p></div>
+      <div class="eylemler"><button data-e="studyo_eski">Shorts Stüdyosu (gelişmiş)</button><button data-e="dizi_eski">Dizi Stüdyosu</button></div>
+    </div>
+    <div class="st-orta">
+      <video id="st-video" controls preload="metadata"></video>
+      <div id="st-videoyok" class="not">Henüz önizlenecek video yok.</div>
+      <div id="st-zaman"></div>
+    </div>
+    <div class="st-sag">
+      <h2>Sahneler</h2>
+      <div id="st-sahne"><p class="not">Sahne listesi senaryo yazılınca görünür.</p></div>
+      <h2>Son videolar</h2>
+      <div id="st-cikti"></div>
+    </div>
+  </div>
+</section>
+
+<div id="panels"></div>
+<div id="tasks" class="holo task-panel"><div class="hd"><span class="tt">Görevler</span><button class="x" data-tip="Kapat">×</button></div><div class="bd"></div></div>
+</body>
+</html>

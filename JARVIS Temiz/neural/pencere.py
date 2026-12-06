@@ -22,7 +22,7 @@ from typing import Optional
 from . import yol
 
 log = logging.getLogger("jarvis.neural.pencere")
-TITLE = "NEURAL SYSTEM V9"
+TITLE = "JARVIS SISTEM"          # sayfa başlığı (index.html <title>); pencere bununla bulunur
 _proc: Optional[subprocess.Popen] = None
 _hwnd: Optional[int] = None            # gömülü (çocuk) pencere
 _size = (0, 0)                         # gömülü alanın boyutu (piksel)

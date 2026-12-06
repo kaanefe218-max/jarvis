@@ -220,3 +220,15 @@ Kalan: SDXL/ComfyUI/Wan (onaylı indirme), fonem tabanlı dudak senkronu, Kokoro
   Canlı (elle) betikler: `canli_api_testi.py`, `canli_v9_ajanlar.py`, `canli_v9_ses.py`, `canli_v9_arayuz.py`. Sonuçlar `JARVIS_TEST_REPORT.md`.
 - Gerçek bulgular: OSV → venv `pip` 10 açık; Reels ≈ −22 LUFS; 3.8-live bir kez kendiliğinden `make_reels` çağırdı; "robotik ses" ölçümle ayrılamıyor.
 - Kalan: `JARVIS_KNOWN_ISSUES.md` 26-33, `JARVIS_DEVELOPMENT_PLAN.md` §4.
+
+## 2026-11-27 — JARVIS CORE REBUILD (dal `gelistirme/yeni-ozellikler`; etiket `geri-donus-core-rebuild-oncesi` = `877521d`)
+- İstek: yeni özellik değil, temel güvenilirlik (doğal sohbet, hafıza, gerçekten yapılan ve doğrulanan işlemler).
+- Kök nedenler (log + canlı ölçüm): bağlam penceresi 16k < talimat+araç öneki (≈15 bin token) → sürekli budama; araştırma bildirimi gerçek yolu taşımıyordu; geçmiş iş kaydı yoktu; `pc_files` yol/ad çözme, okuma yoktu; tam yollu `create_file` masaüstüne çöp dosya açıyordu; rakip kanal verisi aracı yoktu.
+- Yapılan: bağlam 48k/32k; `isdefteri.py` + `job_history`; doğrulamalı araştırma bildirimi; kaybolmayan bildirim; `pc_files` read/recent/bulanık yol/tam yol; `rakip.py` (`rakip_kanal`); `niyet.py` (selamda iş yok); canlı yolda döngü koruması; "BAŞARISIZ" hata öneki; `DURUSTLUK_KURALI`.
+- Testler: `tests/test_core_rebuild.py`; canlı 12 senaryo (`tests/canli_core_senaryo.py`, `canli_baglam_olcum.py`, `canli_sohbet_senaryo.py`, `canli_gecikme_testi.py`). Ayrıntı ve önce/sonra: `JARVIS_CORE_REBUILD_RAPORU.md`.
+
+## 2026-11-28 — Otonom geliştirme (dal `gelistirme/otonom-gelistirme`; etiket `geri-donus-otonom-gelistirme-oncesi` = `0430e48`)
+- Kaynak: gerçek `jarvis.log` (28 Kasım gece kullanımı) + gerçek JARVIS/Gemini Live ile 4 tur konuşma (yazılı test kanalı ve sentetik sesli araya girme).
+- Düzeltilen 7 hata: beklemeli söz kesme (kendi yankısıyla cümle silinmesi), 1008 sonrası gereksiz model değişimi, "yarın" hatırlatıcısı, "yarın" hava tahmini,
+  Neural sonucunun sesli söylenmesi, araştırmada DDG/Vikipedi engeli, "kendini analiz et" yönlendirmesi. Yeni: `gelistirme_raporu` ("Bugün ne yaptın?").
+- Ayrıntı ve önce/sonra: `JARVIS_GELISTIRME_RAPORU.md`. Gerçek sesle denenecekler: EVDE §8.

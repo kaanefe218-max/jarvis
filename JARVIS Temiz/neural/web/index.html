@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NEURAL SYSTEM V9 — JARVIS</title>
+<title>JARVIS SISTEM - organik beyin</title>
 <link rel="stylesheet" href="/static/style.css">
 <script type="importmap">{"imports":{"three":"/static/vendor/three/three.module.js","three/addons/":"/static/vendor/three/addons/"}}</script>
 <script type="module" src="/static/app.js"></script>
@@ -12,8 +12,7 @@
 <div id="app">
   <header id="top">
     <div class="brand">
-      <svg viewBox="0 0 24 24" class="logo" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="4" cy="6" r="1.6"/><circle cx="20" cy="6" r="1.6"/><circle cx="4" cy="18" r="1.6"/><circle cx="20" cy="18" r="1.6"/><circle cx="12" cy="2.5" r="1.4"/><path d="M12 9V4M9.6 10.4 5.3 7M14.4 10.4 18.7 7M9.6 13.6 5.3 17M14.4 13.6 18.7 17"/></svg>
-      <div><b>NEURAL SYSTEM V9</b><small>Advanced Intelligence Engine</small></div>
+      <div><b>J.A.R.V.I.S.</b><small>Sistem · organik beyin</small></div>
     </div>
     <div class="stats">
       <div class="stat"><span>Toplam birim</span><b id="s-units">–</b></div>
@@ -26,7 +25,8 @@
       <span id="modebadge" class="badge real">GERÇEK</span>
       <button id="b-mode" title="Gerçek mod / simülasyon modu">Simülasyon</button>
       <button id="b-full" title="Tam ekran">⛶</button>
-      <button id="b-home" class="primary" title="JARVIS ana ekranına dön (ajanlar çalışmaya devam eder)">Ana ekran</button>
+      <button id="b-panel" title="Alt panelleri gizle / göster">Paneller</button>
+      <button id="b-home" class="primary" title="JARVIS ana ekranına dön (ajanlar çalışmaya devam eder) · çekirdeğe çift tıklamak da döner">Ana ekran</button>
     </div>
   </header>
 
@@ -60,9 +60,9 @@
     <div id="conn" class="warn">bağlanıyor…</div>
     <div id="toasts"></div>
     <div id="legend">
-      <span><i style="background:#67DCFF"></i>aktif</span><span><i style="background:#5D7182"></i>bekleyen</span>
-      <span><i style="background:#69C7A5"></i>tamamlanan</span><span><i style="background:#E7BA68"></i>onay bekleyen</span>
-      <span><i style="background:#FF6879"></i>hata</span>
+      <span><i style="background:#99FFFF"></i>aktif</span><span><i style="background:#5A9298"></i>bekleyen</span>
+      <span><i style="background:#30FFA5"></i>tamamlanan</span><span><i style="background:#E7BA68"></i>onay bekleyen</span>
+      <span><i style="background:#FF405F"></i>hata</span>
     </div>
   </main>
 
@@ -70,7 +70,6 @@
     <section id="current">
       <div class="row"><b id="cur-title">Çalışan görev yok</b><span id="cur-mode"></span></div>
       <div class="row small"><span id="cur-phase">Ağ boşta: tüm birimler görünür, veri akışı yok.</span></div>
-      <div class="bar"><div id="cur-bar"></div><span id="cur-pct"></span></div>
       <div id="cur-steps"></div>
       <div class="row ctl">
         <button id="t-pause">Duraklat</button><button id="t-resume">Devam</button><button id="t-cancel">İptal</button>

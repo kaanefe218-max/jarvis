@@ -1,4 +1,4 @@
-"""Anlatimli surum icin tek kisa Ingilizce cumle: kullanicinin kendi kaydi (ONERILEN) ya da yerel/cevrimici TTS.
+r"""Anlatimli surum icin tek kisa Ingilizce cumle: kullanicinin kendi kaydi (ONERILEN) ya da yerel/cevrimici TTS.
 
 Motorlar:
   dosya : kullanicinin kendi ses kaydi (wav/mp3/m4a...). Her zaman calisir, en dogal sonuc budur.

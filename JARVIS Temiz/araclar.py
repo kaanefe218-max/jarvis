@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 import urllib.parse
 import webbrowser
 from pathlib import Path
@@ -60,6 +61,14 @@ yt_ekran = _optional("yt_ekran")           # YouTube Studio sayfalari: ac, pence
 finans = _optional("finans")               # hisse (Finnhub) + altin/gumus (Alpha Vantage); API sekmesi anahtarlari, salt okunur
 neural_ses = _optional("neural.ses")       # Neural System V9: ajan ekibine gorev, durum, kontrol (onaylar STRICT)
 dizi_voice = _optional("dizi.voice")       # AI film stüdyosu: özgün animasyon dizisi (hikâye motoru + yerel animasyon), yayın onaylı
+isdefteri = _optional("isdefteri")         # is defteri: yapilan islerin dogrulanmis kaydi (job_history)
+rakip = _optional("rakip")                 # rakip YouTube kanallari: gercek veri (yt-dlp, salt okunur)
+zaman = _optional("zaman")                 # yerel tarih/saat (get_time; model saati tahmin edip UTC diyordu)
+gelisim_rapor = _optional("gelisim_rapor")  # "bugun ne yaptin": gelistirme raporu (salt okunur)
+niyet = _optional("niyet")                 # niyet ayrimi: selamda is baslatma engeli + niyet gunlugu
+openjarvis_entegrasyon = _optional("openjarvis_entegrasyon")  # OpenJarvis uyumluluk/status katmani (salt okunur)
+genesis_ses = _optional("genesis.ses")     # Fluid Genesis: sesle uyku modu
+otonom_ses = _optional("otonom.ses")       # Otonom cekirdek: durum, saglik, firsat, durdurma (devam ettirme yalniz kullanicidan)
 IS_WIN = sys.platform == "win32"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -386,7 +395,7 @@ HANDLERS = {"open_app": open_app, "open_website": open_website, "open_map": open
             **hafiza.HANDLERS, **reels.HANDLERS, **hava.HANDLERS, **notlar.HANDLERS,
             **sistem.HANDLERS, **shorts.HANDLERS, "confirm_action": onay.confirm}
 for _m in (studio_voice, bellek, pc, panel_arac, haber, ozet, finans, viral, yt_kanal, yt_yonet, yt_yayin, proje, yt_envanter, yt_ekran,
-           neural_ses, dizi_voice):      # opsiyonel moduller yuklenebildiyse eklenir
+           neural_ses, dizi_voice, isdefteri, rakip, zaman, gelisim_rapor, openjarvis_entegrasyon, genesis_ses, otonom_ses):      # opsiyonel moduller yuklenebildiyse eklenir
     if _m is not None:
         DECLARATIONS += _m.DECLARATIONS
         HANDLERS.update(_m.HANDLERS)
@@ -406,12 +415,59 @@ WEB_DECLARATION = {"name": "web_lookup",
                        "query": {"type": "STRING", "description": "Arama sorgusu"}}, "required": ["query"]}}
 
 
+# Canli sesli oturum yolu (Core.run True yapar). Niyet kapisi ve tekrar korumasi YALNIZ canli konusmada calisir;
+# ic cagrilar (ajan motoru, panel, testler) etkilenmez.
+LIVE = False
+_calls: list = []           # [(zaman, imza, sonuc_ozeti)] son canli arac cagrilari (kontrolsuz tekrar korumasi)
+REPEAT_MAX, REPEAT_WINDOW = 3, 60.0
+_REPEAT_FREE = {"confirm_action", "pc_volume", "pc_browser", "pc_input", "pc_window", "control_media", "zoom_map", "center_map"}
+
+
+def _sig(name: str, args: dict) -> str:
+    try:
+        return name + json.dumps(args, sort_keys=True, ensure_ascii=False, default=str)
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _repeat_guard(name: str, args: dict) -> str:
+    """Ayni arac + ayni argumanlar 60 sn icinde 3 kez AYNI sonucu verdiyse (ilerleme yok = dongu) 4.'yu calistirmaz.
+    Sonucu degisen (durum ilerleyen) cagrilar engellenmez. Bos metin = devam."""
+    if name in _REPEAT_FREE or not (sig := _sig(name, args)):
+        return ""
+    now = time.monotonic()
+    _calls[:] = [c for c in _calls if now - c[0] < REPEAT_WINDOW][-50:]
+    same = [c for c in _calls if c[1] == sig]
+    if len(same) >= REPEAT_MAX and len({c[2] for c in same[-REPEAT_MAX:]}) == 1:
+        log.warning("tekrar korumasi: %s %d kez/60 sn ayni sonuc", name, len(same) + 1)
+        return ("ARAÇ ÇALIŞTIRILMADI: aynı işlem son 1 dakikada " + str(len(same)) + " kez aynı sonucu verdi. Tekrar deneme; "
+                "son sonucu kullanıcıya dürüstçe söyle ve ne yapmak istediğini sor.")
+    return ""
+
+
+def _remember_call(name: str, args: dict, result: str) -> None:
+    if (sig := _sig(name, args)):
+        _calls.append((time.monotonic(), sig, (result or "")[:200]))
+
+
 def run(name: str, args: dict) -> str:
     """Tum arac cagrilarinin tek girisi: hatalari yalitir (uygulama cokmez), sureyi olcer (router.dispatch).
     'confirmed' modelden KABUL EDILMEZ: onayi yalniz onay.confirm (confirm_action) verebilir."""
     args = {k: v for k, v in (args or {}).items() if k != "confirmed"}
+    if LIVE and niyet is not None:                # selamda is baslatma (yalniz son soz kesin selamsa; emin degilse gecer)
+        try:
+            blocked = niyet.gate(name, args)
+        except Exception:  # noqa: BLE001
+            blocked = None
+        if blocked:
+            return blocked
+    if LIVE and (rep := _repeat_guard(name, args)):
+        return rep
     if router is not None:
-        return router.dispatch(name, args or {}, HANDLERS)
+        res = router.dispatch(name, args or {}, HANDLERS)
+        if LIVE:
+            _remember_call(name, args, res)
+        return res
     fn = HANDLERS.get(name)                       # router yuklenemediyse eski, basit davranis
     if fn is None:
         return "Böyle bir araç yok. İşlem yapılmadı."

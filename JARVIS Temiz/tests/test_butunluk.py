@@ -27,7 +27,7 @@ SKIP_IMPORT = {"reels_test", "baslat", "ekran_al", "ozet_sayfa"}
 def py_files():
     for p in sorted(ROOT.rglob("*.py")):
         rel = p.relative_to(ROOT)
-        if any(part in ("__pycache__", "tests") for part in rel.parts):
+        if any(part in ("__pycache__", "tests", ".claude", "calisma") for part in rel.parts):
             continue
         yield p
 
@@ -59,14 +59,15 @@ class Derleme(unittest.TestCase):
 
     def test_ucuncu_taraf_bagimliliklar_bilinen_listede(self):
         """Yeni (onaysiz) bagimlilik sessizce eklenmesin: bilinen paketler disinda ust duzey import varsa uyar."""
-        local = {p.stem for p in ROOT.glob("*.py")} | {"studio", "panel", "tests", "neural", "dizi"}
+        local = {p.stem for p in ROOT.glob("*.py")} | {"studio", "panel", "tests", "neural", "dizi", "genesis", "otonom"}
         std = set(sys.stdlib_module_names)
         known = {"google", "numpy", "PIL", "cv2", "pyaudio", "livekit", "psutil", "win32api", "win32con", "win32gui", "win32process",
                  "win32clipboard", "pythoncom", "pywintypes", "edge_tts", "imageio_ffmpeg", "webrtcvad", "faster_whisper", "ctranslate2",
                  "yt_dlp", "av", "requests", "scenedetect", "torch", "onnxruntime", "winsound", "win32ui", "comtypes", "pycaw", "keyboard", "mss",
                  "pyautogui", "pynput", "win32com", "wmi", "yaml", "certifi", "tzdata", "nvidia", "soundfile", "scipy", "pygame",
                  "openai", "httpx", "websockets", "pyperclip", "bs4", "lxml", "duckduckgo_search", "ddgs", "tkinterdnd2", "ollama",
-                 "_winapi", "msvcrt", "winreg", "kokoro_onnx"}
+                 "_winapi", "msvcrt", "winreg", "kokoro_onnx",
+                 "evren_api"}   # 2026-11-28 bilincli: %LOCALAPPDATA%\EVREN-Claude\ (dis klasor), gorev_yurutucu istege bagli yukler; yoksa EVREN gecisi kapali
         unknown = {}
         for p in py_files():
             tree = ast.parse(p.read_text(encoding="utf-8"))
@@ -108,7 +109,7 @@ class Derleme(unittest.TestCase):
 
 class VeriYalitimi(unittest.TestCase):
     def test_testler_gercek_appdata_dosyalarina_yazmaz(self):
-        """Test sirasinda iceri alinmis modullerin dosya yollari GERCEK %APPDATA%\JARVIS Temiz altinda olmamali (kullanici verisi korunur)."""
+        r"""Test sirasinda iceri alinmis modullerin dosya yollari GERCEK %APPDATA%\JARVIS Temiz altinda olmamali (kullanici verisi korunur)."""
         import importlib
         real = (Path(os.environ.get("APPDATA") or Path.home()) / "JARVIS Temiz").resolve()
         importlib.import_module("ajan")

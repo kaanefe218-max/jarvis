@@ -154,11 +154,11 @@ def dispatch(name: str, args: dict, handlers: dict) -> str:
     except TypeError as exc:                      # modelin yanlis/eksik arguman vermesi
         ok = False
         log.warning("arac %s argüman hatası: %s", name, exc)
-        return "Bu araç verilen bilgilerle çalışmadı; kullanıcıdan netleştirmesini iste."
+        return "BAŞARISIZ (işlem yapılmadı): bu araç verilen bilgilerle çalışmadı; kullanıcıdan netleştirmesini iste."
     except Exception as exc:  # noqa: BLE001
         ok = False
         log.exception("arac hatasi %s", name)
-        return f"İşlem sırasında hata oldu: {exc}"
+        return f"BAŞARISIZ (işlem yapılmadı ya da yarım kaldı; yapıldı deme): işlem sırasında hata oldu: {exc}"
     finally:
         ms = (time.perf_counter() - t0) * 1000
         record(name, ms, ok)

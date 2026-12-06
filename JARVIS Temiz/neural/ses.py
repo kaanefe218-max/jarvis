@@ -91,7 +91,9 @@ def neural_durum(soru: str = "genel", hedef: str = "", **_) -> str:
     if q.startswith("hata"):
         bad = [a for a in ag.values() if a["status"] == "error" or (a.get("last_error") and a.get("failed"))]
         if not bad:
-            return "Hata durumunda ajan yok."
+            # Kapsam acik olmali: canli testte (2026-11-28) model bunu 'sistemde hic hata yok, her sey saat gibi' diye genellestirdi.
+            return ("Ajan sisteminde şu an hata durumunda ajan yok. Bu yalnız ajanların anlık durumudur, JARVIS'in genel sağlık "
+                    "analizi DEĞİLDİR; 'her şey kusursuz' deme. Kullanıcı kendini analiz etmeni istiyorsa neural_gorev ile analiz başlat.")
         return "Hata alan ajanlar: " + "; ".join(f"{a['ad']}: {a['last_error'][:90]}" for a in bad[:6]) + "."
     if q.startswith("neden") or "basarisiz" in q:
         ts = [t for t in snap["gecmis"] + snap["gorevler"] if t["state"] in ("basarisiz", "iptal") or
@@ -239,9 +241,9 @@ _S = "STRING"
 DECLARATIONS = [
     {"name": "neural_ac", "description": "Neural System V9 (ajan/sinir sistemi) ekranını açar; 'stüdyo ekibini göster', 'hata alan ajanları göster' gibi odak verilebilir.",
      "parameters": {"type": "OBJECT", "properties": {"odak": {"type": _S, "description": "departman, ajan, 'hatalar' ya da 'geçmiş' (boş olabilir)"}}}},
-    {"name": "neural_durum", "description": "Ajan sisteminin GERÇEK durumu. soru: aktif | hatalar | neden (görev neden başarısız) | ajan (hedef=ajan adı) | dagilim (işi hangi ajanlara dağıttın) | butce (bugünkü API kullanımı) | gelisim (geliştirme/onarım sonuçları) | uyari | apiler (ücretsiz API ağı) | gecmis | onaylar | dept | genel.",
+    {"name": "neural_durum", "description": "Ajan sisteminin ANLIK GERÇEK durumu ('kendini analiz et/sorunlarını bul' ve yazılım sağlık kontrolü için DEĞİL: onlar neural_gorev). soru: aktif | hatalar | neden (görev neden başarısız) | ajan (hedef=ajan adı) | dagilim (işi hangi ajanlara dağıttın) | butce (bugünkü API kullanımı) | gelisim (geliştirme/onarım sonuçları) | uyari | apiler (ücretsiz API ağı) | gecmis | onaylar | dept | genel.",
      "parameters": {"type": "OBJECT", "properties": {"soru": {"type": _S}, "hedef": {"type": _S, "description": "ajan/departman adı"}}}},
-    {"name": "neural_gorev", "description": "Kullanıcı ajan ekibine çok adımlı iş verdiğinde çağır: 'bu konuyu derinlemesine araştır', 'kendini analiz et ve geliştirebileceğin yerleri bul', 'sistemindeki hataları tespit et ve çözüm geliştir', 'yeni ücretsiz API'ler araştır ve test et', 'ekiple piyasa analizi'. Basit soru, Reels/Shorts/kanal videosu ve animasyon dizisi isteklerinde ÇAĞIRMA (kendi araçları var).",
+    {"name": "neural_gorev", "description": "Kullanıcı ajan ekibine çok adımlı iş verdiğinde çağır: 'bu konuyu derinlemesine araştır', 'kendini analiz et ve geliştirebileceğin yerleri bul', 'sistemindeki hataları tespit et ve çözüm geliştir', 'yazılımın sağlığını kontrol et', 'yeni ücretsiz API'ler araştır ve test et', 'ekiple piyasa analizi'. Basit soru, Reels/Shorts/kanal videosu ve animasyon dizisi isteklerinde ÇAĞIRMA (kendi araçları var).",
      "parameters": {"type": "OBJECT", "properties": {"hedef": {"type": _S, "description": "kullanıcının istediği iş"}, "oncelik": {"type": "INTEGER", "description": "1 acil - 5 düşük"}}, "required": ["hedef"]}},
     {"name": "neural_kontrol", "description": "Ajan görevlerini yönetir. islem: duraklat | devam (kaldığın yerden) | iptal | hepsini_durdur | acil_durdur | yeniden_dene | onayla | reddet | geri_al (JARVIS'in uyguladığı son düzeltmeyi geri al).",
      "parameters": {"type": "OBJECT", "properties": {"islem": {"type": _S}, "gorev": {"type": _S, "description": "görev ya da onay kimliği (boşsa en son)"}}, "required": ["islem"]}},

@@ -70,17 +70,22 @@ PREFERRED_MODELS = [
     "gemini-2.5-flash-native-audio-preview-12-2025",
     "gemini-2.5-flash-native-audio-preview-09-2025",
 ]
-DEFAULTS = {"ui_theme": "sade",     # "sade" (JARVIS-Ana-Ekran tasarimi: cekirdek + CPU/RAM + hava) | "atlas" (kartli ekran) | "klasik" (eski arayuz)
+DEFAULTS = {"ui_theme": "genesis",  # "genesis" (Electric Blue OS: WebGL 40k parcacik, gomulu Edge; olmazsa sade) | "sade" | "atlas" | "klasik"
             "idle_fps": 30, "voice": "Charon", "model": "", "api_version": "v1alpha", "barge_in_level": 1800, "echo_start": 2200, "aec": True, "aec_delay_ms": 100, "search": True,
-            "local_barge": False,       # False (varsayilan): JARVIS konusurken mikrofon gonderilmez -> kendi sesini asla kesmez, ama araya girilemez.
-                                        # True: AEC-temizlenmis mikrofon izlenir, kullanici konusursa ses ANINDA kesilir. GERCEK LAPTOPTA (2026-11-24) hoparlorsuz
-                                        # kullanimda JARVIS kendi yankisini 'kullanici' sanip cumle ortasinda kendini kesti (log: 'kullanici sozu kesti: temiz=1000-4800
-                                        # oran 0.3-2'); simulasyon bunu yakalamamisti. Kulaklikla guvenli; hoparlorle once aec_delay_ms (olculen gecikme ~200) denenmeli.
-            "barge_rule": "detector",   # "detector": AEC + WebRTC VAD (simulasyonda 0 yanlis kesme; gercek cihazda yanlis kesme gozlendi)
+            "local_barge": True,        # True (2026-11-27): JARVIS konusurken mikrofon dinlenir, kullanici konusunca ses kesilir (araya girme).
+                                        # 2026-11-24'te eski 'detector' kurali gercek laptop hoparlorunde kendi yankisini kullanici sanip kendini kesmisti;
+                                        # yeni 'akilli' kural (soz_kesme.py) ayni laptopta canli olculdu: 15 deneme, 0 yanlis kesme (yuk, klavye, masa dahil).
+                                        # False: JARVIS konusurken mikrofon gonderilmez (araya girilemez).
+            "barge_rule": "akilli",     # "akilli": AEC + VAD + hoparlor sesine benzerlik + beklenen yanki seviyesi (soz_kesme.py; onerilen)
+                                        # "detector": eski AEC + WebRTC VAD (gercek cihazda yanki kacagini/masa vuruntusunu kesme sandi)
                                         # "v3": ham mikrofon seviyesi esigi (yanki arttikca JARVIS kendini keser; onerilmez)
             "barge_in_level": 2800,     # V3 ile ayni esik
             "barge_in_chunks": 5,       # ardisik kac parca esigin ustunde olmali (~0.3 sn)
-            "full_duplex": False}       # tam cift yonlu (esik 350, yanki kacirir); varsayilan kapali
+            "full_duplex": False,       # tam cift yonlu (esik 350, yanki kacirir); varsayilan kapali
+            # Baglam penceresi (CORE REBUILD 2026-11-27, OLCULDU): sistem talimati + ~110 arac tanimi tek basina ~15 bin token.
+            # Eski 16k esik, konusmayi her turda birkac yuz tokene budiyordu -> JARVIS 1 dk once soylenen bilgiyi ve kendi
+            # cevabini unutuyordu (tests/canli_baglam_olcum.py: 16k'da 0/2, 40k'da hatirladi; ilk ses gecikmesi degismedi).
+            "context_trigger_tokens": 48000, "context_target_tokens": 32000}
 DUPLEX_GATE = 350   # bu seviyenin altindaki mikrofon sesi (yankinin kalintisi) konusurken gonderilmez
 
 SYSTEM_PROMPT = (
@@ -170,6 +175,21 @@ YAYIN_KURALI = (" YAYIN KURALI: Hazir video icin yalniz yt_yayin kullan (yt_yukl
                 "'Al bu videoyu direkt/hemen paylas' -> direct (tekrar sorma). 'Otomatik yayini ac/kapat' -> auto_on/auto_off. Baslik/aciklama/kapak degisikligi -> edit. "
                 "Rutin tercihler (baslik, etiket, kapak) icin onay isteme. Yayinlandi demeyi yalniz arac dogruladiysa soyle; 'isleniyor' derse oyle soyle. 'Nerede kaldin?' -> yt_proje status.")
 SYSTEM_PROMPT += YAYIN_KURALI
+# CORE REBUILD (2026-11-27): canli testte JARVIS 'raporu kaydettim' dedi, sonra 'kayit yok' dedi; selama arac baslatti; basit seyde onay sordu.
+DURUSTLUK_KURALI = (" IS DURUSTLUGU (kesin): Bir isi 'yaptim/kaydettim/hazir/yuklendi' diye ancak ARAC SONUCU bunu acikca soyluyorsa soyle; "
+                    "arac 'basladim' derse is BITMEMISTIR, 'basarisiz/dogrulanamadi/HATA' derse oyle soyle. Dosya adi, yol, kaynak sayisi, "
+                    "izlenme gibi bilgileri YALNIZ arac sonucundan aynen aktar, asla uydurma ya da yuvarlama. Gecmis bir is sorulursa "
+                    "('raporu ac', 'ozetle', 'nerede', 'az onceki arastirma') yeni is BASLATMA ve 'kayit yok' deme: once job_history "
+                    "cagir (ozet icin action=read; dosyayi gercekten okuyup ondan ozetle). Arac 'kayit yok' derse oyle soyle. "
+                    "SECIM: kullanici 'sana birakiyorum/sen sec' derse ya da is dusuk riskli ve geri alinabilirse (arama, okuma, taslak, "
+                    "klasor/dosya olusturma, panel acma) onay ISTEME: kendin sec, gerekcesini tek cumle soyle, devam et. Onay yalniz "
+                    "silme, para, hesap, paylasim/yayin, mesaj gondermede sorulur (arac zaten ister). Selam ve hal hatir ('merhaba', "
+                    "'naber', 'nasilsin', 'test ediyorum') sohbettir: arac cagirma. 'SISTEM BILDIRIMI' ile gelen metni kullanici "
+                    "soylemedi; yalniz kullaniciya aktar.")
+SYSTEM_PROMPT += DURUSTLUK_KURALI
+RAPOR_KURALI = (" GELISTIRME RAPORU: 'Bugun ne yaptin', 'neler gelistirdin', 'hangi hatalari duzelttin' gibi sorularda "
+                "gelistirme_raporu aracini cagir ve raporu kendi cumlelerinle 2-4 cumlede anlat; raporda olmayani uydurma.")
+SYSTEM_PROMPT += RAPOR_KURALI
 REELS_RULE = (" REELS KURALI (kesin; 'kanal icin' ya da 'kanala' denmediyse): Kullanici reels, shorts ya da kisa video hazirlamani isterse ve konu soylemediyse KONU SORMA, "
               "oneri de sunma: make_reels aracini topic bos birakarak HEMEN cagir; konuyu JARVIS secer. Arac sonucunda hangi "
               "konuyu sectigini kisaca soyle. Kullanici 'sen sec' ya da 'fark etmez' derse de yine HEMEN make_reels cagir. "
@@ -251,6 +271,7 @@ class Speaker:
         # Bu yuzden sinir sadece guvenlik icin (2 dk). Eskiden 3 sn idi ve cumle ortasindan ses atiyordu.
         self._max_queued_bytes = OUT_RATE * 2 * 120
         self._closed = False
+        self._held = False
         self.level = 0.0
         self.last_audio = 0.0
         self._gain = 1.0
@@ -280,11 +301,20 @@ class Speaker:
             log.warning("hoparlor kuyrugu doldu; %.1f saniye eski ses atildi",
                         dropped / (OUT_RATE * 2))
 
-    def set_duck(self, enabled: bool) -> None:
-        self._target_gain = 0.18 if enabled else 1.0
+    def set_duck(self, enabled: bool, level: float = 0.18) -> None:
+        self._target_gain = max(0.05, min(1.0, float(level))) if enabled else 1.0
+
+    def hold(self) -> None:
+        """Calmayi oldugu yerde durdur, kuyrugu ATMA (beklemeli soz kesme: kesme dogrulanmazsa resume() kaldigi yerden calar)."""
+        self._held = True
+        self.level = 0.0
+
+    def resume(self) -> None:
+        self._held = False
 
     def clear(self) -> None:
         self._gen += 1
+        self._held = False
         self._target_gain = self._gain = 1.0
         self.last_audio = 0.0
         self.level = 0.0
@@ -296,7 +326,7 @@ class Speaker:
                 self._queued_bytes = 0
 
     def busy(self) -> bool:
-        return not self.q.empty() or time.monotonic() - self.last_audio < 0.25
+        return self._held or not self.q.empty() or time.monotonic() - self.last_audio < 0.25
 
     def _run(self) -> None:
         while True:
@@ -307,10 +337,16 @@ class Speaker:
                 self._queued_bytes = max(0, self._queued_bytes - len(data))
             gen = self._gen
             # kucuk parcalarla yaz ki soz kesme hemen etkili olsun
-            for i in range(0, len(data), 2048):
+            i = 0
+            while i < len(data):
                 if gen != self._gen:
                     break
+                if self._held:              # beklemeli kesme: yeri kaybetmeden bekle
+                    self.level = 0.0
+                    time.sleep(0.01)
+                    continue
                 part = data[i:i + 2048]
+                i += 2048
                 gain = self._gain
                 target = self._target_gain
                 if gain != 1.0 or target != 1.0:
@@ -351,6 +387,27 @@ def rms(pcm: bytes) -> float:
     return math.sqrt(sum(x * x for x in a[::4]) / max(1, len(a[::4])))
 
 
+def stale_resume(msg: str) -> bool:
+    """Gemini Live hatasi suresi dolmus/bulunamayan OTURUM (devam anahtari) mi? Model bulunamadi (404) ile karistirilmamali."""
+    m = (msg or "").lower()
+    return ("session not found" in m or "session expired" in m or "not found or expired" in m
+            or ("1008" in m and "requested entity was not found" in m))
+
+
+def barge_voice(detector, clean: bytes, level: float) -> bool:
+    """Beklemeli kesmede (hoparlor susmusken) bu mikrofon karesi gercek konusma mi: VAD + oda tabaninin belirgin ustu."""
+    vad = getattr(detector, "vad", None)
+    if vad is None or len(clean) != CHUNK * 2:
+        return False
+    floor = max(float(getattr(detector, "noise", 80.0) or 80.0), float(getattr(detector, "idle_floor", 0.0) or 0.0))
+    if level <= max(500.0, 3.0 * floor):
+        return False
+    try:
+        return bool(vad.is_speech(clean, IN_RATE))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 class BargeDetector:
     """AEC sonrasi insan konusmasini, kalan hoparlor yankisindan ayirir."""
 
@@ -367,7 +424,7 @@ class BargeDetector:
         self.consecutive = 0
 
     def inspect(self, clean: bytes, raw_level: float, clean_level: float,
-                aec_ready: bool) -> tuple[bool, bool]:
+                aec_ready: bool, **_ignored) -> tuple[bool, bool]:
         if self.vad is None or not aec_ready or len(clean) != CHUNK * 2:
             self.reset()
             return False, False
@@ -386,6 +443,31 @@ class BargeDetector:
             if not voiced:
                 self.noise = 0.95 * self.noise + 0.05 * min(clean_level, 2000)
         return self.consecutive >= 2, self.consecutive >= 5
+
+
+def make_barge_detector(settings: dict | None = None, aec=None):
+    """barge_rule 'akilli' (varsayilan): yanki benzerligine bakan soz_kesme.EchoAwareBargeDetector; 'detector': eski kural."""
+    rule = (settings or {}).get("barge_rule", "akilli")
+    if rule == "akilli":
+        try:
+            import soz_kesme
+            return soz_kesme.EchoAwareBargeDetector(getattr(aec, "history", None))
+        except Exception:  # noqa: BLE001 - modul bozuksa araya girme KAPALI (eski kural gercek hoparlorde kendini kesiyordu)
+            log.exception("akilli soz kesme yuklenemedi; araya girme bu oturumda kapali")
+            return _NoBarge()
+    return BargeDetector()
+
+
+class _NoBarge:
+    """Akilli algilayici yuklenemezse: hic kesme yok (JARVIS konusurken mikrofon gonderilmez, kendini kesmez)."""
+    vad = None
+    consecutive = 0
+
+    def reset(self) -> None:
+        pass
+
+    def inspect(self, *_a, **_k) -> tuple[bool, bool]:
+        return False, False
 
 
 class MicStall(Exception):
@@ -409,22 +491,70 @@ class BargeGate:
     LIMIT yalnizca bir seyler ters giderse JARVIS sonsuza kadar susmasin diye var.
     """
 
-    LIMIT = 2.5   # kesme sonrasi en fazla bu kadar susar; 45 sn susmak kullaniciyi takili birakiyordu
+    LIMIT = 4.0   # kesme sonrasi en fazla bu kadar susar (gercek denemede sunucu onayi 0,25-3,1 sn surdu; 45 sn susmak kullaniciyi takili birakiyordu)
+    HEARD_LIMIT = 15.0  # kesmeden sonra sunucu kullanicinin sozunu yaziya dokduyse (gercek araya girme) eski cevap bu kadar susturulur:
+                        # onay ('interrupted') gec gelirse kesilen cevabin kalan sesi 2,5 sn sonra GERI GELIYORDU
+
+    # BEKLEMELI KESME (2026-11-28, gercek kullanim log'u): yerel kesmelerin bir kismi JARVIS'in kendi yankisiydi (sunucu onaylamadi,
+    # kullanici 8-9 sn sonra konustu: 02:42:18, 03:38:19) ve cevabin kalani atiliyordu (2026-11-24 'cumlenin yarisinda susuyor').
+    # Artik yerel kesme once BEKLER: hoparlor durur ama kuyruk atilmaz. Sunucu onayi / kullanici sozunun yazisi / yanki kuyrugundan
+    # sonra mikrofonda suren gercek ses kesmeyi kesinlestirir; hicbiri gelmezse CONFIRM_WAIT sonunda JARVIS kaldigi yerden surer.
+    CONFIRM_WAIT = 1.5        # cevap sunucuda suruyorken (onay genelde 0,15-0,75 sn'de gelir)
+    CONFIRM_WAIT_DONE = 3.0   # cevap sunucuda bitmisken (onay gelmez; yazi 1,8-3,9 sn surdu, yeni cevap da kesinlestirir)
 
     def __init__(self):
         self.deadline = 0.0
+        self.started = 0.0
+        self.pending = False      # yerel kesme henuz dogrulanmadi (hoparlor bekletiliyor)
+        self.turn_done = False    # eski cevap sunucuda bitti (turn_complete)
+        self.voice = 0            # bekleme sirasinda yanki kuyrugundan sonra duyulan gercek ses karesi
+        self.wait = self.CONFIRM_WAIT
 
     @property
     def active(self) -> bool:
         return self.deadline > 0
 
-    def start(self, now: float) -> None:
+    def start(self, now: float, turn_open: bool = True) -> None:
+        self.started = now
         self.deadline = now + self.LIMIT
+        self.pending = True
+        self.turn_done = not turn_open
+        self.wait = self.CONFIRM_WAIT if turn_open else self.CONFIRM_WAIT_DONE
+        self.voice = 0
+
+    def wait_over(self, now: float) -> bool:
+        return self.pending and now - self.started >= self.wait
+
+    def confirm(self, now: float) -> None:
+        """Kesme gercek: eski cevap sunucuda bittiyse kapi tamamen acilir (gelecek ses yeni cevaptir), yoksa onaya kadar susturur."""
+        self.pending = False
+        if self.turn_done:
+            self.release()
+
+    def heard(self, now: float) -> None:
+        """Kesme sonrasi kullanicinin sozu yaziya dokuldu: kesme gercek, eski cevabi cevap sonuna/onaya kadar sustur."""
+        if self.active:
+            if self.pending:
+                self.confirm(now)
+            if self.active:
+                self.deadline = max(self.deadline, self.started + self.HEARD_LIMIT)
+
+    def finished(self) -> None:
+        """Sunucu eski cevabi bitirdi (turn_complete). Beklemedeyken kapi acilmaz: karar bekleme sonunda verilir."""
+        if self.pending:
+            self.turn_done = True
+        else:
+            self.release()
 
     def release(self) -> None:
         self.deadline = 0.0
+        self.pending = False
+        self.turn_done = False
+        self.voice = 0
 
     def suppress(self, now: float) -> bool:
+        if self.pending:
+            return False          # bekleme: gelen ses kuyruga eklenir (hoparlor bekletildigi icin duyulmaz)
         if self.active and now >= self.deadline:
             self.release()
             log.warning("kesme onayi/cevap sonu gelmedi; %.1f sn sonra ses susturma kaldirildi", self.LIMIT)
@@ -442,13 +572,22 @@ def _proje_satiri() -> str:
         return ""
 
 
+def _is_satirlari() -> str:
+    """Is defteri: son isler gercek, diskte dogrulanmis yollariyla (yeni oturumda da bilinsin); hata baglantiyi etkilemez."""
+    try:
+        import isdefteri
+        return isdefteri.prompt_text()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def memory_prompt() -> str:
     """Kalici hafiza ozeti (SQLite profil). Sorun olursa eski JSON hafizasina duser; ASLA hata firlatmaz,
     boylece hafiza bozulsa bile Gemini baglantisi etkilenmez."""
     try:
         p = bellek.profile_text()
         if p:
-            return p + _proje_satiri()
+            return p + _proje_satiri() + _is_satirlari()
     except Exception:  # noqa: BLE001
         log.exception("hafiza profili alinamadi")
     try:
@@ -478,9 +617,17 @@ class Core:
         self.renew_request = False   # panelden "yeni sohbet": oturum bir sonraki turda temiz acilir
         self.kulak = kulak.Kulak()   # oturum kullaniciyi hic duymuyorsa yeniletir
         self.silence_until = 0.0     # panelden "konusmayi durdur": gelen ses bu ana kadar calinmaz
+        self.listeners: list = []    # olay dinleyicileri (yazili sohbet API'si: cevap/arac/sonuc toplar)
+        if os.environ.get("JARVIS_MIC_KAPALI") == "1":
+            self.muted = True        # test kipi: oda sesi yazili sohbet testine karismasin
 
     def emit(self, kind: str, value=None) -> None:
         self.events.put((kind, value))
+        for fn in list(self.listeners):
+            try:
+                fn(kind, value)
+            except Exception:  # noqa: BLE001 - dinleyici hatasi sesi/arayuzu etkilemez
+                log.exception("olay dinleyici hatasi")
         if kind == "text" and value and value[0] == "user":
             self.kulak.heard()
         # Teshis izi: "cevap vermiyor" denince hangi halkada kaldigi gorulsun. Konusma ICERIGI yazilmaz.
@@ -680,29 +827,90 @@ class Core:
         """Zamanlayici/hatirlatici gibi olaylarda JARVIS'e sesli olarak bu mesaji soyletir."""
         sess, loop = self.session, self._loop
         if sess is None or loop is None:
-            log.warning("oturum yok; bildirim sesli soylenemedi: %s", msg)
+            # Yeniden baglanma sirasinda bildirim KAYBOLMASIN: oturum gelene kadar (en cok 2 dk) bekleyip soyle.
+            log.warning("oturum yok; bildirim oturum gelince soylenecek: %s", msg[:160])
+            if not getattr(self, "_say_wait", False):
+                self._say_wait = True
+                self._say_later = []
+                threading.Thread(target=self._say_when_ready, daemon=True, name="bildirim-bekle").start()
+            self._say_later.append(msg)
             return
         from google.genai import types
         keep = " (video adlarını ve dakika:saniye zamanlarını AYNEN söyle, atlama)" if re.search(r"\b\d+:\d\d\b", msg) else ""
         content = types.Content(role="user", parts=[types.Part(
-            text=f"Kullanıcıya sesli olarak kısaca şunu söyle{keep}: {msg}")])
+            text=f"SİSTEM BİLDİRİMİ (kullanıcı söylemedi; arka plan işinin GERÇEK sonucu). Kullanıcıya sesli olarak kısaca "
+                 f"şunu söyle, dosya adı/sayı/yolu değiştirme, ekleme yapma{keep}: {msg}")])
         asyncio.run_coroutine_threadsafe(
             sess.send_client_content(turns=content, turn_complete=True), loop)
+
+    def send_user_text(self, text: str, source: str = "yazi") -> str | None:
+        """Yazili kullanici mesajini AYNI Gemini Live oturumuna gonderir (sesli sozlerle ortak baglam). None = gonderildi,
+        metin = gonderilemedi (neden). Yazili mesaj 'duyulan soz' SAYILMAZ: onay.user_spoke'a girmez (yayin/silme gibi
+        onayli islemler yaziyla ya da API'den onaylanamaz); yalniz niyet ayrimi (selamda is baslatma) onu gorur."""
+        text = (text or "").strip()
+        if not text:
+            return "bos mesaj"
+        sess, loop = self.session, self._loop
+        if sess is None or loop is None:
+            return "Gemini bağlantısı yok (yeniden bağlanıyor olabilir)"
+        from google.genai import types
+        try:
+            import niyet
+            niyet.note_typed(text)
+        except Exception:  # noqa: BLE001
+            pass
+        bellek.note("user", text, spoken=False)
+        self.events.put(("text", ("user", "✎ " + text)))     # ekranda yazili oldugu belli olsun (kulak bekcisini kandirmaz)
+        for fn in list(self.listeners):
+            try:
+                fn("text", ("user", text))
+            except Exception:  # noqa: BLE001
+                log.exception("olay dinleyici hatasi")
+        log.info("yazili mesaj gonderildi (%s, %d karakter)", source, len(text))
+        content = types.Content(role="user", parts=[types.Part(text=text)])
+        fut = asyncio.run_coroutine_threadsafe(sess.send_client_content(turns=content, turn_complete=True), loop)
+        try:
+            fut.result(timeout=10)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("yazili mesaj gonderilemedi: %s", exc)
+            return f"gönderilemedi: {exc}"
+        return None
+
+    def _say_when_ready(self, limit: float = 120.0) -> None:
+        """Oturum yokken gelen bildirimleri oturum kurulunca sirayla soyletir (en cok `limit` sn bekler)."""
+        end = time.time() + limit
+        while time.time() < end and not self.stop_flag.is_set():
+            if self.session is not None and self._loop is not None:
+                time.sleep(1.5)                      # karsilama/baglanti otursun
+                break
+            time.sleep(0.5)
+        self._say_wait = False
+        pend, self._say_later = list(getattr(self, "_say_later", [])), []
+        if self.session is None:
+            log.warning("bildirim soylenemedi (oturum gelmedi): %d mesaj", len(pend))
+            return
+        for m in pend:
+            self.say_text(m)
 
     def reels_notify(self, msg: str) -> None:
         """Reels bitince (ya da hata verince) ekrana yazar VE sesli haber verir."""
         self.emit("text", ("sys", "🎬 " + msg))
         self.say_text(msg)
 
-    def request_greeting(self) -> None:
-        """Tum sistemler hazir olunca JARVIS'e sesli 'Sistemler hazir' dedirir."""
+    def request_greeting(self, text: str | None = None) -> None:
+        """Tum sistemler hazir olunca JARVIS'e sesli 'Sistemler hazir' dedirir. `text`: ana ekranin (genesis) gercek
+        tanilamaya gore sectigi cumle ('Tüm sistemler aktif, efendim.' / 'İyi geceler, efendim.' ...)."""
         sess, loop = self.session, self._loop
         if sess is None or loop is None:
             return
         from google.genai import types   # SDK dokumani: turns bir types.Content olmali
-        content = types.Content(role="user", parts=[types.Part(
-            text="Sadece şunu doğal ve sıcak bir sesle, kelimeler arasında kısa duraklamalarla söyle, başka bir şey ekleme: "
-                 "'Hoş geldin kanka... Tüm sistemler hazır. Bugün ne yapıyoruz?'")])
+        if text:
+            prompt = ("SİSTEM BİLDİRİMİ (kullanıcı söylemedi). Sadece şunu doğal ve sakin bir sesle söyle, başka bir şey "
+                      f"ekleme, araç çağırma: '{text}'")
+        else:
+            prompt = ("Sadece şunu doğal ve sıcak bir sesle, kelimeler arasında kısa duraklamalarla söyle, başka bir şey ekleme: "
+                      "'Hoş geldin kanka... Tüm sistemler hazır. Bugün ne yapıyoruz?'")
+        content = types.Content(role="user", parts=[types.Part(text=prompt)])
         asyncio.run_coroutine_threadsafe(
             sess.send_client_content(turns=content, turn_complete=True), loop)
 
@@ -715,6 +923,12 @@ class Core:
         import notlar
         notlar.set_notifier(self.say_text)   # zamanlayici/hatirlaticilar sesli soylensin
         araclar.reels.configure(key, notify=self.reels_notify)
+        try:
+            import isdefteri
+            isdefteri.attach()                       # Reels/Studio/Dizi bitislerini dogrulayip is defterine yaz
+            araclar.LIVE = True                      # niyet kapisi + tekrar korumasi yalniz canli sesli yolda
+        except Exception:  # noqa: BLE001
+            log.exception("is defteri baglanamadi")
         try:
             import modeller
             modeller.warm(key)                       # en iyi metin modellerini yokla; calismayani atla (ilk cagri beklemesin)
@@ -798,6 +1012,12 @@ class Core:
                         mic = reopen_mic(pa, mic)
                         self.emit("text", ("sys", "Mikrofon yenilendi."))
                         continue
+                    if "client inactivity" in str(exc).lower():
+                        # Mikrofon kapaliyken Google oturumu ~2 dk'da bir kapatiyor (log 2026-11-25 20:44-20:53): bu bir hata degil,
+                        # devam anahtariyla sessizce yeniden baglan (eskiden her seferinde traceback + Sistem panelinde hata).
+                        log.info("oturum hareketsizlikten kapandi (mikrofon kapali olabilir); ayni modelle yeniden baglaniliyor")
+                        await asyncio.sleep(0.3)
+                        continue
                     log.exception("oturum hatasi")
                     if is_auth_error(exc):
                         self.emit("bad_key", str(exc))
@@ -833,6 +1053,12 @@ class Core:
                         continue
                     if search and ("tool" in msg or "search" in msg or "unsupported" in msg):
                         search = False  # model aramayi desteklemiyorsa onsuz devam et
+                        continue
+                    if self.resume_handle and stale_resume(msg):
+                        # 1008 'BidiGenerateContent session not found or expired': model DEGIL devam anahtari gecersiz
+                        # (eskiden 'not found' dalina dusup 3.8'den 3.1'e geciyordu: log 2026-11-23/25, canli test 2026-11-28).
+                        log.info("oturum devam anahtari gecersiz; ayni modelle (%s) yeni oturum aciliyor", model)
+                        self.resume_handle = None
                         continue
                     if "not found" in msg or "not supported" in msg or "404" in msg:
                         nxt = next_model(model)
@@ -880,13 +1106,22 @@ class Core:
             async def send_mic():
                 from collections import deque
 
-                preroll: deque[bytes] = deque(maxlen=10)   # ~300 ms: soz kesmede ilk heceler kaybolmasin
-                detector = BargeDetector()
+                preroll: deque[bytes] = deque(maxlen=34)   # ~1 sn: soz kesmede ilk heceler kaybolmasin (gonderilen: ilk kanittan 150 ms once)
+                detector = make_barge_detector(self.settings, self.aec)
                 if detector.vad is None:
                     log.warning("WebRTC VAD yok; yanlis soz kesmeyi onlemek icin yerel bolme kapali")
                 stats = {"t": time.monotonic(), "speech": [], "gated": 0, "barge": 0}
                 cut_at = -1e9   # son yerel soz kesme ani
                 v3_loud = 0     # V3 kurali icin ardisik yuksek parca sayaci
+                gated = {"on": False}
+
+                async def flush_lead(n: int):
+                    # On tampondan yalniz kullanicinin sozunun basladigi yerden (ilk kanit karesi - 150 ms) gonder;
+                    # tamamini gondermek JARVIS'in kendi yanki kalintisini sunucuya 'kullanici sozu' diye tasiyordu.
+                    n = max(0, min(len(preroll), n))
+                    for chunk in list(preroll)[len(preroll) - n:]:
+                        await send(chunk)
+                    preroll.clear()
 
                 async def send(chunk: bytes):
                     await asyncio.wait_for(session.send_realtime_input(
@@ -903,6 +1138,9 @@ class Core:
                         speaker.set_duck(False)
                         detector.reset()
                         preroll.clear()
+                        if barge.pending:          # mikrofon kapandi: bekleyen kesme dogrulanamaz, JARVIS sonsuza dek susmasin
+                            barge.release()
+                            speaker.resume()
                         continue
                     raw = data   # V3 kurali ham mikrofon seviyesine bakar (AEC oncesi)
                     if self.aec is not None:
@@ -914,11 +1152,35 @@ class Core:
                     level = rms(data)
                     now = time.monotonic()
                     barge.suppress(now)
+                    # Hoparlore son yazilan ses mikrofona ~0,2-0,9 sn sonra varir (bu laptopta 430 ms olculdu): o kuyruk da yankidir.
+                    tail = ((getattr(detector, "delay_ms", None) or 450) / 1000.0 + 0.15) if self.aec is not None else 0.0
+                    if barge.pending:
+                        # Beklemeli kesme: hoparlor durdu. Yanki kuyrugu gectikten sonra mikrofonda gercek ses suruyorsa kesme gercek.
+                        if now - barge.started >= max(tail, 0.6) and barge_voice(detector, data, level):
+                            barge.voice += 1
+                        if barge.voice >= 5:
+                            speaker.clear()
+                            barge.confirm(now)
+                            log.info("soz kesme dogrulandi (kullanici konusmayi surduruyor)")
+                        elif barge.wait_over(now):
+                            barge.release()
+                            speaker.resume()
+                            stats["resumed"] = stats.get("resumed", 0) + 1
+                            log.info("soz kesme dogrulanmadi (onay/ses yok, buyuk olasilikla yanki): JARVIS kaldigi yerden devam ediyor")
+                            self.emit("status", "KONUŞUYOR")
+                    speaking = speaker.busy() or bool(speaker.last_audio and now - speaker.last_audio < tail)
                     # Soz kesildikten sonra mikrofon kesintisiz aksin: hoparlor susturuldu, yanki yok.
-                    if not speaker.busy() or barge.active or now - cut_at < 0.4:
+                    if not speaking or barge.active or now - cut_at < 0.4:
                         speaker.set_duck(False)
+                        if gated["on"] and preroll:
+                            # JARVIS tam susarken kullanici konusmaya baslamissa ilk kelimesi on tamponda: kaybetme.
+                            lead = getattr(detector, "lead_frames", None)
+                            await flush_lead(lead() if callable(lead) else getattr(detector, "consecutive", 0))
+                        gated["on"] = False
                         preroll.clear()
                         detector.reset()
+                        if hasattr(detector, "idle"):     # kare saati + (JARVIS susarken) oda gurultu tabani
+                            detector.idle(level, now, learn=not speaking)
                         if level > 300:
                             stats["speech"].append(level)
                         await send(data)
@@ -932,6 +1194,7 @@ class Core:
                             cut_at = now
                             if turn["open"]:
                                 barge.start(now)
+                                barge.confirm(now)     # V3 kurali eski davranis: beklemesiz kesme
                             stats["barge"] += 1
                             log.info("kullanici sozu kesti (v3): ham=%.0f esik=%s", raw_lvl,
                                      self.settings.get("barge_in_level", 2800))
@@ -952,26 +1215,28 @@ class Core:
                             stats["gated"] += 1
                     else:
                         aec_ready = self.aec is not None and self.aec.far_frames >= 20
+                        gated["on"] = True
                         if self.settings.get("local_barge", False):
-                            duck, cut = detector.inspect(data, self.mic_level, level, aec_ready)
+                            duck, cut = detector.inspect(data, self.mic_level, level, aec_ready, raw=raw, now=now)
                         else:
                             duck, cut = False, False   # yerel kesme kapali: JARVIS kendi sesinde susmaz
-                        speaker.set_duck(duck)
+                        speaker.set_duck(duck, getattr(detector, "duck_level", 0.18))
                         if cut:
                             cut_at = now
-                            # Cevap sunucuda hala aciksa kalan sesini sustur. Zaten bittiyse
-                            # susturma: gelecek ilk ses yeni cevaptir, onu yutmamak gerek.
-                            if turn["open"]:
-                                barge.start(now)
+                            # Beklemeli kesme: hoparlor durur, kuyruk atilmaz; dogrulanmazsa kaldigi yerden surer (BargeGate notu).
+                            # Cevap sunucuda bittiyse gelecek ilk ses yeni cevaptir: onu yutmamak icin suppress beklemede ses atmaz.
+                            barge.start(now, turn_open=turn["open"])
                             stats["barge"] += 1
-                            log.info("kullanici sozu kesti: temiz=%.0f ham=%.0f oran=%.2f cevap=%s",
-                                     level, self.mic_level, level / max(1, self.mic_level),
-                                     "suruyordu" if turn["open"] else "bitmisti")
-                            speaker.clear()
+                            log.info("kullanici sozu kesti: temiz=%.0f ham=%.0f oran=%.2f gecikme=%s cevap=%s %s",
+                                     level, self.mic_level, level / max(1, self.mic_level), getattr(detector, "delay_ms", None),
+                                     "suruyordu" if turn["open"] else "bitmisti", getattr(detector, "last_cut_info", ""))
+                            speaker.hold()
+                            lead = getattr(detector, "first_evidence_frames", None)
                             detector.reset()
+                            gated["on"] = False
                             self.emit("status", "DİNLİYOR")
-                            while preroll:
-                                await send(preroll.popleft())
+                            # En az 600 ms: hoparlorde AEC cift konusmada kullanicinin ilk hecelerini zayiflatiyor, kanit gec basliyor.
+                            await flush_lead(max(lead + 5, 20) if lead else len(preroll))
                             await send(data)
                         else:
                             preroll.append(data)
@@ -980,10 +1245,10 @@ class Core:
                     if now - stats["t"] > 60:
                         sp = sorted(stats["speech"]) or [0]
                         log.info("mikrofon%s: konusma ~%d (en yuksek %d) | "
-                                 "susturulan %d, soz kesme %d", " (AEC+VAD)" if self.aec else "",
+                                 "susturulan %d, soz kesme %d (dogrulanmayip devam %d)", " (AEC+VAD)" if self.aec else "",
                                  sp[len(sp) // 2], sp[-1],
-                                 stats["gated"], stats["barge"])
-                        stats.update(t=now, speech=[], gated=0, barge=0)
+                                 stats["gated"], stats["barge"], stats.get("resumed", 0))
+                        stats.update(t=now, speech=[], gated=0, barge=0, resumed=0)
 
             async def receive():
                 try:
@@ -1005,6 +1270,10 @@ class Core:
                                     self.emit("status", "DİNLİYOR")
                                 it = getattr(sc, "input_transcription", None)
                                 if it and getattr(it, "text", None):
+                                    if barge.pending:
+                                        speaker.clear()                  # bekleyen kesme dogrulandi: eski cevabin kalani atilir
+                                        log.info("soz kesme dogrulandi (kullanici sozu yaziya dokuldu)")
+                                    barge.heard(time.monotonic())        # kesme gercek: eski cevap geri gelmesin
                                     if not health["pending_since"]:
                                         health["pending_since"] = time.monotonic()
                                     self.emit("text", ("user", it.text))  # gosterimde gurultu ayrica elenir
@@ -1016,7 +1285,7 @@ class Core:
                                     bellek.note("jarvis", ot.text)
                                 if getattr(sc, "turn_complete", False):
                                     turn["open"] = False
-                                    barge.release()
+                                    barge.finished()
                                     health["pending_since"] = 0.0
                                     self.emit("turn_end", None)
                                     bellek.turn_end()
@@ -1046,6 +1315,7 @@ class Core:
                                     else:
                                         result = await asyncio.to_thread(araclar.run, fc.name, args)
                                     log.info("arac %s %s -> %s", fc.name, args, result)
+                                    self.emit("tool", (fc.name, args, result))   # yazili sohbet API'si: hangi arac, sonuc
                                     self.emit("text", ("sys", "⚙ " + result))
                                     replies.append(types.FunctionResponse(id=fc.id, name=fc.name,
                                                                           response={"result": result}))
@@ -1054,8 +1324,13 @@ class Core:
                             if data:
                                 health["pending_since"] = 0.0   # sunucu yasiyor (ses sustursak bile)
                                 # Ayni mesajda turn_complete/interrupted geldiyse bu ses o cevabin sonudur.
-                                if not (sc is not None and (getattr(sc, "turn_complete", False)
-                                                            or getattr(sc, "interrupted", False))):
+                                end_msg = sc is not None and (getattr(sc, "turn_complete", False) or getattr(sc, "interrupted", False))
+                                if barge.pending and barge.turn_done and not end_msg:
+                                    # eski cevap bitmisken yeni ses: sunucu kullaniciyi duyup yeni cevap veriyor -> kesme gercek
+                                    speaker.clear()
+                                    barge.release()
+                                    log.info("soz kesme dogrulandi (yeni cevap geldi)")
+                                if not end_msg:
                                     turn["open"] = True
                                 if not barge.suppress(time.monotonic()) and time.monotonic() >= self.silence_until:
                                     speaker.play(data)
@@ -1242,6 +1517,8 @@ def ask_shorts(root):
 
 
 class App:
+    genesis = None      # genesis.kopru.Controller (WebGL ana ekran) ya da None
+
     def __init__(self):
         import tkinter as tk
 
@@ -1262,12 +1539,21 @@ class App:
         self._atlas = None            # yeni arayuz cizicisi; None = klasik arayuz
         self._model_name = ""
         if atlas_ui is not None and atlas_ui.enabled(self.settings):
-            try:
-                self._atlas = atlas_ui.Atlas(self, minimal=atlas_ui.minimal(self.settings))
+            try:   # 'genesis' (WebGL ana ekran) acilamazsa yedek cizici sade ekrandir
+                self._atlas = atlas_ui.Atlas(self, minimal=atlas_ui.minimal(self.settings)
+                                             or str(self.settings.get("ui_theme", "")).lower() == "genesis")
             except Exception:  # noqa: BLE001
                 log.exception("atlas arayuzu baslatilamadi; klasik arayuz kullaniliyor")
         self.events: queue.Queue = queue.Queue()
         self.core = Core(self.events, self.settings)
+        self.sohbet_api = None
+        try:                                             # yerel yazili sohbet API'si (VARSAYILAN KAPALI; testler acar)
+            import sohbet_api
+            if sohbet_api.enabled(self.settings):
+                self.sohbet_api = sohbet_api.SohbetAPI(self.core)
+                self.sohbet_api.start()
+        except Exception:  # noqa: BLE001 - API acilamazsa JARVIS yine calisir
+            log.exception("yazili sohbet api baslatilamadi")
         self.status = "BAŞLIYOR"
         self.lines: list[tuple[str, str]] = []
         self.history: list[tuple[str, str, str]] = []   # kontrol paneli: (saat, kim, metin), son 500
@@ -1367,6 +1653,20 @@ class App:
                 zamanli.SCHEDULER.start(lambda text: (self.events.put(("text", ("sys", text))), sesler.play("ok")))
         except Exception:  # noqa: BLE001
             log.exception("planli otomasyon zamanlayicisi baslatilamadi")
+        # Otonom cekirdegin uyarilari (surucu/bekci sorun yakalayinca): sesli + ekranda tek cumle; konusmayi/ses kodunu degistirmez
+        try:
+            if not os.environ.get("JARVIS_NO_SCHEDULER") and not os.environ.get("JARVIS_NO_OTONOM_UYARI"):
+                from otonom import uyari as _uyari
+
+                def _otonom_soyle(metin):
+                    self.events.put(("text", ("sys", "⚠ " + metin)))
+                    sesler.play("ok")
+                    if getattr(self, "core", None) is not None:
+                        self.core.say_text(metin)
+                threading.Thread(target=_uyari.izle, daemon=True, name="otonom-uyari",
+                                 args=(_otonom_soyle, lambda: time.monotonic() >= getattr(self.core, "silence_until", 0) if getattr(self, "core", None) else False)).start()
+        except Exception:  # noqa: BLE001
+            log.exception("otonom uyari kanali baslatilamadi")
         # Arayuz sesleri Gemini konusurken calmaz (konusmayi/mikrofonu karistirmaz)
         sesler.ENGINE.guard = lambda: self.status != "KONUŞUYOR"
         # Kontrol paneli (sol modul menusu + sag panel): cekirdek canvas'a dokunmaz; yuklenemezse JARVIS yine calisir
@@ -1377,6 +1677,17 @@ class App:
             self.panel.settings_btn = self.settings_btn
         except Exception:  # noqa: BLE001
             log.exception("kontrol paneli yuklenemedi")
+        # Electric Blue OS / Fluid Genesis: WebGL ana ekran (gomulu Edge). Olmazsa yukaridaki tkinter ekran calisir.
+        self.genesis = None
+        try:
+            from genesis import kopru as genesis_kopru
+            self.genesis = genesis_kopru.setup(self)
+        except Exception:  # noqa: BLE001
+            log.exception("genesis ana ekrani yuklenemedi")
+
+    def _genesis_on(self) -> bool:
+        g = getattr(self, "genesis", None)
+        return g is not None and not g.failed
 
     # ---- lifecycle
     def start(self):
@@ -1404,7 +1715,10 @@ class App:
         else:
             self._launch(key)
         self.root.after(8, self.tick)
-        self.root.after(350, lambda: sesler.play("boot"))       # sistem baslatma sesi
+        if self._genesis_on():
+            self.genesis.start()                                # acilis sesi/animasyonu sayfada (WebAudio + WebGL)
+        else:
+            self.root.after(350, lambda: sesler.play("boot"))   # sistem baslatma sesi
         self._request_map(self._map_zoom)
         threading.Thread(target=self._location_loop, daemon=True).start()
         self.root.mainloop()
@@ -1572,11 +1886,22 @@ class App:
         try:
             import neural
             eng = neural.engine()
-            eng.notify = lambda text: (self.events.put(("text", ("sys", text))), sesler.play("ok"))
+            eng.notify = self._neural_notify
             return eng
         except Exception:  # noqa: BLE001
             log.exception("neural motoru baslatilamadi")
             return None
+
+    def _neural_notify(self, text: str, origin: str = "") -> None:
+        """Neural gorev bitti: ekrana yaz; SESLI istenen gorevse (origin 'ses') sonucu sesli de soylet.
+        Neden (2026-11-28 canli test): arac 'bitince haber verecegim' diyordu ama sonuc yalniz ekrana yaziliyordu."""
+        self.events.put(("text", ("sys", text)))
+        sesler.play("ok")
+        if origin == "ses" and getattr(self, "core", None) is not None:
+            try:
+                self.core.say_text(text.replace("🧠 ", ""))
+            except Exception:  # noqa: BLE001
+                log.exception("neural sonucu sesli soylenemedi")
 
     def _on_escape(self):
         """Esc: Sistem ekrani aciksa cekirdek ekranina doner; degilse (eskisi gibi) JARVIS'i kapatir."""
@@ -1592,9 +1917,7 @@ class App:
                 ctypes.windll.user32.SetThreadDpiHostingBehavior(1)
             except Exception:  # noqa: BLE001
                 pass
-            host = self.tk.Frame(self.root, bg=BG, highlightthickness=0, bd=0)
-            self.tk.Label(host, text="NEURAL SYSTEM V9 yükleniyor…", bg=BG, fg="#67DCFF",
-                          font=("Consolas", 11)).place(relx=0.5, rely=0.5, anchor="center")
+            host = self.tk.Frame(self.root, bg="#000000", highlightthickness=0, bd=0)   # gecis siyah: cekirdegin icinden aga
             host.bind("<Configure>", self._neural_resize)
             self._neural_host = host
         return self._neural_host
@@ -1622,6 +1945,8 @@ class App:
             self.close_neural()
             return
         sesler.play("open")
+        if self.genesis is not None:
+            self.genesis.hide()                  # WebGL ana ekran gizlenir (gizli sayfa cizim yapmaz)
         host = self._neural_host_frame()
         host.place(in_=self.canvas, x=0, y=0, relwidth=1, relheight=1)
         host.lift()
@@ -1645,10 +1970,9 @@ class App:
                 if pencere.is_embedded():
                     pencere.place(w, h)
                     pencere.show(True)
-                    if focus:
-                        srv.ui({"odak": focus})
+                    srv.ui({"giris": 1, **({"odak": focus} if focus else {})})   # cekirdegin icinden aga acilis
                     return
-                if pencere.embed(parent, srv.url + "&gomulu=1" + odak, w, h):
+                if pencere.embed(parent, srv.url + "&gomulu=1&giris=1" + odak, w, h):
                     return
                 log.warning("Neural ekrani JARVIS'e gomulemedi; ayri pencere deneniyor")
                 self.events.put(("neural_home", None))
@@ -1673,6 +1997,8 @@ class App:
         host = getattr(self, "_neural_host", None)
         if host is not None:
             host.place_forget()
+        if self.genesis is not None:
+            self.genesis.show()                  # cekirdek ekrani geri (sayfa 'geri' gecisini oynatir)
         self._neural_mark()
         try:
             self.root.focus_force()
@@ -1763,7 +2089,22 @@ class App:
             threading.Thread(target=go, daemon=True).start()
 
     def quit(self):
-        played = sesler.play("shutdown")                       # kapanis sesi (reaktor kapanma); pencere sesin bitmesini bekler
+        g = getattr(self, "genesis", None)
+        if g is not None and not getattr(self, "_quitting", False) and g.shutdown(self._finish_quit):
+            self._quitting = True                              # sinematik kapanis + "Iyi geceler, efendim." bitince kapanir
+            return
+        self._finish_quit()
+
+    def _finish_quit(self):
+        g = getattr(self, "genesis", None)
+        if g is not None and g.active:
+            played = False
+            try:
+                g.stop()
+            except Exception:  # noqa: BLE001
+                pass
+        else:
+            played = sesler.play("shutdown")                   # kapanis sesi (reaktor kapanma); pencere sesin bitmesini bekler
         try:                                                   # JARVIS kapaninca Neural Sistem penceresi acik kalmasin
             from neural import pencere as neural_pencere
             neural_pencere.close()
@@ -1771,6 +2112,11 @@ class App:
             pass
         self.core.camera.stop()
         self.core.stop_flag.set()
+        if getattr(self, "sohbet_api", None) is not None:
+            try:
+                self.sohbet_api.stop()
+            except Exception:  # noqa: BLE001
+                pass
         try:
             wait = int(min(3.0, sesler.length("shutdown")) * 1000) + 150 if played else 150
         except Exception:  # noqa: BLE001
@@ -1809,6 +2155,9 @@ class App:
                         self.model_lbl.config(text=val)
                 elif kind == "boot":
                     self._boot[val] = True
+                elif kind == "genesis":            # WebGL ana ekran komutu (sayfa ya da ic olay)
+                    if self.genesis is not None:
+                        self.genesis.command(val)
                 elif kind == "studio_open":
                     self.open_studio()
                 elif kind == "dizi_open":
@@ -1835,6 +2184,8 @@ class App:
                         else:
                             self.panel.hide_all()
                 elif kind == "ui_alpha":          # ekran karesi alinirken JARVIS penceresi kisaca saydam
+                    if self.genesis is not None:
+                        self.genesis.screen_alpha(float(val))   # cekirdek: ekran analizi durumu
                     try:
                         self.root.attributes("-alpha", float(val))
                     except Exception:  # noqa: BLE001
@@ -1873,6 +2224,8 @@ class App:
                         self._map_photo = None
                 elif kind == "text":
                     who, txt = val
+                    if self.genesis is not None:
+                        self.genesis.on_text(who, txt)
                     if who == "sys":
                         self.lines.append(("sys", txt))
                         self.history.append((time.strftime("%H:%M:%S"), "sys", txt))
@@ -1884,6 +2237,8 @@ class App:
                             self._flush("user")
                         self.cur[who] += txt
                 elif kind == "turn_end":
+                    if self.genesis is not None:
+                        self.genesis.on_turn_end()
                     self._flush("user")
                     self._flush("jarvis")
                     self._pending_turn_end = True
@@ -1923,6 +2278,9 @@ class App:
                     self.close_neural()
             except Exception:  # noqa: BLE001
                 pass
+        if self._genesis_on():                   # WebGL ana ekran: tkinter cekirdegi cizilmez, durum sayfaya gider
+            self.genesis.tick()
+            return 250 if minimized else self.genesis.frame_delay()
         if not minimized and not neural:        # simge durumunda ya da Sistem ekrani acikken cekirdegi cizme (CPU harcama)
             try:
                 self.draw()

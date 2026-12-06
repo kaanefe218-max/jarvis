@@ -43,7 +43,9 @@ class TemaAnahtari(unittest.TestCase):
 
     def test_jarvis_varsayilanlarinda_tema_var(self):
         import jarvis
-        self.assertEqual(jarvis.DEFAULTS["ui_theme"], "sade")
+        # Fluid Genesis (2026-12-03) varsayılan; yüklenemezse sade atlas'a düşer
+        self.assertEqual(jarvis.DEFAULTS["ui_theme"], "genesis")
+        self.assertTrue(atlas_ui.enabled({"ui_theme": "genesis"}))
 
     def test_klasik_ciziminin_kodu_duruyor(self):
         path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "jarvis.py")
